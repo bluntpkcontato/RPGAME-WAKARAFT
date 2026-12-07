@@ -59,17 +59,17 @@ func setup(structure_id: String, structure: Dictionary, director: Node) -> void:
 
 	_ghost_root = LowPoly.group("Blueprint", self)
 	Models.build(kind, _ghost_root, data, true)
-	var ghost := LowPoly.unshaded(Color(0.55, 0.95, 1.0, 0.22))
+	var ghost := LowPoly.unshaded(Color(0.95, 0.84, 0.54, 0.15))
 	ghost.no_depth_test = false
 	_apply_ghost(_ghost_root, ghost)
 	var marker := MeshInstance3D.new()
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.92
+	ring.inner_radius = 0.93
 	ring.outer_radius = 1.0
 	ring.rings = 28
 	ring.ring_segments = 3
 	marker.mesh = ring
-	marker.material_override = LowPoly.unshaded(Color(0.95, 0.85, 0.45, 0.65))
+	marker.material_override = LowPoly.unshaded(Color(0.95, 0.82, 0.42, 0.42))
 	var span := float(data.get("length", 1.2))
 	marker.scale = Vector3(span * 0.55 + 0.4, 0.02, 0.7 if kind == "wall" else span * 0.55 + 0.4)
 	marker.position.y = 0.03
@@ -131,9 +131,29 @@ func cost_text() -> String:
 func _process(delta: float) -> void:
 	_time += delta
 	if _ghost_root.visible:
-		_ghost_root.position.y = sin(_time * 2.0) * 0.04
+		_ghost_root.position.y = sin(_time * 2.0) * 0.03
+		_update_label_proximity()
 	if _light != null and built:
 		_light.light_energy = _light_energy * (0.88 + 0.12 * sin(_time * 13.0 + id.hash() % 7) * sin(_time * 7.3))
+
+
+func _update_label_proximity() -> void:
+	if _label == null:
+		return
+	var local_player: Node3D = null
+	for p: Node in get_tree().get_nodes_in_group("players"):
+		if p.is_multiplayer_authority():
+			local_player = p as Node3D
+			break
+	if local_player == null:
+		_label.visible = false
+		return
+	var dist := distance_to(local_player.global_position)
+	var alpha := clampf(1.0 - (dist - 2.4) / 1.8, 0.0, 1.0)
+	_label.visible = alpha > 0.02
+	if _label.visible:
+		_label.modulate.a = alpha
+		_label.outline_modulate.a = alpha * 0.95
 
 
 ## Distance from a point to this structure (segment for walls).

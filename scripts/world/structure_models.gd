@@ -21,8 +21,10 @@ static func build(kind: String, root: Node3D, data: Dictionary, ghost: bool) -> 
 
 
 static func _wall(root: Node3D, length: float) -> Dictionary:
-	var bark := LowPoly.material("#6a4a31")
-	var bark_light := LowPoly.material("#80603f")
+	var bark := LowPoly.material("#5e412a")
+	var bark_light := LowPoly.material("#7a5a3a")
+	var stone := LowPoly.material("#6d6a62")
+	var iron := LowPoly.material("#333539", 0.35)
 	var rope := LowPoly.material("#b39b6b")
 	var count := maxi(int(round(length / 0.3)), 2)
 	for i in count:
@@ -31,6 +33,12 @@ static func _wall(root: Node3D, length: float) -> Dictionary:
 		var mat := bark if i % 3 != 1 else bark_light
 		LowPoly.limb(root, mat, Vector3(x, -0.05, sin(i * 2.3) * 0.02), Vector3(x, h, 0), 0.155, 0.14, 6)
 		LowPoly.limb(root, mat, Vector3(x, h, 0), Vector3(x, h + 0.3, 0), 0.14, 0.012, 6)
+	# Heavy end posts + stone footing blocks for a fortified silhouette.
+	for side: float in [-1.0, 1.0]:
+		var ex := side * (length * 0.5 + 0.02)
+		LowPoly.box(root, stone, Vector3(0.46, 0.32, 0.46), Vector3(ex, 0.16, 0))
+		LowPoly.limb(root, bark, Vector3(ex, 0.2, 0), Vector3(ex, 1.95, 0), 0.19, 0.17, 6)
+		LowPoly.box(root, iron, Vector3(0.36, 0.08, 0.36), Vector3(ex, 1.45, 0))
 	for y: float in [0.45, 1.2]:
 		LowPoly.box(root, bark_light, Vector3(length + 0.1, 0.12, 0.1), Vector3(0, y, -0.18))
 		LowPoly.box(root, rope, Vector3(length * 0.98, 0.05, 0.34), Vector3(0, y + 0.08, 0))
@@ -70,8 +78,10 @@ static func _torch(root: Node3D, ghost: bool) -> Dictionary:
 static func _tower(root: Node3D, ghost: bool) -> Dictionary:
 	var wood := LowPoly.material("#6b4b31")
 	var plank := LowPoly.material("#8a6a45")
-	var roof := LowPoly.material("#7a3b2e")
-	var cloth := LowPoly.material("#3c7660")
+	var roof := LowPoly.material("#88362a")
+	var cloth := LowPoly.material("#8c2b25")
+	var emblem := LowPoly.material("#e0b553")
+	var iron := LowPoly.material("#2e3034", 0.35)
 	var corners := [Vector3(-0.75, 0, -0.75), Vector3(0.75, 0, -0.75), Vector3(0.75, 0, 0.75), Vector3(-0.75, 0, 0.75)]
 	for c: Vector3 in corners:
 		LowPoly.limb(root, wood, c * 1.08 + Vector3(0, -0.05, 0), c * 0.92 + Vector3(0, 3.05, 0), 0.13, 0.11, 6)
@@ -93,12 +103,15 @@ static func _tower(root: Node3D, ghost: bool) -> Dictionary:
 		var y := 0.35 + i * 0.36
 		var z := lerpf(1.15, 0.85, y / 3.05)
 		LowPoly.box(root, plank, Vector3(0.55, 0.05, 0.06), Vector3(0, y, z))
-	var banner := LowPoly.box(root, cloth, Vector3(0.04, 0.8, 0.5), Vector3(-1.05, 3.1, 0))
+	var banner := LowPoly.box(root, cloth, Vector3(0.04, 0.92, 0.52), Vector3(-1.05, 3.05, 0))
 	banner.rotation_degrees.z = 4.0
+	LowPoly.box(root, emblem, Vector3(0.05, 0.18, 0.18), Vector3(-1.06, 3.16, 0), Vector3(45, 0, 4))
 	var light: OmniLight3D = null
 	if not ghost:
-		var lantern := LowPoly.material(Color(1.0, 0.75, 0.35), 0.0, 3.0)
+		var lantern := LowPoly.material(Color(1.0, 0.72, 0.32), 0.0, 3.0)
+		LowPoly.box(root, iron, Vector3(0.24, 0.04, 0.24), Vector3(0.6, 3.70, -0.6))
 		LowPoly.box(root, lantern, Vector3(0.18, 0.24, 0.18), Vector3(0.6, 3.55, -0.6))
+		LowPoly.box(root, iron, Vector3(0.22, 0.04, 0.22), Vector3(0.6, 3.41, -0.6))
 		light = OmniLight3D.new()
 		light.light_color = Color(1.0, 0.7, 0.38)
 		light.light_energy = 1.1

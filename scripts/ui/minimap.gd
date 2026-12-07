@@ -1,0 +1,136 @@
+extends Control
+class_name Minimap
+## Stylized circular minimap with north compass badge: draws the clearing,
+## trail, hearth, built structures, open rifts, enemies and players (J1..J4).
+
+const GameData = preload("res://scripts/game/game_data.gd")
+const UiTheme = preload("res://scripts/ui/ui_theme.gd")
+
+const WORLD_RADIUS := 16.5
+const PLAYER_COLORS: Array[Color] = [
+	Color(0.24, 0.65, 1.0, 1.0),
+	Color(0.26, 0.85, 0.52, 1.0),
+	Color(0.98, 0.64, 0.22, 1.0),
+	Color(0.88, 0.38, 0.78, 1.0),
+]
+
+var _director: Node
+var _trail_points: PackedVector3Array = PackedVector3Array()
+var _north_label: Label
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2(168, 168)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_north_label = Label.new()
+	_north_label.text = "N"
+	_north_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_north_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_north_label.add_theme_font_override("font", UiTheme.title_font())
+	_north_label.add_theme_font_size_override("font_size", 12)
+	_north_label.add_theme_color_override("font_color", UiTheme.GOLD)
+	_north_label.size = Vector2(20, 20)
+	_north_label.position = Vector2(74, -2)
+	add_child(_north_label)
+
+
+func _process(_delta: float) -> void:
+	if not visible:
+		return
+	if _director == null:
+		_director = get_tree().get_first_node_in_group("director")
+	if _trail_points.is_empty():
+		var trail := get_tree().current_scene.find_child("DirtTrail", true, false) if get_tree().current_scene != null else null
+		if trail != null:
+			var pts: Variant = trail.get("centerline")
+			if pts is PackedVector3Array:
+				_trail_points = pts
+	queue_redraw()
+
+
+func _world_to_map(pos: Vector3, center: Vector2, map_radius: float) -> Vector2:
+	# Rotate by +45 deg around Y so the minimap matches the isometric camera (+10, 12, +10) screen orientation.
+	var rel := Vector2(pos.x, pos.z) / WORLD_RADIUS
+	var angle := -PI * 0.25
+	var rx := rel.x * cos(angle) - rel.y * sin(angle)
+	var ry := rel.x * sin(angle) + rel.y * cos(angle)
+	var mapped := Vector2(rx, ry)
+	if mapped.length() > 0.92:
+		mapped = mapped.normalized() * 0.92
+	return center + mapped * map_radius
+
+
+func _draw() -> void:
+	var center := size * 0.5
+	var radius := minf(size.x, size.y) * 0.5 - 8.0
+	if radius <= 8.0:
+		return
+
+	# Outer shadow and forest backdrop.
+	draw_circle(center + Vector2(0, 3), radius + 4.0, Color(0.0, 0.0, 0.0, 0.45))
+	draw_circle(center, radius + 3.0, Color(0.10, 0.16, 0.14, 0.96))
+	draw_circle(center, radius, Color(0.16, 0.26, 0.17, 0.96))
+	draw_circle(center, radius * 0.78, Color(0.22, 0.34, 0.19, 0.96))
+
+	# Dirt trail silhouette.
+	if _trail_points.size() >= 2:
+		var poly := PackedVector2Array()
+		for p: Vector3 in _trail_points:
+			poly.append(_world_to_map(p, center, radius))
+		draw_polyline(poly, Color(0.58, 0.44, 0.28, 0.82), 5.0, true)
+
+	# Built structures.
+	if _director != null:
+		var structures: Dictionary = _director.get("structures")
+		for id: String in structures:
+			if id == "hearth" or not bool(structures[id].get("built", false)):
+				continue
+			var data: Dictionary = GameData.STRUCTURES.get(id, {})
+			var mp := _world_to_map(data.get("pos", Vector3.ZERO), center, radius)
+			var col := Color(0.95, 0.82, 0.42, 0.95) if data.get("kind") == "torch" else Color(0.76, 0.68, 0.52, 0.95)
+			var sz := 3.2 if data.get("kind") == "tower" else 2.4
+			draw_rect(Rect2(mp - Vector2(sz, sz), Vector2(sz * 2.0, sz * 2.0)), col)
+
+		# Open rifts during dusk/night.
+		var phase: String = str(_director.get("phase"))
+		if phase in ["dusk", "night"]:
+			for rpos: Vector3 in GameData.RIFTS:
+				var rp := _world_to_map(rpos, center, radius)
+				draw_circle(rp, 5.2, Color(0.68, 0.35, 1.0, 0.35))
+				draw_circle(rp, 3.0, Color(0.84, 0.55, 1.0, 0.95))
+
+	# Camp hearth.
+	var hp := _world_to_map(GameData.HEARTH_POS, center, radius)
+	draw_circle(hp, 5.5, Color(1.0, 0.55, 0.15, 0.35))
+	draw_circle(hp, 3.2, Color(1.0, 0.72, 0.24, 1.0))
+
+	# Enemies.
+	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
+		if not (enemy is Node3D) or not bool(enemy.call("is_alive")):
+			continue
+		var ep := _world_to_map((enemy as Node3D).global_position, center, radius)
+		var is_boss := str(enemy.get("kind")) == "troll"
+		draw_circle(ep, 4.6 if is_boss else 2.6, Color(0.92, 0.26, 0.95, 1.0) if is_boss else Color(0.95, 0.26, 0.24, 0.95))
+
+	# Players (J1..J4).
+	for player: Node in get_tree().get_nodes_in_group("players"):
+		if not (player is Node3D):
+			continue
+		var pp := _world_to_map((player as Node3D).global_position, center, radius)
+		var slot := clampi(int(player.get("player_slot")), 0, PLAYER_COLORS.size() - 1)
+		var col := PLAYER_COLORS[slot]
+		var is_local := player.is_multiplayer_authority()
+		if is_local:
+			draw_circle(pp, 5.4, Color(1.0, 1.0, 1.0, 0.95))
+		draw_circle(pp, 3.8 if is_local else 3.2, col)
+
+	# Ornate gold bezel.
+	draw_arc(center, radius + 1.0, 0.0, TAU, 48, UiTheme.GOLD, 2.8, true)
+	draw_arc(center, radius - 2.0, 0.0, TAU, 48, UiTheme.GOLD_DIM, 1.2, true)
+
+	# North badge on top rim (label child renders crisp "N" glyph).
+	var n_pos := Vector2(center.x, center.y - radius - 1.0)
+	draw_circle(n_pos, 10.0, Color(0.11, 0.16, 0.18, 0.98))
+	draw_arc(n_pos, 10.0, 0.0, TAU, 24, UiTheme.GOLD, 1.8, true)
+	if _north_label != null:
+		_north_label.position = n_pos - Vector2(10.0, 10.0)

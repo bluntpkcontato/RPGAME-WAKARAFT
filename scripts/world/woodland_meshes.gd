@@ -1,10 +1,10 @@
 @tool
 extends RefCounted
 
-const BARK := Color("#634633")
-const OLD_BARK := Color("#64564a")
-const ROCK := Color("#727881")
-const MOSS := Color("#73834c")
+const BARK := Color("#593d2b")
+const OLD_BARK := Color("#5c4e43")
+const ROCK := Color("#6a7078")
+const MOSS := Color("#5b7435")
 
 var _rng := RandomNumberGenerator.new()
 var _surface: SurfaceTool
@@ -36,20 +36,21 @@ func build(kind: StringName, shape_seed: int, leaves: Color) -> ArrayMesh:
 
 
 func _pine(height: float, radius: float, leaves: Color, layers: int) -> void:
-	_roots(0.21, BARK)
-	_branch(Vector3(0, -0.045, 0), Vector3(0.075, height * 0.9, -0.04), 0.20, 0.045, BARK)
+	_roots(0.22, BARK)
+	_branch(Vector3(0, -0.045, 0), Vector3(0.05, height * 0.88, -0.03), 0.22, 0.045, BARK)
 	for layer in layers:
-		var t := float(layer) / (layers - 1)
-		var y := lerpf(height * 0.29, height * 0.79, t)
-		var width := radius * lerpf(1.0, 0.38, t)
-		var offset := Vector3(_rng.randf_range(-0.12, 0.13), y, _rng.randf_range(-0.12, 0.13))
-		var tier_color := leaves.lerp(leaves.lightened(0.27), t)
+		var t := float(layer) / maxf(layers - 1, 1)
+		var y := lerpf(height * 0.24, height * 0.78, t)
+		var width := radius * lerpf(1.06, 0.36, t)
+		var tier_h := height * lerpf(0.32, 0.24, t)
+		var offset := Vector3(_rng.randf_range(-0.07, 0.07), y, _rng.randf_range(-0.07, 0.07))
+		var tier_color := leaves.darkened(0.12 * (1.0 - t)).lerp(leaves.lightened(0.24), t)
 		_rings([
-			Vector3(-0.06, width * 0.88, width * 0.87),
-			Vector3(0.035, width, width * 0.95),
-			Vector3(height * 0.147, width * 0.58, width * 0.55),
-			Vector3(height * 0.245, width * 0.08, width * 0.075),
-		], 8, tier_color, Transform3D(Basis.IDENTITY, offset))
+			Vector3(-0.05, width * 0.84, width * 0.82),
+			Vector3(0.03, width, width * 0.96),
+			Vector3(tier_h * 0.56, width * 0.52, width * 0.50),
+			Vector3(tier_h, width * 0.035, width * 0.035),
+		], 7, tier_color, Transform3D(Basis.IDENTITY, offset), 0.11)
 
 
 func _oak(leaves: Color) -> void:

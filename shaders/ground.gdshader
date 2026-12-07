@@ -3,10 +3,10 @@ render_mode diffuse_lambert, specular_disabled;
 
 // Low-poly meadow: soft patches of light and dark grass, clover spots and a
 // darker rim toward the forest edge. Colors are Inspector-tunable.
-uniform vec4 grass_light : source_color = vec4(0.36, 0.55, 0.25, 1.0);
-uniform vec4 grass_dark : source_color = vec4(0.22, 0.38, 0.17, 1.0);
-uniform vec4 grass_dry : source_color = vec4(0.52, 0.55, 0.28, 1.0);
-uniform vec4 forest_floor : source_color = vec4(0.17, 0.25, 0.13, 1.0);
+uniform vec4 grass_light : source_color = vec4(0.31, 0.44, 0.20, 1.0);
+uniform vec4 grass_dark : source_color = vec4(0.18, 0.29, 0.14, 1.0);
+uniform vec4 grass_dry : source_color = vec4(0.44, 0.42, 0.22, 1.0);
+uniform vec4 forest_floor : source_color = vec4(0.12, 0.18, 0.11, 1.0);
 uniform float patch_scale = 0.16;
 uniform float clearing_radius = 13.0;
 

@@ -4,6 +4,13 @@ extends Control
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
+const Minimap = preload("res://scripts/ui/minimap.gd")
+const PARTY_COLORS: Array[Color] = [
+	Color(0.24, 0.65, 1.0, 1.0),
+	Color(0.26, 0.85, 0.52, 1.0),
+	Color(0.98, 0.64, 0.22, 1.0),
+	Color(0.88, 0.38, 0.78, 1.0),
+]
 
 const PHASE_NAMES := {
 	"day": "Dia / Day", "dusk": "Crepúsculo / Dusk", "night": "Noite / Night", "dawn": "Aurora / Dawn",
@@ -28,7 +35,10 @@ var _hearth_bar: ProgressBar
 var _hearth_label: Label
 var _objective_title: Label
 var _objective_rows: VBoxContainer
+var _party_rows: VBoxContainer
+var _party_cache := ""
 var _stash_labels := {}
+var _minimap: Control
 var _player_name: Label
 var _player_role: Label
 var _hp_bar: ProgressBar
@@ -55,6 +65,7 @@ func _ready() -> void:
 	_build_vignette()
 	_build_clock()
 	_build_objectives()
+	_build_minimap()
 	_build_player_frame()
 	_build_prompt()
 	_build_boss_bar()
@@ -76,6 +87,7 @@ func _process(_delta: float) -> void:
 	_player = _find_local_player()
 	_update_clock()
 	_update_player()
+	_update_party()
 	_update_boss()
 	_refresh_objectives()
 
@@ -163,17 +175,22 @@ func _build_clock() -> void:
 
 
 func _build_objectives() -> void:
+	var column := VBoxContainer.new()
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.position = Vector2(16, 12)
+	column.add_theme_constant_override("separation", 8)
+	add_child(column)
+
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.custom_minimum_size = Vector2(340, 0)
-	panel.position = Vector2(16, 12)
-	add_child(panel)
+	panel.custom_minimum_size = Vector2(320, 0)
+	column.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	panel.add_child(box)
 	_objective_title = _label("", 16, UiTheme.GOLD, true)
 	_objective_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_objective_title.custom_minimum_size = Vector2(310, 0)
+	_objective_title.custom_minimum_size = Vector2(290, 0)
 	box.add_child(_objective_title)
 	_objective_rows = VBoxContainer.new()
 	_objective_rows.add_theme_constant_override("separation", 4)
@@ -199,6 +216,22 @@ func _build_objectives() -> void:
 		chip.add_child(label)
 		stash.add_child(chip)
 		_stash_labels[info[0]] = label
+
+	_party_rows = VBoxContainer.new()
+	_party_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_party_rows.add_theme_constant_override("separation", 5)
+	column.add_child(_party_rows)
+
+
+func _build_minimap() -> void:
+	_minimap = Minimap.new()
+	add_child(_minimap)
+	_minimap.anchor_left = 1.0
+	_minimap.anchor_right = 1.0
+	_minimap.offset_left = -184
+	_minimap.offset_right = -16
+	_minimap.offset_top = 12
+	_minimap.offset_bottom = 180
 
 
 func _build_player_frame() -> void:
@@ -464,6 +497,66 @@ func _set_slot(id: String, remaining: float, total: float, title: String, highli
 	(slot["name"] as Label).text = title
 	var style: StyleBoxFlat = slot["style"]
 	style.border_color = UiTheme.GOLD if highlight or (remaining <= 0.0 and id == "special") else UiTheme.GOLD_DIM
+
+
+func _update_party() -> void:
+	var players: Array[Node] = get_tree().get_nodes_in_group("players")
+	players.sort_custom(func(a: Node, b: Node) -> bool:
+		return int(a.get("player_slot")) < int(b.get("player_slot"))
+	)
+	var sig := ""
+	for p: Node in players:
+		sig += "%d:%s:%d:%d:%s|" % [
+			int(p.get("player_slot")),
+			str(p.get("display_name")),
+			int(ceil(float(p.get("health")))),
+			int(ceil(float(p.get("max_health")))),
+			str(bool(p.get("downed"))),
+		]
+	if sig == _party_cache:
+		return
+	_party_cache = sig
+	for child in _party_rows.get_children():
+		child.queue_free()
+	for p: Node in players:
+		var slot := clampi(int(p.get("player_slot")), 0, PARTY_COLORS.size() - 1)
+		var col := PARTY_COLORS[slot]
+		var card := PanelContainer.new()
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.custom_minimum_size = Vector2(215, 0)
+		var style := UiTheme.panel(Color(0.08, 0.14, 0.16, 0.88), col.lerp(UiTheme.GOLD, 0.35), 8, 1)
+		style.set_content_margin_all(6)
+		style.shadow_size = 0
+		card.add_theme_stylebox_override("panel", style)
+		var hbox := HBoxContainer.new()
+		hbox.add_theme_constant_override("separation", 8)
+		card.add_child(hbox)
+		var badge := PanelContainer.new()
+		badge.custom_minimum_size = Vector2(30, 26)
+		var bstyle := UiTheme.fill_style(col.darkened(0.15))
+		bstyle.border_color = UiTheme.GOLD
+		bstyle.set_border_width_all(1)
+		bstyle.set_corner_radius_all(5)
+		badge.add_theme_stylebox_override("panel", bstyle)
+		var blabel := _label("J%d" % (slot + 1), 13, Color.WHITE, true)
+		blabel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		blabel.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_child(blabel)
+		hbox.add_child(badge)
+		var vbox := VBoxContainer.new()
+		vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vbox.add_theme_constant_override("separation", 3)
+		hbox.add_child(vbox)
+		var pname := str(p.get("display_name"))
+		var downed_tag := " [Caído]" if bool(p.get("downed")) else ""
+		vbox.add_child(_label(pname + downed_tag, 13, Color(1.0, 0.55, 0.5) if bool(p.get("downed")) else UiTheme.TEXT))
+		var hp := float(p.get("health"))
+		var hp_max := maxf(float(p.get("max_health")), 1.0)
+		var ratio := clampf(hp / hp_max, 0.0, 1.0)
+		var bar := _bar(Color(0.85, 0.25, 0.2).lerp(Color(0.35, 0.78, 0.32), smoothstep(0.15, 0.6, ratio)), 8)
+		bar.value = ratio
+		vbox.add_child(bar)
+		_party_rows.add_child(card)
 
 
 func _update_boss() -> void:

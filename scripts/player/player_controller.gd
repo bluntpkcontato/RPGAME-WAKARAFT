@@ -81,6 +81,8 @@ var _regen_timer := 0.0
 var _dodge_buffer := 0.0
 var _special_buffer := 0.0
 var _bar: ShaderMaterial
+var _ground_ring: MeshInstance3D
+var _ring_mat: StandardMaterial3D
 var _last_health := -1.0
 var _director: Node
 
@@ -108,6 +110,7 @@ func _ready() -> void:
 	special_cooldown_max = float(kit["special"]["cooldown"]) * float(perks.get("special_cooldown", 1.0))
 	_bar = LowPoly.health_bar(self, 2.55, SLOT_COLORS[player_slot].lightened(0.2), 0.8)
 	_bar.set_shader_parameter("visible_alpha", 0.0 if is_multiplayer_authority() else 1.0)
+	_build_ground_ring()
 	_apply_visual_identity()
 	reset_physics_interpolation()
 
@@ -578,13 +581,35 @@ func _get_camera_relative_direction(input_vector: Vector2) -> Vector3:
 	return direction
 
 
+func _build_ground_ring() -> void:
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.46
+	torus.outer_radius = 0.56
+	torus.rings = 24
+	torus.ring_segments = 4
+	_ring_mat = LowPoly.unshaded(SLOT_COLORS[player_slot])
+	_ring_mat.albedo_color.a = 0.72
+	_ground_ring = MeshInstance3D.new()
+	_ground_ring.name = "GroundRing"
+	_ground_ring.mesh = torus
+	_ground_ring.material_override = _ring_mat
+	_ground_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ground_ring.position = Vector3(0.0, 0.04, 0.0)
+	_ground_ring.scale = Vector3(1.0, 0.06, 1.0)
+	add_child(_ground_ring)
+
+
 func _apply_visual_identity() -> void:
 	if not is_node_ready():
 		return
 
-	name_label.text = display_name
-	name_label.modulate = SLOT_COLORS[player_slot].lightened(0.62)
+	name_label.text = "J%d · %s" % [player_slot + 1, display_name]
+	name_label.modulate = SLOT_COLORS[player_slot].lightened(0.55)
 	avatar.set_party_color(SLOT_COLORS[player_slot].lerp(Color("#ba9a69"), 0.38))
+	if _ring_mat != null:
+		var ring_col := SLOT_COLORS[player_slot].lightened(0.15)
+		ring_col.a = 0.72
+		_ring_mat.albedo_color = ring_col
 
 
 func _is_ui_text_focused() -> bool:

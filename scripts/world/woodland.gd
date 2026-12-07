@@ -36,9 +36,9 @@ const CLEARING_SHRUBS: Array[Vector2] = [
 @export var world_seed := 42907
 @export_range(0.2, 1.0, 0.05) var edge_density := 1.0
 @export_range(0.0, 1.0, 0.05) var shrub_density := 0.78
-@export var pine_color := Color("#345c49")
-@export var oak_color := Color("#527844")
-@export var shrub_color := Color("#547043")
+@export var pine_color := Color("#2a4d35")
+@export var oak_color := Color("#466933")
+@export var shrub_color := Color("#3f5d2f")
 ## Trees and boulders inside the clearing can be harvested in game.
 @export var harvestable_inside := true
 
