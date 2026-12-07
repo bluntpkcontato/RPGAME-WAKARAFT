@@ -71,6 +71,9 @@ var _dodge_speed := 0.0
 var _invulnerable := 0.0
 var _guard := 0.0
 var _knock := Vector3.ZERO
+## Walking velocity without knockback, so a hit pushes once instead of piling
+## up every physics frame.
+var _walk := Vector3.ZERO
 var _interact_target: Node
 var _harvest_timer := 0.0
 var _regen_timer := 0.0
@@ -146,17 +149,21 @@ func _physics_process(delta: float) -> void:
 		down_timer -= delta
 		velocity.x = 0.0
 		velocity.z = 0.0
+		_walk = Vector3.ZERO
 		if down_timer <= 0.0:
 			_respawn_at_hearth()
 	elif _dodge_time > 0.0:
+		_walk = Vector3.ZERO
 		velocity.x = _dodge_dir.x * _dodge_speed
 		velocity.z = _dodge_dir.z * _dodge_speed
 	else:
 		var speed := move_speed * (0.35 if _attack_lock > 0.0 else 1.0)
 		if interaction_progress > 0.0:
 			speed *= 0.0
-		velocity.x = move_toward(velocity.x, move_direction.x * speed, acceleration * delta) + _knock.x
-		velocity.z = move_toward(velocity.z, move_direction.z * speed, acceleration * delta) + _knock.z
+		_walk.x = move_toward(_walk.x, move_direction.x * speed, acceleration * delta)
+		_walk.z = move_toward(_walk.z, move_direction.z * speed, acceleration * delta)
+		velocity.x = _walk.x + _knock.x
+		velocity.z = _walk.z + _knock.z
 		if move_direction.length_squared() > 0.001 and _attack_lock <= 0.0:
 			_face(move_direction, delta)
 

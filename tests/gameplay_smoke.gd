@@ -163,6 +163,8 @@ func _run() -> bool:
 	await _frames(2)
 	Input.action_release("special")
 	_check(player.get("special_cooldown") > 0.0, "special ability goes on cooldown")
+	var pos: Vector3 = player.global_position
+	_check(absf(pos.x) < 15.5 and absf(pos.z) < 15.5 and pos.y > -1.0, "player stays inside the arena (%s)" % pos)
 	await create_timer(0.3).timeout
 	await _shot("08_special")
 

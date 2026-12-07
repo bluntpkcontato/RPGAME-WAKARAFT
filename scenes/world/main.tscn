@@ -16,7 +16,7 @@ ambient_light_source = 2
 ambient_light_color = Color(0.69, 0.77, 0.72, 1)
 ambient_light_energy = 0.85
 tonemap_mode = 2
-tonemap_white = 1.2
+tonemap_white = 1.7
 glow_enabled = true
 glow_intensity = 0.55
 glow_bloom = 0.04
@@ -26,7 +26,7 @@ fog_light_color = Color(0.6, 0.7, 0.66, 1)
 fog_density = 0.005
 fog_sky_affect = 0.0
 adjustment_enabled = true
-adjustment_saturation = 1.08
+adjustment_saturation = 1.14
 
 [sub_resource type="ShaderMaterial" id="Material_ground"]
 shader = ExtResource("8_ground")

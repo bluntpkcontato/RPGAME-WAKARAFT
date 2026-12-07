@@ -25,9 +25,9 @@ In `scenes/world/starter_clearing.tscn`, select `Woodland` in the Inspector to a
 
 ## Criador de personagem / Character creator
 
-No lobby, escolha o nome, a raça (Humano ou Anão), a classe (Guardião ou Arcanista), o cabelo, a barba, o tom de pele e a cor da roupa. Use as setas abaixo da prévia 3D para girar o modelo e então crie ou entre em uma sala. A classe define o equipamento visual nesta etapa. As escolhas acompanham o personagem durante a sessão.
+No lobby, escolha o nome, a raça (Humano, Anão, Elfo ou Orc), a classe (Guardião, Arcanista, Patrulheiro ou Druida), o cabelo, a cor do cabelo, a barba, o tom de pele e a cor da roupa. Use as setas abaixo da prévia 3D para girar o modelo e então crie ou entre em uma sala. A raça dá um bônus e a classe define o equipamento e as habilidades; o resumo aparece abaixo da prévia. As escolhas acompanham o personagem durante a sessão.
 
-In the lobby, choose your name, race (Human or Dwarf), class (Guardian or Arcanist), hairstyle, beard, skin tone, and outfit color. Use the arrows below the 3D preview to rotate the model, then host or join a room. Class defines visual equipment at this stage. Your choices carry into the session.
+In the lobby, choose your name, race (Human, Dwarf, Elf or Orc), class (Guardian, Arcanist, Ranger or Druid), hairstyle, hair color, beard, skin tone, and outfit color. Use the arrows below the 3D preview to rotate the model, then host or join a room. Race grants a perk and class defines gear and abilities; a summary appears under the preview. Your choices carry into the session.
 
 O mesmo avatar procedural aparece no criador e na partida. Ajuste as proporções em `scenes/player/character_avatar.tscn` pelo Inspector, as cores de pele e roupa em `scripts/player/character_catalog.gd` e os acentos do grupo em `SLOT_COLORS`, em `scripts/player/player_controller.gd`.
 
@@ -41,13 +41,52 @@ Para verificar a replicação local, rode `godot --headless --path . --script re
 
 To verify local replication, run `godot --headless --path . --script res://tests/character_multiplayer_smoke.gd -- host 57319` from the project folder. After each `READY` message, start another instance with the same command, replacing `host` with `client1`, `client2`, and finally `client3`.
 
+## Parte 3 / Part 3 — Ciclo de sobrevivência / Survival loop
+
+- **Dia e noite / Day and night:** dia → crepúsculo → noite → amanhecer, com sol, céu, névoa e fogueira mudando ao longo do ciclo (`scripts/world/day_night_lighting.gd`). No crepúsculo as fendas roxas se abrem; à noite vem a onda; o amanhecer queima as criaturas restantes. Day → dusk → night → dawn with sun, sky, fog and campfire changing over the cycle. Rifts open at dusk, the wave comes at night, dawn burns the survivors.
+- **Acampamento / Camp:** segure `E` perto de árvores e rochas para coletar madeira e pedra (essência cai das criaturas). Plantas-guia flutuantes mostram onde construir paliçadas, tochas, a fogueira reforçada e a torre de vigia; segure `E` para erguer ou consertar. Hold `E` by trees and rocks to gather; floating blueprints show where to build walls, torches, the upgraded hearth and the watchtower; hold `E` to build or repair.
+- **Objetivos / Objectives:** cada dia tem metas (coletar, construir, sobreviver, consertar, chefe). O dia 3 traz o Troll. Depois disso as noites escalam sem fim. Each day has goals; day 3 brings the Troll boss, then nights keep scaling.
+- **Combate / Combat:** combo básico de 3 golpes (segure para continuar), esquiva com invulnerabilidade, especial por classe. Lobos, goblins, aranhas e o troll marcam no chão (círculo, cone ou linha) onde vão bater antes de atacar — saia da área ou esquive. Basic 3-hit combo, dodge with i-frames and a class special. Enemies paint a ground warning before every strike.
+- **Classes:** Guardião (espada e escudo, Brado provoca e protege), Arcanista (projéteis, teleporte curto, Nova Gélida), Patrulheiro (flechas, rolamento, Armadilha), Druida (espinhos que curam, Bosque que cura o grupo).
+- **Raças / Races:** Humano constrói mais rápido, Anão tem mais vida e pedra, Elfo recarrega o especial mais rápido, Orc corta mais madeira e bate mais forte.
+- **Base atacada / Base raids:** criaturas atacam paredes, tochas e a fogueira. Se a fogueira cair, metade do estoque se perde. The hearth falling costs half the stash.
+- **Derrubado / Downed:** com vida zero o jogador cai; um aliado segura `E` para levantar, ou ele volta na fogueira após 12 s. At zero health a player is downed; an ally holds `E` to revive, or they respawn at the hearth after 12 s.
+
+### Controles / Controls
+
+| Ação / Action | Teclado e mouse / Keyboard & mouse | Controle / Gamepad |
+|---|---|---|
+| Mover / Move | `WASD` ou setas | Analógico esquerdo |
+| Atacar / Attack | `J` ou clique esquerdo (segure para combo; mira no mouse) | `X` / Quadrado |
+| Esquivar / Dodge | `Espaço`, `Shift` ou clique direito | `A` / X |
+| Especial / Special | `Q` ou `K` | `Y` / Triângulo |
+| Interagir / Interact | segure `E` ou `F` | `B` / Círculo |
+
+### Ajustes / Tuning
+
+Todos os números do jogo (vida, dano, recarga, custos, posições das construções, ondas de cada noite) ficam em `scripts/game/game_data.gd`. A duração do dia e da noite está nas propriedades exportadas do nó `GameDirector` em `scenes/world/main.tscn`.
+
+All gameplay numbers (health, damage, cooldowns, costs, building spots, nightly waves) live in `scripts/game/game_data.gd`. Day and night lengths are exported on the `GameDirector` node in `scenes/world/main.tscn`.
+
+### Direção de arte / Art direction
+
+- Paleta, luz da lanterna e densidade de grama, flores, arbustos e pedras da passagem da floresta: nó `ForestPassage` em `scenes/world/starter_clearing.tscn` (Inspector) ou os padrões em `scripts/world/forest_passage.gd`. / Forest passage palette, lantern light and vegetation density.
+- Cores da trilha: material do nó `DirtTrail` na mesma cena (shader `shaders/trail.gdshader`). / Trail colors.
+- Sol, lua, ambiente e névoa ao longo do dia: tabela `KEYS` em `scripts/world/day_night_lighting.gd`; exposição e saturação no `Environment` de `scenes/world/main.tscn`. / Sun, moon, ambient and fog over the day; exposure and saturation.
+- Grama do chão: `shaders/ground.gdshader`; copas e cores das árvores: `scripts/world/woodland.gd`. / Ground grass and tree colors.
+- Capturas de dia e de noite: `godot --path . --script res://tests/art_capture.gd -- docs/art`. / Day and night captures.
+
+### Teste de jogabilidade / Gameplay test
+
+`godot --headless --path . --script res://tests/gameplay_smoke.gd` hospeda uma sala, coleta, constrói, força a noite, luta e confere os avisos no chão, a esquiva e o especial. Sem `--headless` e com uma pasta depois de `--`, salva capturas de tela. It hosts, gathers, builds, forces the night, fights and checks warnings, dodge and special; without `--headless` and with a folder after `--`, it saves screenshots.
+
 ## Próximas partes / Next parts
 
 1. ~~Fundação jogável / Playable foundation~~ (Concluída / Done)
 2. ~~Host e entrada de até quatro jogadores / Host and join for up to four players~~ (Concluída / Done)
-3. Ataque, esquiva e criatura de teste / Attack, dodge, and test creature
-4. Árvore coletável e inventário / Harvestable tree and inventory
-5. Construção de parede / Wall placement
+3. ~~Combate, coleta, construção e ciclo dia/noite / Combat, gathering, building and day/night~~ (Concluída / Done)
+4. Construção livre com encaixe (snap) e baú, cama, bancada / Free snap building with chest, bed, workbench
+5. Comida com bônus e progressão até o nível 10 / Food buffs and progression to level 10
 6. Salvamento do mundo / World persistence
 
 ## Abrir / Open

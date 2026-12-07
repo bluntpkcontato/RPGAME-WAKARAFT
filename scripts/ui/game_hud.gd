@@ -279,8 +279,8 @@ func _build_prompt() -> void:
 	_prompt_panel.anchor_right = 0.5
 	_prompt_panel.anchor_top = 1.0
 	_prompt_panel.anchor_bottom = 1.0
-	_prompt_panel.offset_left = -230
-	_prompt_panel.offset_right = 230
+	_prompt_panel.offset_left = -200
+	_prompt_panel.offset_right = 200
 	_prompt_panel.offset_top = -200
 	_prompt_panel.offset_bottom = -130
 	var box := VBoxContainer.new()

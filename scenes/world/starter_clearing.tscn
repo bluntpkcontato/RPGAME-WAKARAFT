@@ -1,9 +1,10 @@
-[gd_scene load_steps=27 format=3]
+[gd_scene load_steps=28 format=3]
 
-[ext_resource type="Texture2D" path="res://assets/third_party/poly-haven/stony_dirt_path_diff_1k.jpg" id="trail"]
 [ext_resource type="Script" path="res://scripts/world/dirt_trail.gd" id="trail_script"]
 [ext_resource type="Script" path="res://scripts/world/woodland.gd" id="woodland"]
 [ext_resource type="Script" path="res://scripts/world/campfire.gd" id="campfire"]
+[ext_resource type="Script" path="res://scripts/world/forest_passage.gd" id="passage"]
+[ext_resource type="Shader" path="res://shaders/trail.gdshader" id="trail_shader"]
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/grass_leafs.glb" id="grass"]
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/rock_largeA.glb" id="stone"]
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/mushroom_tanGroup.glb" id="mushrooms"]
@@ -20,12 +21,16 @@
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/fence.glb" id="fence"]
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/resource-stone-large.glb" id="stone_pickup"]
 
-[sub_resource type="StandardMaterial3D" id="TrailMaterial"]
-transparency = 1
-vertex_color_use_as_albedo = true
-albedo_color = Color(0.87, 0.76, 0.63, 0.79)
-albedo_texture = ExtResource("trail")
-roughness = 1.0
+[sub_resource type="ShaderMaterial" id="TrailMaterial"]
+shader = ExtResource("trail_shader")
+shader_parameter/dirt_light = Color(0.71, 0.55, 0.36, 1)
+shader_parameter/dirt_mid = Color(0.6, 0.44, 0.28, 1)
+shader_parameter/dirt_dark = Color(0.45, 0.32, 0.21, 1)
+shader_parameter/rim_color = Color(0.36, 0.3, 0.18, 1)
+shader_parameter/pebble_color = Color(0.62, 0.6, 0.55, 1)
+shader_parameter/pattern_scale = 0.55
+shader_parameter/edge_noise = 0.42
+shader_parameter/pebble_amount = 0.5
 
 [sub_resource type="BoxShape3D" id="TentShape"]
 size = Vector3(2.46, 1.86, 2.48)
@@ -176,6 +181,9 @@ scale = Vector3(1.85, 1.85, 1.85)
 position = Vector3(-6.55, 0, -5.5)
 rotation_degrees = Vector3(0, 94, 0)
 scale = Vector3(3.2, 3.2, 3.2)
+
+[node name="ForestPassage" type="Node3D" parent="."]
+script = ExtResource("passage")
 
 [node name="Woodland" type="Node3D" parent="."]
 script = ExtResource("woodland")

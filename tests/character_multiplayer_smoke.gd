@@ -4,10 +4,10 @@ const Catalog = preload("res://scripts/player/character_catalog.gd")
 const MAIN_SCENE := "res://scenes/world/main.tscn"
 const ROLES := ["host", "client1", "client2", "client3"]
 const PROFILES := {
-	"host": {"race": "dwarf", "class": "arcanist", "hair": "tied", "beard": "long", "skin": "brown", "outfit": "plum"},
-	"client1": {"race": "human", "class": "guardian", "hair": "bald", "beard": "none", "skin": "fair", "outfit": "ember"},
-	"client2": {"race": "human", "class": "arcanist", "hair": "short", "beard": "trimmed", "skin": "tan", "outfit": "slate"},
-	"client3": {"race": "dwarf", "class": "guardian", "hair": "short", "beard": "trimmed", "skin": "deep", "outfit": "pine"},
+	"host": {"race": "dwarf", "class": "arcanist", "hair": "tied", "hair_color": "copper", "beard": "long", "skin": "brown", "outfit": "plum"},
+	"client1": {"race": "human", "class": "guardian", "hair": "bald", "hair_color": "black", "beard": "none", "skin": "fair", "outfit": "ember"},
+	"client2": {"race": "elf", "class": "ranger", "hair": "long", "hair_color": "silver", "beard": "none", "skin": "tan", "outfit": "slate"},
+	"client3": {"race": "orc", "class": "druid", "hair": "short", "hair_color": "chestnut", "beard": "trimmed", "skin": "deep", "outfit": "pine"},
 }
 
 
@@ -107,6 +107,8 @@ func _avatar_matches(avatar: Node3D, expected: Dictionary) -> bool:
 		and shield.visible == guardian.visible
 		and arcanist.visible == (expected["class"] == "arcanist")
 		and staff.visible == arcanist.visible
+		and (avatar.get_node("Body/RangerGear") as Node3D).visible == (expected["class"] == "ranger")
+		and (avatar.get_node("Body/DruidGear") as Node3D).visible == (expected["class"] == "druid")
 	)
 
 
