@@ -1,0 +1,64 @@
+@tool
+extends MeshInstance3D
+
+const CROSS_SECTION: Array[float] = [-1.0, -0.68, 0.68, 1.0]
+
+@export var centerline := PackedVector3Array():
+	set(value):
+		centerline = value
+		if is_node_ready():
+			_rebuild_mesh()
+@export var half_widths := PackedFloat32Array():
+	set(value):
+		half_widths = value
+		if is_node_ready():
+			_rebuild_mesh()
+
+
+func _ready() -> void:
+	_rebuild_mesh()
+
+
+func _rebuild_mesh() -> void:
+	if centerline.size() < 2 or half_widths.size() != centerline.size():
+		mesh = null
+		return
+
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var row_size := CROSS_SECTION.size()
+
+	for row in centerline.size():
+		var previous := centerline[maxi(row - 1, 0)]
+		var next := centerline[mini(row + 1, centerline.size() - 1)]
+		var sideways := (next - previous).cross(Vector3.UP).normalized()
+		for column in row_size:
+			var edge := column == 0 or column == row_size - 1
+			var point := centerline[row] + sideways * CROSS_SECTION[column] * half_widths[row]
+			vertices.append(point)
+			normals.append(Vector3.UP)
+			uvs.append(Vector2(point.x, point.z) / 3.6)
+			colors.append(Color(1.0, 1.0, 1.0, 0.0 if edge else 1.0))
+
+	for row in range(centerline.size() - 1):
+		for column in range(row_size - 1):
+			var a := row * row_size + column
+			var b := a + 1
+			var c := a + row_size
+			var d := c + 1
+			indices.append_array([a, c, b, b, c, d])
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var trail_mesh := ArrayMesh.new()
+	trail_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh = trail_mesh

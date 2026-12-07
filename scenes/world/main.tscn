@@ -1,0 +1,171 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/world_manager.gd" id="1_world"]
+[ext_resource type="Script" path="res://scripts/camera/isometric_camera.gd" id="2_camera"]
+[ext_resource type="PackedScene" path="res://scenes/ui/multiplayer_hud.tscn" id="3_hud"]
+[ext_resource type="PackedScene" path="res://scenes/world/starter_clearing.tscn" id="4_clearing"]
+[ext_resource type="Script" path="res://scripts/game/game_director.gd" id="5_director"]
+[ext_resource type="Script" path="res://scripts/world/day_night_lighting.gd" id="6_daynight"]
+[ext_resource type="Script" path="res://scripts/ui/game_hud.gd" id="7_gamehud"]
+[ext_resource type="Shader" path="res://shaders/ground.gdshader" id="8_ground"]
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 1
+background_color = Color(0.31, 0.43, 0.39, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.69, 0.77, 0.72, 1)
+ambient_light_energy = 0.85
+tonemap_mode = 2
+tonemap_white = 1.2
+glow_enabled = true
+glow_intensity = 0.55
+glow_bloom = 0.04
+glow_hdr_threshold = 1.1
+fog_enabled = true
+fog_light_color = Color(0.6, 0.7, 0.66, 1)
+fog_density = 0.005
+fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_saturation = 1.08
+
+[sub_resource type="ShaderMaterial" id="Material_ground"]
+shader = ExtResource("8_ground")
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+material = SubResource("Material_ground")
+size = Vector3(52, 0.2, 52)
+
+[sub_resource type="BoxShape3D" id="BoxShape_ground"]
+size = Vector3(30, 0.2, 30)
+
+[sub_resource type="BoxShape3D" id="BoxShape_wall_ns"]
+size = Vector3(32, 2.4, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape_wall_ew"]
+size = Vector3(1, 2.4, 30)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_world")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-47, -30, 0)
+light_color = Color(1, 0.91, 0.74, 1)
+light_energy = 1.0
+shadow_enabled = true
+shadow_opacity = 0.82
+shadow_blur = 1.5
+directional_shadow_max_distance = 42.0
+
+[node name="Ground" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 1
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
+position = Vector3(0, -0.1, 0)
+mesh = SubResource("BoxMesh_ground")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
+position = Vector3(0, -0.1, 0)
+shape = SubResource("BoxShape_ground")
+
+[node name="ArenaBounds" type="Node3D" parent="."]
+
+[node name="WallNorth" type="StaticBody3D" parent="ArenaBounds"]
+position = Vector3(0, 0, -15.5)
+collision_layer = 1
+collision_mask = 1
+
+[node name="Collision" type="CollisionShape3D" parent="ArenaBounds/WallNorth"]
+position = Vector3(0, 1.2, 0)
+shape = SubResource("BoxShape_wall_ns")
+
+[node name="WallSouth" type="StaticBody3D" parent="ArenaBounds"]
+position = Vector3(0, 0, 15.5)
+collision_layer = 1
+collision_mask = 1
+
+[node name="Collision" type="CollisionShape3D" parent="ArenaBounds/WallSouth"]
+position = Vector3(0, 1.2, 0)
+shape = SubResource("BoxShape_wall_ns")
+
+[node name="WallEast" type="StaticBody3D" parent="ArenaBounds"]
+position = Vector3(15.5, 0, 0)
+collision_layer = 1
+collision_mask = 1
+
+[node name="Collision" type="CollisionShape3D" parent="ArenaBounds/WallEast"]
+position = Vector3(0, 1.2, 0)
+shape = SubResource("BoxShape_wall_ew")
+
+[node name="WallWest" type="StaticBody3D" parent="ArenaBounds"]
+position = Vector3(-15.5, 0, 0)
+collision_layer = 1
+collision_mask = 1
+
+[node name="Collision" type="CollisionShape3D" parent="ArenaBounds/WallWest"]
+position = Vector3(0, 1.2, 0)
+shape = SubResource("BoxShape_wall_ew")
+
+[node name="StarterClearing" parent="." instance=ExtResource("4_clearing")]
+
+[node name="GameDirector" type="Node3D" parent="."]
+script = ExtResource("5_director")
+
+[node name="Enemies" type="Node3D" parent="GameDirector"]
+
+[node name="EnemySpawner" type="MultiplayerSpawner" parent="GameDirector"]
+spawn_path = NodePath("../Enemies")
+
+[node name="CampStructures" type="Node3D" parent="GameDirector"]
+
+[node name="DayNight" type="Node" parent="."]
+script = ExtResource("6_daynight")
+sun_path = NodePath("../Sun")
+environment_path = NodePath("../WorldEnvironment")
+campfire_path = NodePath("../StarterClearing/Camp/Fire")
+
+[node name="SpawnPoints" type="Node3D" parent="."]
+
+[node name="Spawn1" type="Marker3D" parent="SpawnPoints"]
+position = Vector3(-1.35, 0.05, 2.0)
+
+[node name="Spawn2" type="Marker3D" parent="SpawnPoints"]
+position = Vector3(1.65, 0.05, 2.0)
+
+[node name="Spawn3" type="Marker3D" parent="SpawnPoints"]
+position = Vector3(1.65, 0.05, 4.6)
+
+[node name="Spawn4" type="Marker3D" parent="SpawnPoints"]
+position = Vector3(-1.35, 0.05, 4.6)
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="PlayerSpawner" type="MultiplayerSpawner" parent="."]
+spawn_path = NodePath("../Players")
+
+[node name="CameraRig" type="Node3D" parent="."]
+script = ExtResource("2_camera")
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig"]
+current = true
+projection = 1
+size = 14.0
+near = 0.2
+far = 150.0
+
+[node name="Interface" type="CanvasLayer" parent="."]
+
+[node name="GameHud" type="Control" parent="Interface"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("7_gamehud")
+
+[node name="MultiplayerHud" parent="Interface" instance=ExtResource("3_hud")]

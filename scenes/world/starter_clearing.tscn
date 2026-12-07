@@ -1,0 +1,390 @@
+[gd_scene load_steps=27 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/third_party/poly-haven/stony_dirt_path_diff_1k.jpg" id="trail"]
+[ext_resource type="Script" path="res://scripts/world/dirt_trail.gd" id="trail_script"]
+[ext_resource type="Script" path="res://scripts/world/woodland.gd" id="woodland"]
+[ext_resource type="Script" path="res://scripts/world/campfire.gd" id="campfire"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/grass_leafs.glb" id="grass"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/rock_largeA.glb" id="stone"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/mushroom_tanGroup.glb" id="mushrooms"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/stump_round.glb" id="stump"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/tent.glb" id="tent"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/tent-canvas.glb" id="tent_canvas"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/campfire-pit.glb" id="fire_pit"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/bedroll.glb" id="bedroll"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/workbench.glb" id="bench"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/tool-axe.glb" id="axe"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/tool-pickaxe.glb" id="pickaxe"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/tree-log.glb" id="logs"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/resource-planks.glb" id="planks"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/fence.glb" id="fence"]
+[ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/resource-stone-large.glb" id="stone_pickup"]
+
+[sub_resource type="StandardMaterial3D" id="TrailMaterial"]
+transparency = 1
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.87, 0.76, 0.63, 0.79)
+albedo_texture = ExtResource("trail")
+roughness = 1.0
+
+[sub_resource type="BoxShape3D" id="TentShape"]
+size = Vector3(2.46, 1.86, 2.48)
+
+[sub_resource type="BoxShape3D" id="BenchShape"]
+size = Vector3(1.32, 0.97, 0.96)
+
+[sub_resource type="CylinderShape3D" id="FireShape"]
+height = 0.36
+radius = 0.53
+
+[sub_resource type="StandardMaterial3D" id="FlameOrange"]
+albedo_color = Color(1, 0.37, 0.035, 1)
+emission_enabled = true
+emission = Color(1, 0.27, 0.03, 1)
+emission_energy_multiplier = 1.15
+
+[sub_resource type="StandardMaterial3D" id="FlameGold"]
+albedo_color = Color(1, 0.75, 0.17, 1)
+emission_enabled = true
+emission = Color(1, 0.52, 0.075, 1)
+emission_energy_multiplier = 1.25
+
+[sub_resource type="CylinderMesh" id="FlameOuter"]
+material = SubResource("FlameOrange")
+top_radius = 0.0
+bottom_radius = 0.23
+height = 0.64
+radial_segments = 5
+rings = 0
+
+[sub_resource type="CylinderMesh" id="FlameInner"]
+material = SubResource("FlameGold")
+top_radius = 0.0
+bottom_radius = 0.15
+height = 0.47
+radial_segments = 5
+rings = 0
+
+[node name="StarterClearing" type="Node3D"]
+
+[node name="DirtTrail" type="MeshInstance3D" parent="."]
+material_override = SubResource("TrailMaterial")
+cast_shadow = 0
+script = ExtResource("trail_script")
+centerline = PackedVector3Array(3, 0.024, 17, 2.3, 0.024, 12, 1.35, 0.024, 8.2, 0.15, 0.024, 4.1, 0.55, 0.024, 0, 1.75, 0.024, -3.5, 1.4, 0.024, -7.3, -0.2, 0.024, -11, -0.7, 0.024, -16)
+half_widths = PackedFloat32Array(1.2, 1.6, 1.55, 1.8, 2.1, 1.65, 1.35, 1.5, 1.1)
+
+[node name="Camp" type="Node3D" parent="."]
+
+[node name="Shelter" type="StaticBody3D" parent="Camp"]
+position = Vector3(-4.8, 0, -4.15)
+rotation_degrees = Vector3(0, -20, 0)
+collision_mask = 0
+
+[node name="Collider" type="CollisionShape3D" parent="Camp/Shelter"]
+position = Vector3(0, 0.93, 0)
+shape = SubResource("TentShape")
+
+[node name="Frame" parent="Camp/Shelter" instance=ExtResource("tent")]
+position = Vector3(0, 0, 0)
+scale = Vector3(4.65, 4.65, 4.65)
+
+[node name="Canvas" parent="Camp/Shelter" instance=ExtResource("tent_canvas")]
+position = Vector3(0, 0.01, 0)
+scale = Vector3(4.68, 4.68, 4.68)
+
+[node name="CraftingBench" type="StaticBody3D" parent="Camp"]
+position = Vector3(-5.4, 0, 0.35)
+rotation_degrees = Vector3(0, 16, 0)
+collision_mask = 0
+
+[node name="Collider" type="CollisionShape3D" parent="Camp/CraftingBench"]
+position = Vector3(0, 0.47, 0)
+shape = SubResource("BenchShape")
+
+[node name="Workbench" parent="Camp/CraftingBench" instance=ExtResource("bench")]
+position = Vector3(0, 0, 0)
+scale = Vector3(4, 4, 4)
+
+[node name="Pickaxe" parent="Camp/CraftingBench" instance=ExtResource("pickaxe")]
+position = Vector3(-0.23, 0.96, -0.16)
+rotation_degrees = Vector3(85, 18, 0)
+scale = Vector3(3.3, 3.3, 3.3)
+
+[node name="Axe" parent="Camp/CraftingBench" instance=ExtResource("axe")]
+position = Vector3(0.33, 0.95, 0.11)
+rotation_degrees = Vector3(-78, -18, 0)
+scale = Vector3(3.1, 3.1, 3.1)
+
+[node name="Fire" type="StaticBody3D" parent="Camp"]
+position = Vector3(-2.85, 0, -0.65)
+collision_mask = 0
+script = ExtResource("campfire")
+
+[node name="Collider" type="CollisionShape3D" parent="Camp/Fire"]
+position = Vector3(0, 0.16, 0)
+shape = SubResource("FireShape")
+
+[node name="StoneRing" parent="Camp/Fire" instance=ExtResource("fire_pit")]
+position = Vector3(0, 0, 0)
+scale = Vector3(4, 4, 4)
+
+[node name="Flame" type="MeshInstance3D" parent="Camp/Fire"]
+position = Vector3(0, 0.53, 0)
+rotation_degrees = Vector3(-5, 25, 12)
+mesh = SubResource("FlameOuter")
+cast_shadow = 0
+
+[node name="Ember" type="MeshInstance3D" parent="Camp/Fire"]
+position = Vector3(0.12, 0.41, 0.05)
+rotation_degrees = Vector3(12, 55, -14)
+mesh = SubResource("FlameInner")
+cast_shadow = 0
+
+[node name="Firelight" type="OmniLight3D" parent="Camp/Fire"]
+position = Vector3(0, 0.77, 0)
+light_color = Color(1, 0.58, 0.25, 1)
+light_energy = 0.85
+omni_range = 4.5
+
+[node name="Bedroll" parent="Camp" instance=ExtResource("bedroll")]
+position = Vector3(-5.5, 0, -1.76)
+rotation_degrees = Vector3(0, 64, 0)
+scale = Vector3(3.15, 3.15, 3.15)
+
+[node name="Firewood" parent="Camp" instance=ExtResource("logs")]
+position = Vector3(-6.9, 0.23, -3.15)
+rotation_degrees = Vector3(0, 18, 0)
+scale = Vector3(2.2, 2.2, 2.2)
+
+[node name="StackedLog" parent="Camp" instance=ExtResource("logs")]
+position = Vector3(-6.82, 0.48, -3.09)
+rotation_degrees = Vector3(0, 28, 0)
+scale = Vector3(1.9, 1.9, 1.9)
+
+[node name="Planks" parent="Camp" instance=ExtResource("planks")]
+position = Vector3(-6.74, 0, 0.75)
+rotation_degrees = Vector3(0, -19, 0)
+scale = Vector3(2.5, 2.5, 2.5)
+
+[node name="Stones" parent="Camp" instance=ExtResource("stone_pickup")]
+position = Vector3(-3.7, 0, -2.17)
+rotation_degrees = Vector3(0, 24, 0)
+scale = Vector3(1.85, 1.85, 1.85)
+
+[node name="ShortFence" parent="Camp" instance=ExtResource("fence")]
+position = Vector3(-6.55, 0, -5.5)
+rotation_degrees = Vector3(0, 94, 0)
+scale = Vector3(3.2, 3.2, 3.2)
+
+[node name="Woodland" type="Node3D" parent="."]
+script = ExtResource("woodland")
+
+[node name="Undergrowth" type="Node3D" parent="."]
+
+[node name="Grass1" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-7.7, 0, -2.5)
+scale = Vector3(1.5, 1.5, 1.5)
+
+[node name="Grass2" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-6.75, 0, 1.55)
+rotation_degrees = Vector3(0, 37, 0)
+scale = Vector3(1.73, 1.73, 1.73)
+
+[node name="Grass3" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-3.8, 0, -6.7)
+rotation_degrees = Vector3(0, 74, 0)
+scale = Vector3(1.96, 1.96, 1.96)
+
+[node name="Grass4" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-2.45, 0, 2.8)
+rotation_degrees = Vector3(0, 111, 0)
+scale = Vector3(2.19, 2.19, 2.19)
+
+[node name="Grass5" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-3.85, 0, 6.6)
+rotation_degrees = Vector3(0, 148, 0)
+scale = Vector3(2.42, 2.42, 2.42)
+
+[node name="Grass6" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-5.2, 0, 9.05)
+rotation_degrees = Vector3(0, 185, 0)
+scale = Vector3(1.5, 1.5, 1.5)
+
+[node name="Grass7" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-8.1, 0, 6.5)
+rotation_degrees = Vector3(0, 222, 0)
+scale = Vector3(1.73, 1.73, 1.73)
+
+[node name="Grass8" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-10, 0, -2.2)
+rotation_degrees = Vector3(0, 259, 0)
+scale = Vector3(1.96, 1.96, 1.96)
+
+[node name="Grass9" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-11.1, 0, -10.2)
+rotation_degrees = Vector3(0, 296, 0)
+scale = Vector3(2.19, 2.19, 2.19)
+
+[node name="Grass10" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-6.4, 0, -8.35)
+rotation_degrees = Vector3(0, 333, 0)
+scale = Vector3(2.42, 2.42, 2.42)
+
+[node name="Grass11" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(0.45, 0, -9)
+rotation_degrees = Vector3(0, 10, 0)
+scale = Vector3(1.5, 1.5, 1.5)
+
+[node name="Grass12" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(3.75, 0, -3)
+rotation_degrees = Vector3(0, 47, 0)
+scale = Vector3(1.73, 1.73, 1.73)
+
+[node name="Grass13" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(4.25, 0, 1.8)
+rotation_degrees = Vector3(0, 84, 0)
+scale = Vector3(1.96, 1.96, 1.96)
+
+[node name="Grass14" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(4, 0, 5.6)
+rotation_degrees = Vector3(0, 121, 0)
+scale = Vector3(2.19, 2.19, 2.19)
+
+[node name="Grass15" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(6.5, 0, 3.1)
+rotation_degrees = Vector3(0, 158, 0)
+scale = Vector3(2.42, 2.42, 2.42)
+
+[node name="Grass16" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(7.85, 0, -2.4)
+rotation_degrees = Vector3(0, 195, 0)
+scale = Vector3(1.5, 1.5, 1.5)
+
+[node name="Grass17" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(10.1, 0, -6.5)
+rotation_degrees = Vector3(0, 232, 0)
+scale = Vector3(1.73, 1.73, 1.73)
+
+[node name="Grass18" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(6.8, 0, -9)
+rotation_degrees = Vector3(0, 269, 0)
+scale = Vector3(1.96, 1.96, 1.96)
+
+[node name="Grass19" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-7.35, 0, -12)
+rotation_degrees = Vector3(0, 306, 0)
+scale = Vector3(2.19, 2.19, 2.19)
+
+[node name="Grass20" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-12.1, 0, 10.5)
+rotation_degrees = Vector3(0, 343, 0)
+scale = Vector3(2.42, 2.42, 2.42)
+
+[node name="Grass21" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(8.8, 0, 11.2)
+rotation_degrees = Vector3(0, 20, 0)
+scale = Vector3(1.5, 1.5, 1.5)
+
+[node name="Grass22" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(11.8, 0, 12.4)
+rotation_degrees = Vector3(0, 57, 0)
+scale = Vector3(1.73, 1.73, 1.73)
+
+[node name="Grass23" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-2.2, 0, 10.8)
+rotation_degrees = Vector3(0, 94, 0)
+scale = Vector3(1.96, 1.96, 1.96)
+
+[node name="Grass24" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(4.45, 0, 12.85)
+rotation_degrees = Vector3(0, 131, 0)
+scale = Vector3(2.19, 2.19, 2.19)
+
+[node name="Grass25" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(2.8, 0, -6.8)
+rotation_degrees = Vector3(0, 168, 0)
+scale = Vector3(2.42, 2.42, 2.42)
+
+[node name="Grass26" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(9.3, 0, 5.7)
+rotation_degrees = Vector3(0, 205, 0)
+scale = Vector3(1.5, 1.5, 1.5)
+
+[node name="Grass27" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-7.6, 0, -0.8)
+rotation_degrees = Vector3(0, 242, 0)
+scale = Vector3(1.73, 1.73, 1.73)
+
+[node name="Grass28" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-10.6, 0, -6.9)
+rotation_degrees = Vector3(0, 279, 0)
+scale = Vector3(1.96, 1.96, 1.96)
+
+[node name="Grass29" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-2.25, 0, -5.1)
+rotation_degrees = Vector3(0, 316, 0)
+scale = Vector3(2.19, 2.19, 2.19)
+
+[node name="Grass30" parent="Undergrowth" instance=ExtResource("grass")]
+position = Vector3(-4.35, 0, 3.45)
+rotation_degrees = Vector3(0, 353, 0)
+scale = Vector3(2.42, 2.42, 2.42)
+
+[node name="Mushrooms1" parent="Undergrowth" instance=ExtResource("mushrooms")]
+position = Vector3(-8.2, 0, -3.1)
+scale = Vector3(1.8, 1.8, 1.8)
+
+[node name="Mushrooms2" parent="Undergrowth" instance=ExtResource("mushrooms")]
+position = Vector3(-7.35, 0, 2.7)
+rotation_degrees = Vector3(0, 57, 0)
+scale = Vector3(2.1, 2.1, 2.1)
+
+[node name="Mushrooms3" parent="Undergrowth" instance=ExtResource("mushrooms")]
+position = Vector3(5.25, 0, -6.4)
+rotation_degrees = Vector3(0, 114, 0)
+scale = Vector3(1.8, 1.8, 1.8)
+
+[node name="Mushrooms4" parent="Undergrowth" instance=ExtResource("mushrooms")]
+position = Vector3(-2.55, 0, -9.5)
+rotation_degrees = Vector3(0, 171, 0)
+scale = Vector3(2.1, 2.1, 2.1)
+
+[node name="Mushrooms5" parent="Undergrowth" instance=ExtResource("mushrooms")]
+position = Vector3(9.05, 0, 4.4)
+rotation_degrees = Vector3(0, 228, 0)
+scale = Vector3(1.8, 1.8, 1.8)
+
+[node name="Stump1" parent="Undergrowth" instance=ExtResource("stump")]
+position = Vector3(-9.2, 0, 2.75)
+scale = Vector3(1.8, 1.8, 1.8)
+
+[node name="Stump2" parent="Undergrowth" instance=ExtResource("stump")]
+position = Vector3(5, 0, 3.85)
+rotation_degrees = Vector3(0, 79, 0)
+scale = Vector3(1.8, 1.8, 1.8)
+
+[node name="Stump3" parent="Undergrowth" instance=ExtResource("stump")]
+position = Vector3(-7.2, 0, -7.15)
+rotation_degrees = Vector3(0, 158, 0)
+scale = Vector3(1.8, 1.8, 1.8)
+
+[node name="Pebbles1" parent="Undergrowth" instance=ExtResource("stone")]
+position = Vector3(-5, 0, 6)
+scale = Vector3(1.35, 1.35, 1.35)
+
+[node name="Pebbles2" parent="Undergrowth" instance=ExtResource("stone")]
+position = Vector3(6.5, 0, -2.2)
+rotation_degrees = Vector3(0, 66, 0)
+scale = Vector3(1.35, 1.35, 1.35)
+
+[node name="Pebbles3" parent="Undergrowth" instance=ExtResource("stone")]
+position = Vector3(-5, 0, -9.2)
+rotation_degrees = Vector3(0, 132, 0)
+scale = Vector3(1.35, 1.35, 1.35)
+
+[node name="Pebbles4" parent="Undergrowth" instance=ExtResource("stone")]
+position = Vector3(10.2, 0, 2.3)
+rotation_degrees = Vector3(0, 198, 0)
+scale = Vector3(1.35, 1.35, 1.35)
+

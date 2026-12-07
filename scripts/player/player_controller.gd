@@ -1,0 +1,569 @@
+extends CharacterBody3D
+class_name PlayerController
+## Local input, movement, combat and interaction for one adventurer. The owning
+## peer simulates it; health and the downed state replicate to everyone. The
+## server resolves hits through the GameDirector.
+
+const Avatar = preload("res://scripts/player/character_avatar.gd")
+const GameData = preload("res://scripts/game/game_data.gd")
+const Fx = preload("res://scripts/combat/fx.gd")
+const LowPoly = preload("res://scripts/core/low_poly.gd")
+const SLOT_COLORS: Array[Color] = [
+	Color(0.16, 0.55, 0.92, 1.0),
+	Color(0.18, 0.76, 0.45, 1.0),
+	Color(0.95, 0.58, 0.16, 1.0),
+	Color(0.84, 0.30, 0.72, 1.0),
+]
+const DOWN_TIME := 12.0
+const REVIVE_TIME := 1.6
+
+signal action_used(kind: String)
+
+@export_category("Movement / Movimento")
+@export_range(1.0, 12.0, 0.1) var move_speed: float = 5.0
+@export_range(1.0, 40.0, 0.5) var acceleration: float = 22.0
+@export_range(1.0, 30.0, 0.5) var turn_speed: float = 14.0
+
+@export_category("Multiplayer")
+@export var player_slot: int = 0:
+	set(value):
+		player_slot = clampi(value, 0, SLOT_COLORS.size() - 1)
+		_apply_visual_identity()
+
+@export var display_name: String = "Jogador":
+	set(value):
+		display_name = value
+		_apply_visual_identity()
+
+# Replicated from the owner.
+@export var health := 100.0
+@export var max_health := 100.0
+@export var downed := false
+
+var character_profile: Dictionary = {}
+var class_id := "guardian"
+var race_id := "human"
+var kit: Dictionary = {}
+var perks: Dictionary = {}
+
+# Cooldowns and timers read by the HUD (owner only).
+var attack_cooldown := 0.0
+var dodge_cooldown := 0.0
+var dodge_cooldown_max := 1.0
+var special_cooldown := 0.0
+var special_cooldown_max := 10.0
+var down_timer := 0.0
+var interaction: Dictionary = {}
+var interaction_progress := 0.0
+var interaction_hold := 1.0
+
+@onready var visual_root: Node3D = %VisualRoot
+@onready var avatar: Avatar = $VisualRoot/CharacterAvatar
+@onready var name_label: Label3D = %NameLabel
+
+var _gravity: float = 9.8
+var _combo_step := 0
+var _combo_timer := 0.0
+var _attack_lock := 0.0
+var _dodge_time := 0.0
+var _dodge_dir := Vector3.ZERO
+var _dodge_speed := 0.0
+var _invulnerable := 0.0
+var _guard := 0.0
+var _knock := Vector3.ZERO
+var _interact_target: Node
+var _harvest_timer := 0.0
+var _regen_timer := 0.0
+var _bar: ShaderMaterial
+var _last_health := -1.0
+var _director: Node
+
+
+func _enter_tree() -> void:
+	if name.is_valid_int():
+		set_multiplayer_authority(name.to_int())
+
+
+func _ready() -> void:
+	add_to_group("players")
+	collision_layer = 2
+	collision_mask = 1
+	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	avatar.set_profile(character_profile)
+	var normalized: Dictionary = avatar.profile
+	class_id = normalized.get("class", "guardian")
+	race_id = normalized.get("race", "human")
+	kit = GameData.class_kit(class_id)
+	perks = GameData.race_perks(race_id)
+	move_speed = float(kit["speed"]) * float(perks.get("speed_mult", 1.0))
+	max_health = float(kit["max_health"]) + float(perks.get("health_bonus", 0.0))
+	health = max_health
+	dodge_cooldown_max = float(kit["dodge"]["cooldown"])
+	special_cooldown_max = float(kit["special"]["cooldown"]) * float(perks.get("special_cooldown", 1.0))
+	_bar = LowPoly.health_bar(self, 2.55, SLOT_COLORS[player_slot].lightened(0.2), 0.8)
+	_bar.set_shader_parameter("visible_alpha", 0.0 if is_multiplayer_authority() else 1.0)
+	_apply_visual_identity()
+	reset_physics_interpolation()
+
+
+func is_alive() -> bool:
+	return not downed and is_inside_tree()
+
+
+func peer_id() -> int:
+	return name.to_int() if name.is_valid_int() else 1
+
+
+func _get_director() -> Node:
+	if _director == null:
+		_director = get_tree().get_first_node_in_group("director")
+	return _director
+
+
+func _process(delta: float) -> void:
+	# MultiplayerSynchronizer already reproduces velocity on remote avatars.
+	avatar.set_movement_ratio(Vector2(velocity.x, velocity.z).length() / move_speed if _dodge_time <= 0.0 else 0.0)
+	avatar.set_downed(downed)
+	_bar.set_shader_parameter("ratio", clampf(health / maxf(max_health, 1.0), 0.0, 1.0))
+	if _last_health >= 0.0 and health < _last_health - 0.5 and not is_multiplayer_authority():
+		avatar.flash()
+	_last_health = health
+	name_label.modulate.a = 0.55 if downed else 1.0
+
+
+func _physics_process(delta: float) -> void:
+	if not is_multiplayer_authority():
+		return
+	_tick_timers(delta)
+
+	var input_vector := Vector2.ZERO
+	var typing := _is_ui_text_focused()
+	if not typing and not downed:
+		input_vector = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var move_direction := _get_camera_relative_direction(input_vector)
+
+	if downed:
+		down_timer -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if down_timer <= 0.0:
+			_respawn_at_hearth()
+	elif _dodge_time > 0.0:
+		velocity.x = _dodge_dir.x * _dodge_speed
+		velocity.z = _dodge_dir.z * _dodge_speed
+	else:
+		var speed := move_speed * (0.35 if _attack_lock > 0.0 else 1.0)
+		if interaction_progress > 0.0:
+			speed *= 0.0
+		velocity.x = move_toward(velocity.x, move_direction.x * speed, acceleration * delta) + _knock.x
+		velocity.z = move_toward(velocity.z, move_direction.z * speed, acceleration * delta) + _knock.z
+		if move_direction.length_squared() > 0.001 and _attack_lock <= 0.0:
+			_face(move_direction, delta)
+
+	if is_on_floor():
+		if velocity.y < 0.0:
+			velocity.y = 0.0
+	else:
+		velocity.y -= _gravity * delta
+
+	move_and_slide()
+
+	if typing or downed:
+		_update_interaction(delta, false)
+		return
+	if Input.is_action_just_pressed("dodge"):
+		_try_dodge(move_direction)
+	elif Input.is_action_pressed("attack"):
+		_try_attack()
+	if Input.is_action_just_pressed("special"):
+		_try_special()
+	_update_interaction(delta, Input.is_action_pressed("interact"))
+	_hearth_regen(delta)
+
+
+func _tick_timers(delta: float) -> void:
+	attack_cooldown = maxf(0.0, attack_cooldown - delta)
+	dodge_cooldown = maxf(0.0, dodge_cooldown - delta)
+	special_cooldown = maxf(0.0, special_cooldown - delta)
+	_combo_timer = maxf(0.0, _combo_timer - delta)
+	_attack_lock = maxf(0.0, _attack_lock - delta)
+	_dodge_time = maxf(0.0, _dodge_time - delta)
+	_invulnerable = maxf(0.0, _invulnerable - delta)
+	_guard = maxf(0.0, _guard - delta)
+	_knock = _knock.move_toward(Vector3.ZERO, delta * 18.0)
+
+
+func _face(direction: Vector3, delta: float, instant := false) -> void:
+	var target_yaw := atan2(-direction.x, -direction.z)
+	visual_root.rotation.y = target_yaw if instant else lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
+
+
+func _facing() -> Vector3:
+	return -visual_root.global_basis.z.normalized()
+
+
+## Mouse aims at the cursor on the ground; keyboard/gamepad use the facing.
+func _aim_direction() -> Vector3:
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		var camera := get_viewport().get_camera_3d()
+		if camera != null:
+			var mouse := get_viewport().get_mouse_position()
+			var from := camera.project_ray_origin(mouse)
+			var dir := camera.project_ray_normal(mouse)
+			if absf(dir.y) > 0.001:
+				var t := -from.y / dir.y
+				var point := from + dir * t
+				var flat := point - global_position
+				flat.y = 0.0
+				if flat.length() > 0.2:
+					return flat.normalized()
+	var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var moving := _get_camera_relative_direction(input_vector)
+	if moving.length_squared() > 0.01:
+		return moving.normalized()
+	return _facing()
+
+
+# --- Combat ---------------------------------------------------------------------
+
+func _try_attack() -> void:
+	if attack_cooldown > 0.0 or _dodge_time > 0.0 or interaction_progress > 0.0:
+		return
+	var basic: Dictionary = kit["basic"]
+	var steps: Array = basic["steps"]
+	if _combo_timer <= 0.0:
+		_combo_step = 0
+	var step: Dictionary = steps[_combo_step]
+	var aim := _aim_direction()
+	_face(aim, 0.0, true)
+	attack_cooldown = float(step["time"])
+	_attack_lock = float(step["time"]) * 0.8
+	_combo_timer = float(step["time"]) + float(basic["combo_window"])
+	var action := "attack"
+	if basic["type"] == "projectile":
+		action = "shoot" if class_id == "ranger" else "cast"
+	_rpc_action.rpc(action, _combo_step)
+	_server_attack.rpc_id(1, _combo_step, global_position, aim)
+	action_used.emit("attack")
+	_combo_step = (_combo_step + 1) % steps.size()
+
+
+func _try_dodge(move_direction: Vector3) -> void:
+	if dodge_cooldown > 0.0 or _dodge_time > 0.0:
+		return
+	var dodge: Dictionary = kit["dodge"]
+	var dir := move_direction if move_direction.length_squared() > 0.01 else _facing()
+	dir.y = 0.0
+	_dodge_dir = dir.normalized()
+	_dodge_time = float(dodge["time"])
+	_dodge_speed = float(dodge["distance"]) / _dodge_time
+	_invulnerable = _dodge_time + 0.12
+	dodge_cooldown = dodge_cooldown_max
+	_face(_dodge_dir, 0.0, true)
+	_combo_timer = 0.0
+	interaction_progress = 0.0
+	var style: String = dodge["style"]
+	var action := "dodge_roll"
+	if style == "shield_dash":
+		action = "dodge_dash"
+	elif style == "blink":
+		action = "dodge_blink"
+	_rpc_action.rpc(action, 0)
+	action_used.emit("dodge")
+
+
+func _try_special() -> void:
+	if special_cooldown > 0.0 or _dodge_time > 0.0:
+		return
+	special_cooldown = special_cooldown_max
+	var aim := _aim_direction()
+	_face(aim, 0.0, true)
+	_attack_lock = 0.45
+	_rpc_action.rpc("special", 0)
+	_server_special.rpc_id(1, global_position, aim)
+	action_used.emit("special")
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _server_attack(step: int, origin: Vector3, aim: Vector3) -> void:
+	if not multiplayer.is_server() or multiplayer.get_remote_sender_id() != get_multiplayer_authority() or downed:
+		return
+	var director := _get_director()
+	if director != null:
+		director.call("resolve_attack", self, step, origin, aim)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _server_special(origin: Vector3, aim: Vector3) -> void:
+	if not multiplayer.is_server() or multiplayer.get_remote_sender_id() != get_multiplayer_authority() or downed:
+		return
+	var director := _get_director()
+	if director != null:
+		director.call("resolve_special", self, origin, aim)
+
+
+## Animation and small local FX for an action, played on every peer.
+@rpc("authority", "call_local", "reliable")
+func _rpc_action(action: String, step: int) -> void:
+	avatar.play_action(action, step)
+	var parent := get_parent()
+	match action:
+		"dodge_roll", "dodge_dash":
+			Fx.burst(parent, global_position + Vector3(0, 0.15, 0), Color(0.62, 0.55, 0.45), 10, 2.0, 0.1, -3.0)
+		"dodge_blink":
+			Fx.burst(parent, global_position + Vector3(0, 0.9, 0), Color(0.7, 0.5, 1.0), 18, 3.0, 0.08, 0.0)
+		"special":
+			Fx.burst(parent, global_position + Vector3(0, 1.0, 0), SLOT_COLORS[player_slot].lightened(0.3), 14, 3.0, 0.08, 0.0)
+
+
+# --- Damage, healing and buffs ---------------------------------------------------------
+
+## Server: forwards an enemy hit to the owner, who decides about i-frames.
+func deal_damage_from_server(amount: float, from: Vector3) -> void:
+	_receive_hit.rpc_id(get_multiplayer_authority(), amount, from)
+
+
+func heal_from_server(amount: float) -> void:
+	_receive_heal.rpc_id(get_multiplayer_authority(), amount)
+
+
+func buff_from_server(buff: String, seconds: float) -> void:
+	_receive_buff.rpc_id(get_multiplayer_authority(), buff, seconds)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _receive_hit(amount: float, from: Vector3) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority() or downed:
+		return
+	if _invulnerable > 0.0:
+		_rpc_feedback.rpc("dodged", 0.0)
+		return
+	if _guard > 0.0:
+		amount *= 0.5
+	health = maxf(0.0, health - amount)
+	var away := global_position - from
+	away.y = 0.0
+	if away.length_squared() > 0.001:
+		_knock = away.normalized() * 6.0
+	_rpc_feedback.rpc("hurt", amount)
+	if health <= 0.0:
+		_go_down()
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _receive_heal(amount: float) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority() or downed:
+		return
+	var before := health
+	health = minf(max_health, health + amount)
+	if health - before >= 1.0:
+		_rpc_feedback.rpc("heal", health - before)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _receive_buff(buff: String, seconds: float) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority():
+		return
+	if buff == "guard":
+		_guard = seconds
+
+
+@rpc("authority", "call_local", "unreliable")
+func _rpc_feedback(kind: String, amount: float) -> void:
+	var at := global_position + Vector3(0, 2.0, 0)
+	match kind:
+		"hurt":
+			avatar.flash()
+			avatar.play_action("hit")
+			Fx.floating_text(get_parent(), at, "-%d" % int(round(amount)), Fx.COLORS["hurt"], 42)
+		"heal":
+			avatar.flash(Color(0.4, 1.0, 0.45), 0.7)
+			Fx.floating_text(get_parent(), at, "+%d" % int(round(amount)), Fx.COLORS["heal"], 36)
+		"dodged":
+			Fx.floating_text(get_parent(), at, "Esquiva!", Color(0.7, 0.9, 1.0), 34)
+		"down":
+			Fx.floating_text(get_parent(), at, "Caído! / Down!", Fx.COLORS["hurt"], 40)
+		"revived":
+			Fx.ring(get_parent(), global_position, 1.8, Color(0.6, 1.0, 0.6, 0.9))
+
+
+func _go_down() -> void:
+	downed = true
+	down_timer = DOWN_TIME
+	interaction_progress = 0.0
+	_rpc_feedback.rpc("down", 0.0)
+
+
+func _respawn_at_hearth() -> void:
+	downed = false
+	health = max_health * 0.5
+	var offset := Vector3(cos(peer_id() * 1.7), 0, sin(peer_id() * 1.7)) * 1.8
+	global_position = GameData.HEARTH_POS + offset + Vector3(0, 0.1, 0)
+	reset_physics_interpolation()
+	_rpc_feedback.rpc("revived", 0.0)
+
+
+## Any ally may call this after holding Interact next to a downed player.
+@rpc("any_peer", "call_local", "reliable")
+func revive() -> void:
+	if not is_multiplayer_authority() or not downed:
+		return
+	downed = false
+	health = max_health * 0.45
+	_rpc_feedback.rpc("revived", 0.0)
+
+
+func _hearth_regen(delta: float) -> void:
+	_regen_timer -= delta
+	if _regen_timer > 0.0:
+		return
+	_regen_timer = 0.5
+	if health >= max_health:
+		return
+	var director := _get_director()
+	if director == null or not director.call("is_running"):
+		return
+	var flat := global_position - GameData.HEARTH_POS
+	flat.y = 0.0
+	if flat.length() <= 3.6:
+		var upgraded: bool = director.get("structures").get("hearth", {}).get("built", false)
+		health = minf(max_health, health + (4.0 if upgraded else 2.0))
+
+
+# --- Interaction ---------------------------------------------------------------------
+
+func _update_interaction(delta: float, holding: bool) -> void:
+	if downed:
+		_interact_target = null
+		interaction = {}
+		interaction_progress = 0.0
+		return
+	# While the button is held, stay on the same target so a blueprint that
+	# just became affordable does not steal the swing.
+	if holding and _interact_target != null and is_instance_valid(_interact_target) and _interact_target.has_method("interaction_info"):
+		var still: Dictionary = _interact_target.call("interaction_info", self)
+		var near := float(_interact_target.call("distance_to", global_position)) <= float(_interact_target.call("interaction_radius")) + 0.3
+		if near and not still.is_empty() and still["kind"] == interaction.get("kind", ""):
+			interaction = still
+			_run_interaction(delta)
+			return
+	_interact_target = null
+	interaction = {}
+	var best_priority := -1
+	var best_dist := INF
+	for node: Node in get_tree().get_nodes_in_group("interactable"):
+		var dist := float(node.call("distance_to", global_position))
+		if dist > float(node.call("interaction_radius")):
+			continue
+		var info: Dictionary = node.call("interaction_info", self)
+		if info.is_empty():
+			continue
+		# Something you can do right now beats a blueprint you cannot afford.
+		var priority := int(info["priority"]) if info.get("ok", true) else -1
+		if priority > best_priority or (priority == best_priority and dist < best_dist):
+			best_priority = priority
+			best_dist = dist
+			_interact_target = node
+			interaction = info
+	# Downed allies come first.
+	for player: Node in get_tree().get_nodes_in_group("players"):
+		if player == self or not player.get("downed"):
+			continue
+		if (player as Node3D).global_position.distance_to(global_position) <= 1.8:
+			_interact_target = player
+			interaction = {"kind": "revive", "priority": 9, "hold": REVIVE_TIME, "text": "Reerguer %s / Revive" % player.get("display_name"), "ok": true}
+			break
+
+	if _interact_target == null or not holding or not interaction.get("ok", true):
+		interaction_progress = 0.0
+		_harvest_timer = 0.0
+		return
+	_run_interaction(delta)
+
+
+func _run_interaction(delta: float) -> void:
+	if not interaction.get("ok", true):
+		interaction_progress = 0.0
+		return
+	var kind: String = interaction["kind"]
+	interaction_hold = float(interaction["hold"])
+	var to_target := (_interact_target as Node3D).global_position - global_position
+	to_target.y = 0.0
+	if to_target.length() > 0.1:
+		_face(to_target.normalized(), delta)
+	match kind:
+		"harvest":
+			_harvest_timer -= delta
+			interaction_progress = 1.0 - clampf(_harvest_timer / interaction_hold, 0.0, 1.0)
+			if _harvest_timer <= 0.0:
+				_harvest_timer = interaction_hold
+				_rpc_action.rpc("chop", 0)
+				_interact_target.rpc_id(1, "request_harvest")
+		"repair":
+			_harvest_timer -= delta
+			interaction_progress = 1.0 - clampf(_harvest_timer / interaction_hold, 0.0, 1.0)
+			if _harvest_timer <= 0.0:
+				_harvest_timer = interaction_hold
+				_rpc_action.rpc("build", 0)
+				_interact_target.rpc_id(1, "request", "repair")
+		_:
+			var speed := float(perks.get("build_speed", 1.0)) if kind == "build" else 1.0
+			if interaction_progress <= 0.0:
+				_rpc_action.rpc("revive" if kind == "revive" else "build", 0)
+			interaction_progress += delta * speed
+			if avatar.get_action().is_empty():
+				avatar.play_action("revive" if kind == "revive" else "build")
+			if interaction_progress >= interaction_hold:
+				interaction_progress = 0.0
+				match kind:
+					"revive":
+						_interact_target.rpc_id((_interact_target as Node).get_multiplayer_authority(), "revive")
+					"build":
+						_interact_target.rpc_id(1, "request", "build")
+						_rpc_action.rpc("cheer", 0)
+					"call_night":
+						_interact_target.rpc_id(1, "request", "call_night")
+
+
+# --- Movement helpers -------------------------------------------------------------
+
+func _get_camera_relative_direction(input_vector: Vector2) -> Vector3:
+	if input_vector.is_zero_approx():
+		return Vector3.ZERO
+
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		var fallback := Vector3(input_vector.x, 0.0, input_vector.y)
+		return fallback.normalized() if fallback.length_squared() > 1.0 else fallback
+
+	var cam_basis := camera.global_transform.basis
+	var forward := -cam_basis.z
+	forward.y = 0.0
+	var right := cam_basis.x
+	right.y = 0.0
+
+	if forward.is_zero_approx() or right.is_zero_approx():
+		var fallback := Vector3(input_vector.x, 0.0, input_vector.y)
+		return fallback.normalized() if fallback.length_squared() > 1.0 else fallback
+
+	forward = forward.normalized()
+	right = right.normalized()
+
+	var direction := right * input_vector.x - forward * input_vector.y
+	if direction.length_squared() > 1.0:
+		direction = direction.normalized()
+	return direction
+
+
+func _apply_visual_identity() -> void:
+	if not is_node_ready():
+		return
+
+	name_label.text = display_name
+	name_label.modulate = SLOT_COLORS[player_slot].lightened(0.62)
+	avatar.set_party_color(SLOT_COLORS[player_slot].lerp(Color("#ba9a69"), 0.38))
+
+
+func _is_ui_text_focused() -> bool:
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	return focus_owner is LineEdit or focus_owner is TextEdit

@@ -1,0 +1,183 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/multiplayer_hud.gd" id="1_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/character_creator.tscn" id="2_creator"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBox_panel"]
+bg_color = Color(0.08, 0.11, 0.16, 0.88)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.32, 0.44, 0.58, 0.9)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 18.0
+content_margin_top = 16.0
+content_margin_right = 18.0
+content_margin_bottom = 16.0
+
+[node name="MultiplayerHud" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_hud")
+
+[node name="ControlsLabel" type="Label" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_left = 20.0
+offset_top = 18.0
+offset_right = 520.0
+offset_bottom = 52.0
+text = "WASD / Setas / Controle — Mover / Move"
+theme_override_colors/font_color = Color(0.95, 0.97, 1, 1)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.8)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 20
+
+[node name="SessionPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -280.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 180.0
+grow_horizontal = 0
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="SessionVBox" type="VBoxContainer" parent="SessionPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SessionTitle" type="Label" parent="SessionPanel/SessionVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Host :7000 — 1/4"
+theme_override_font_sizes/font_size = 18
+
+[node name="PlayersListLabel" type="Label" parent="SessionPanel/SessionVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "P1: Host"
+theme_override_colors/font_color = Color(0.86, 0.91, 0.98, 1)
+
+[node name="LeaveButton" type="Button" parent="SessionPanel/SessionVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Sair da Sala / Leave"
+
+[node name="LobbyCenter" type="CenterContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="LobbyPanel" type="PanelContainer" parent="LobbyCenter"]
+custom_minimum_size = Vector2(650, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBox_panel")
+
+[node name="LobbyVBox" type="VBoxContainer" parent="LobbyCenter/LobbyPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Title" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+layout_mode = 2
+text = "Ecos do Ermo — Co-op (1–4)"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 22
+
+[node name="CharacterHeading" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+layout_mode = 2
+text = "Seu personagem / Your character"
+theme_override_colors/font_color = Color(0.75, 0.82, 0.92, 1)
+
+[node name="NameLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+layout_mode = 2
+text = "Nome / Name"
+
+[node name="NameInput" type="LineEdit" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Aventureiro"
+placeholder_text = "Seu nome / Your name"
+max_length = 20
+
+[node name="CharacterCreator" parent="LobbyCenter/LobbyPanel/LobbyVBox" instance=ExtResource("2_creator")]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="ConnectionSeparator" type="HSeparator" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+layout_mode = 2
+
+[node name="AddressRow" type="HBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="AddressVBox" type="VBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="AddressLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/AddressVBox"]
+layout_mode = 2
+text = "IP do Host / Host IP"
+
+[node name="AddressInput" type="LineEdit" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/AddressVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "127.0.0.1"
+placeholder_text = "127.0.0.1"
+
+[node name="PortVBox" type="VBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow"]
+custom_minimum_size = Vector2(100, 0)
+layout_mode = 2
+
+[node name="PortLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/PortVBox"]
+layout_mode = 2
+text = "Porta / Port"
+
+[node name="PortInput" type="LineEdit" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/PortVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "7000"
+placeholder_text = "7000"
+
+[node name="ButtonsRow" type="HBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HostButton" type="Button" parent="LobbyCenter/LobbyPanel/LobbyVBox/ButtonsRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Criar Sala / Host"
+
+[node name="JoinButton" type="Button" parent="LobbyCenter/LobbyPanel/LobbyVBox/ButtonsRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Entrar / Join"
+
+[node name="StatusLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+horizontal_alignment = 1
+autowrap_mode = 3
+theme_override_colors/font_color = Color(1, 0.85, 0.45, 1)
+theme_override_font_sizes/font_size = 13
