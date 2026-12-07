@@ -16,6 +16,7 @@ const SLOT_COLORS: Array[Color] = [
 ]
 const DOWN_TIME := 12.0
 const REVIVE_TIME := 1.6
+const INPUT_BUFFER_TIME := 0.14
 
 signal action_used(kind: String)
 
@@ -77,6 +78,8 @@ var _walk := Vector3.ZERO
 var _interact_target: Node
 var _harvest_timer := 0.0
 var _regen_timer := 0.0
+var _dodge_buffer := 0.0
+var _special_buffer := 0.0
 var _bar: ShaderMaterial
 var _last_health := -1.0
 var _director: Node
@@ -132,6 +135,11 @@ func _process(delta: float) -> void:
 		avatar.flash()
 	_last_health = health
 	name_label.modulate.a = 0.55 if downed else 1.0
+	if is_multiplayer_authority() and not downed and not _is_ui_text_focused():
+		if Input.is_action_just_pressed("dodge"):
+			_dodge_buffer = INPUT_BUFFER_TIME
+		if Input.is_action_just_pressed("special"):
+			_special_buffer = INPUT_BUFFER_TIME
 
 
 func _physics_process(delta: float) -> void:
@@ -176,14 +184,18 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 	if typing or downed:
+		_dodge_buffer = 0.0
+		_special_buffer = 0.0
 		_update_interaction(delta, false)
 		return
-	if Input.is_action_just_pressed("dodge"):
-		_try_dodge(move_direction)
+	if _dodge_buffer > 0.0 or Input.is_action_just_pressed("dodge"):
+		if _try_dodge(move_direction):
+			_dodge_buffer = 0.0
 	elif Input.is_action_pressed("attack"):
 		_try_attack()
-	if Input.is_action_just_pressed("special"):
-		_try_special()
+	if _special_buffer > 0.0 or Input.is_action_just_pressed("special"):
+		if _try_special():
+			_special_buffer = 0.0
 	_update_interaction(delta, Input.is_action_pressed("interact"))
 	_hearth_regen(delta)
 
@@ -192,6 +204,8 @@ func _tick_timers(delta: float) -> void:
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
 	dodge_cooldown = maxf(0.0, dodge_cooldown - delta)
 	special_cooldown = maxf(0.0, special_cooldown - delta)
+	_dodge_buffer = maxf(0.0, _dodge_buffer - delta)
+	_special_buffer = maxf(0.0, _special_buffer - delta)
 	_combo_timer = maxf(0.0, _combo_timer - delta)
 	_attack_lock = maxf(0.0, _attack_lock - delta)
 	_dodge_time = maxf(0.0, _dodge_time - delta)
@@ -255,9 +269,9 @@ func _try_attack() -> void:
 	_combo_step = (_combo_step + 1) % steps.size()
 
 
-func _try_dodge(move_direction: Vector3) -> void:
+func _try_dodge(move_direction: Vector3) -> bool:
 	if dodge_cooldown > 0.0 or _dodge_time > 0.0:
-		return
+		return false
 	var dodge: Dictionary = kit["dodge"]
 	var dir := move_direction if move_direction.length_squared() > 0.01 else _facing()
 	dir.y = 0.0
@@ -277,11 +291,12 @@ func _try_dodge(move_direction: Vector3) -> void:
 		action = "dodge_blink"
 	_rpc_action.rpc(action, 0)
 	action_used.emit("dodge")
+	return true
 
 
-func _try_special() -> void:
+func _try_special() -> bool:
 	if special_cooldown > 0.0 or _dodge_time > 0.0:
-		return
+		return false
 	special_cooldown = special_cooldown_max
 	var aim := _aim_direction()
 	_face(aim, 0.0, true)
@@ -289,6 +304,7 @@ func _try_special() -> void:
 	_rpc_action.rpc("special", 0)
 	_server_special.rpc_id(1, global_position, aim)
 	action_used.emit("special")
+	return true
 
 
 @rpc("any_peer", "call_local", "reliable")

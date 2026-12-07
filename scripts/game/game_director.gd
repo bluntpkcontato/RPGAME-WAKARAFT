@@ -43,6 +43,7 @@ var _rifts: Array[Node3D] = []
 var _spawn_queue: Array = []
 var _enemy_counter := 0
 var _dirty := false
+var _world_time := 0.0
 var _sync_timer := 0.0
 var _clock_timer := 0.0
 var _tower_timer := 0.0
@@ -115,6 +116,8 @@ func _on_player_joined(peer_id: int, _info: Dictionary) -> void:
 		resources[str(node.get_path())] = node.call("state")
 	_sync_resources.rpc_id(peer_id, resources)
 	_rpc_rifts.rpc_id(peer_id, phase in ["dusk", "night"])
+	for trap_id in _traps:
+		_fx_trap.rpc_id(peer_id, trap_id, _traps[trap_id]["pos"], true)
 
 
 func _reset_state() -> void:
@@ -122,6 +125,7 @@ func _reset_state() -> void:
 	phase = "lobby"
 	phase_time = 0.0
 	phase_length = 1.0
+	_world_time = 0.0
 	running = false
 	stash = {"wood": 0, "stone": 0, "essence": 0}
 	collected = {"wood": 0, "stone": 0, "essence": 0}
@@ -149,6 +153,7 @@ func _physics_process(delta: float) -> void:
 	if not running:
 		return
 	phase_time += delta
+	_world_time += delta
 	if not multiplayer.is_server():
 		return
 
@@ -506,7 +511,7 @@ func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vecto
 			rel.y = 0.0
 			travel = maxf(rel.length() - float(hit.get("radius")) * 0.5, 0.3)
 			_pending_hits.append({
-				"time": phase_time + travel / speed, "enemy": hit, "damage": damage, "player": player,
+				"time": _world_time + travel / speed, "enemy": hit, "damage": damage, "player": player,
 				"splash": float(step.get("splash", 0.0)), "heal": float(step.get("heal_on_hit", 0.0)),
 				"knock": dir * 2.0,
 			})
@@ -532,7 +537,7 @@ func _cast_ray(origin: Vector3, dir: Vector3, reach: float) -> Node3D:
 func _process_pending_hits() -> void:
 	var remaining: Array = []
 	for hit: Dictionary in _pending_hits:
-		if phase_time < float(hit["time"]):
+		if _world_time < float(hit["time"]):
 			remaining.append(hit)
 			continue
 		var enemy: Node3D = hit["enemy"]
@@ -589,13 +594,13 @@ func resolve_special(player: Node3D, origin: Vector3, aim: Vector3) -> void:
 			var pos := origin + aim * 2.2
 			pos.y = 0.0
 			var trap := {"pos": pos, "radius": float(special["radius"]), "damage": float(special["damage"]) * mult,
-				"root": float(special["root"]), "until": phase_time + float(special["lifetime"]), "player": player}
+				"root": float(special["root"]), "until": _world_time + float(special["lifetime"]), "player": player}
 			_traps[_trap_counter] = trap
 			_fx_trap.rpc(_trap_counter, pos, true)
 		"grove":
 			var duration := float(special["duration"])
 			_groves.append({"pos": origin, "radius": float(special["radius"]), "hps": float(special["heal_per_second"]),
-				"until": phase_time + duration, "tick": 0.0})
+				"until": _world_time + duration, "tick": 0.0})
 			_fx_grove.rpc(origin, float(special["radius"]), duration)
 
 
@@ -614,7 +619,7 @@ func _process_traps() -> void:
 				if enemy.global_position.distance_to(trap["pos"]) <= float(trap["radius"]) + 0.8:
 					enemy.call("apply_root", float(trap["root"]))
 					_hit_enemy(enemy, float(trap["damage"]), owner_player, Vector3.ZERO)
-		if triggered or phase_time >= float(trap["until"]):
+		if triggered or _world_time >= float(trap["until"]):
 			_traps.erase(id)
 			_fx_trap.rpc(id, trap["pos"], false)
 
@@ -628,7 +633,7 @@ func _process_groves(delta: float) -> void:
 			for player: Node3D in get_tree().get_nodes_in_group("players"):
 				if player.call("is_alive") and player.global_position.distance_to(grove["pos"]) <= float(grove["radius"]):
 					player.call("heal_from_server", float(grove["hps"]) * 0.5)
-		if phase_time < float(grove["until"]):
+		if _world_time < float(grove["until"]):
 			remaining.append(grove)
 	_groves = remaining
 
@@ -656,7 +661,7 @@ func _process_tower(delta: float) -> void:
 	var to := best.global_position + Vector3(0, 0.8, 0)
 	var speed := 20.0
 	_fx_projectile.rpc("tower_arrow", from, (to - from).normalized(), speed, from.distance_to(to))
-	_pending_hits.append({"time": phase_time + from.distance_to(to) / speed, "enemy": best, "damage": float(data["damage"]),
+	_pending_hits.append({"time": _world_time + from.distance_to(to) / speed, "enemy": best, "damage": float(data["damage"]),
 		"player": null, "splash": 0.0, "heal": 0.0, "knock": Vector3.ZERO})
 
 
@@ -822,6 +827,8 @@ func _fx_grove(pos: Vector3, radius: float, duration: float) -> void:
 	Telegraph.spawn(_fx_root, "circle", pos, 0.0, {"radius": radius}, duration, true)
 	for i in int(duration * 2.0):
 		get_tree().create_timer(i * 0.5).timeout.connect(func() -> void:
+			if not running or not is_instance_valid(_fx_root):
+				return
 			Fx.burst(_fx_root, pos + Vector3(randf_range(-1.5, 1.5), 0.1, randf_range(-1.5, 1.5)), Color(0.5, 1.0, 0.5), 6, 1.5, 0.08, 1.0)
 		)
 	Fx.ring(_fx_root, pos, radius, Color(0.5, 1.0, 0.55, 0.9), 0.7)
