@@ -6,7 +6,7 @@ class_name Minimap
 const GameData = preload("res://scripts/game/game_data.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 
-const WORLD_RADIUS := 16.5
+const WORLD_RADIUS := 100.0
 const PLAYER_COLORS: Array[Color] = [
 	Color(0.24, 0.65, 1.0, 1.0),
 	Color(0.26, 0.85, 0.52, 1.0),
@@ -78,6 +78,12 @@ func _draw() -> void:
 		for p: Vector3 in _trail_points:
 			poly.append(_world_to_map(p, center, radius))
 		draw_polyline(poly, Color(0.58, 0.44, 0.28, 0.82), 5.0, true)
+	var river := PackedVector2Array([_world_to_map(Vector3(-45, 0, -69), center, radius), _world_to_map(Vector3(-45, 0, 69), center, radius)])
+	draw_polyline(river, Color("#54949f"), 4.0, true)
+	for landmark: String in GameData.MAP_LANDMARKS:
+		var icon := _world_to_map(GameData.MAP_LANDMARKS[landmark], center, radius)
+		draw_circle(icon, 2.8, UiTheme.GOLD)
+		draw_string(get_theme_default_font(), icon + Vector2(-9, -5), landmark.get_slice(" / ", 0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UiTheme.TEXT)
 
 	# Built structures.
 	if _director != null:
@@ -85,7 +91,7 @@ func _draw() -> void:
 		for id: String in structures:
 			if id == "hearth" or not bool(structures[id].get("built", false)):
 				continue
-			var data: Dictionary = GameData.STRUCTURES.get(id, {})
+			var data: Dictionary = GameData.structure_data(structures[id])
 			var mp := _world_to_map(data.get("pos", Vector3.ZERO), center, radius)
 			var col := Color(0.95, 0.82, 0.42, 0.95) if data.get("kind") == "torch" else Color(0.76, 0.68, 0.52, 0.95)
 			var sz := 3.2 if data.get("kind") == "tower" else 2.4
@@ -93,8 +99,8 @@ func _draw() -> void:
 
 		# Open rifts during dusk/night.
 		var phase: String = str(_director.get("phase"))
-		if phase in ["dusk", "night"]:
-			for rpos: Vector3 in GameData.RIFTS:
+		if phase in ["dusk", "night"] and (not _director.get("expedition") or not str(_director.get("raid_target")).is_empty()):
+			for rpos: Vector3 in _director.call("rift_positions"):
 				var rp := _world_to_map(rpos, center, radius)
 				draw_circle(rp, 5.2, Color(0.68, 0.35, 1.0, 0.35))
 				draw_circle(rp, 3.0, Color(0.84, 0.55, 1.0, 0.95))

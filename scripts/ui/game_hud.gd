@@ -1,6 +1,9 @@
 extends Control
-## In-game HUD: day clock, hearth health, objectives, group stash, the local
-## adventurer's health and abilities, interaction prompts, boss bar and banners.
+## Minimal in-game HUD. Always on screen: health and abilities, minimap, a small
+## day/night pill, one discreet current objective and the allies' health.
+## Everything else lives in menus: build mode (B) shows the stash and what can be
+## raised; the room menu (Esc / Start) lists the day's objectives, the stash and
+## the room (players, leave).
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
@@ -18,11 +21,6 @@ const PHASE_NAMES := {
 const PHASE_COLORS := {
 	"day": Color(0.95, 0.78, 0.35), "dusk": Color(0.92, 0.45, 0.3), "night": Color(0.45, 0.5, 0.95), "dawn": Color(0.95, 0.65, 0.6),
 }
-const RESOURCE_INFO := [
-	["wood", "Madeira", Color(0.72, 0.5, 0.3)],
-	["stone", "Pedra", Color(0.68, 0.7, 0.75)],
-	["essence", "Essência", Color(0.7, 0.45, 1.0)],
-]
 
 var _director: Node
 var _player: Node
@@ -56,6 +54,15 @@ var _banner_tween: Tween
 var _down_label: Label
 var _vignette: ColorRect
 var _objective_cache := ""
+var _current_objective: Label
+var _hearth_row: Control
+var _menu: PanelContainer
+var _save_button: Button
+var _save_status: Label
+var _build_mode: Control
+var _craft_menu: Control
+const BuildMode = preload("res://scripts/ui/build_mode.gd")
+const CraftMenu = preload("res://scripts/ui/craft_menu.gd")
 
 
 func _ready() -> void:
@@ -70,7 +77,13 @@ func _ready() -> void:
 	_build_prompt()
 	_build_boss_bar()
 	_build_banner()
-	_build_controls_hint()
+	_build_menu()
+	_build_mode = BuildMode.new()
+	_build_mode.name = "BuildMode"
+	add_child(_build_mode)
+	_craft_menu = CraftMenu.new()
+	_craft_menu.name = "CraftMenu"
+	add_child(_craft_menu)
 	visible = false
 
 
@@ -83,6 +96,7 @@ func _process(_delta: float) -> void:
 	var active := NetworkManager.is_session_active() and _director != null and bool(_director.call("is_running"))
 	visible = active
 	if not active:
+		set_menu_open(false)
 		return
 	_player = _find_local_player()
 	_update_clock()
@@ -142,86 +156,147 @@ func _build_vignette() -> void:
 
 
 func _build_clock() -> void:
+	# Small day/night pill under the minimap.
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.custom_minimum_size = Vector2(380, 0)
+	var style := UiTheme.panel(Color(0.07, 0.13, 0.14, 0.82), UiTheme.GOLD_DIM, 8, 1)
+	style.set_content_margin_all(6)
+	style.shadow_size = 0
+	panel.add_theme_stylebox_override("panel", style)
 	add_child(panel)
-	panel.anchor_left = 0.5
-	panel.anchor_right = 0.5
-	panel.offset_left = -190
-	panel.offset_right = 190
-	panel.offset_top = 12
+	panel.anchor_left = 1.0
+	panel.anchor_right = 1.0
+	panel.offset_left = -184
+	panel.offset_right = -16
+	panel.offset_top = 188
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("separation", 3)
 	panel.add_child(box)
-	_clock_title = _label("Dia 1", 20, UiTheme.GOLD, true)
+	_clock_title = _label("Dia 1", 15, UiTheme.GOLD, true)
 	_clock_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_clock_title)
-	_clock_bar = _bar(PHASE_COLORS["day"], 10)
+	_clock_bar = _bar(PHASE_COLORS["day"], 5)
 	_clock_fill = _clock_bar.get_theme_stylebox("fill") as StyleBoxFlat
 	box.add_child(_clock_bar)
-	_clock_hint = _label("", 14, UiTheme.TEXT_DIM)
+	_clock_hint = _label("", 12, UiTheme.TEXT_DIM)
 	_clock_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_clock_hint)
+	# The hearth only shows up when it matters: damaged, or dusk and night.
 	var hearth_row := HBoxContainer.new()
-	hearth_row.add_theme_constant_override("separation", 8)
+	hearth_row.add_theme_constant_override("separation", 6)
 	box.add_child(hearth_row)
-	_hearth_label = _label("Fogueira", 14, Color(1.0, 0.75, 0.45))
+	_hearth_row = hearth_row
+	_hearth_label = _label("Fogo", 12, Color(1.0, 0.75, 0.45))
 	hearth_row.add_child(_hearth_label)
-	_hearth_bar = _bar(Color(0.95, 0.5, 0.15), 12)
+	_hearth_bar = _bar(Color(0.95, 0.5, 0.15), 8)
 	_hearth_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hearth_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hearth_row.add_child(_hearth_bar)
 
-
 func _build_objectives() -> void:
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.position = Vector2(16, 12)
+	column.position = Vector2(16, 14)
 	column.add_theme_constant_override("separation", 8)
 	add_child(column)
-
-	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.custom_minimum_size = Vector2(320, 0)
-	column.add_child(panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	panel.add_child(box)
-	_objective_title = _label("", 16, UiTheme.GOLD, true)
-	_objective_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_objective_title.custom_minimum_size = Vector2(290, 0)
-	box.add_child(_objective_title)
-	_objective_rows = VBoxContainer.new()
-	_objective_rows.add_theme_constant_override("separation", 4)
-	box.add_child(_objective_rows)
-	var sep := HSeparator.new()
-	box.add_child(sep)
-	var stash := HBoxContainer.new()
-	stash.add_theme_constant_override("separation", 14)
-	box.add_child(stash)
-	for info: Array in RESOURCE_INFO:
-		var chip := HBoxContainer.new()
-		chip.add_theme_constant_override("separation", 5)
-		var icon := Panel.new()
-		icon.custom_minimum_size = Vector2(14, 14)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var icon_style := UiTheme.fill_style(info[2])
-		icon_style.border_color = UiTheme.GOLD_DIM
-		icon_style.set_border_width_all(1)
-		icon_style.set_corner_radius_all(3)
-		icon.add_theme_stylebox_override("panel", icon_style)
-		chip.add_child(icon)
-		var label := _label("%s 0" % info[1], 15)
-		chip.add_child(label)
-		stash.add_child(chip)
-		_stash_labels[info[0]] = label
-
+	# One discreet line: the next thing worth doing today.
+	_current_objective = _label("", 15, UiTheme.TEXT)
+	_current_objective.add_theme_constant_override("outline_size", 6)
+	_current_objective.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.04, 0.85))
+	column.add_child(_current_objective)
 	_party_rows = VBoxContainer.new()
 	_party_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_party_rows.add_theme_constant_override("separation", 5)
 	column.add_child(_party_rows)
 
+
+## Room menu (Esc / Start): the day's objectives and the stash, next to the
+## room panel from the multiplayer HUD (players, leave).
+func _build_menu() -> void:
+	_menu = PanelContainer.new()
+	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.custom_minimum_size = Vector2(340, 0)
+	add_child(_menu)
+	_menu.anchor_left = 0.5
+	_menu.anchor_right = 0.5
+	_menu.offset_left = -360
+	_menu.offset_right = -20
+	_menu.offset_top = 150
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	_menu.add_child(box)
+	_objective_title = _label("", 17, UiTheme.GOLD, true)
+	_objective_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_objective_title.custom_minimum_size = Vector2(310, 0)
+	box.add_child(_objective_title)
+	_objective_rows = VBoxContainer.new()
+	_objective_rows.add_theme_constant_override("separation", 4)
+	box.add_child(_objective_rows)
+	box.add_child(HSeparator.new())
+	var stash := GridContainer.new()
+	stash.columns = 3
+	stash.add_theme_constant_override("h_separation", 12)
+	box.add_child(stash)
+	for key: String in GameData.RESOURCES:
+		var info: Dictionary = GameData.RESOURCES[key]
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 5)
+		var icon := Panel.new()
+		icon.custom_minimum_size = Vector2(14, 14)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var icon_style := UiTheme.fill_style(info["color"])
+		icon_style.border_color = UiTheme.GOLD_DIM
+		icon_style.set_border_width_all(1)
+		icon_style.set_corner_radius_all(3)
+		icon.add_theme_stylebox_override("panel", icon_style)
+		chip.add_child(icon)
+		var label := _label("%s 0" % info["name"].get_slice(" / ", 0), 14)
+		chip.add_child(label)
+		stash.add_child(chip)
+		_stash_labels[key] = label
+	var hint := _label("B construir · Esc fechar", 13, UiTheme.TEXT_DIM)
+	box.add_child(hint)
+	_save_button = Button.new()
+	_save_button.text = "Salvar mundo / Save world"
+	_save_button.pressed.connect(_on_save_pressed)
+	box.add_child(_save_button)
+	_save_status = _label("", 13, UiTheme.TEXT_DIM)
+	_save_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_save_status)
+	_menu.visible = false
+
+
+func _on_save_pressed() -> void:
+	if _director != null:
+		var result: Error = _director.call("save_world")
+		_save_status.text = "Mundo salvo / World saved" if result == OK else "Falha ao salvar / Save failed (%d)" % result
+
+
+func is_menu_open() -> bool:
+	return _menu != null and _menu.visible
+
+
+func set_menu_open(open: bool) -> void:
+	if _menu == null:
+		return
+	_menu.visible = open
+	_save_button.visible = open and multiplayer.is_server()
+	if not open:
+		_save_status.text = ""
+	var room := get_tree().current_scene.find_child("MultiplayerHud", true, false) if get_tree().current_scene != null else null
+	if room != null and room.has_method("set_room_panel_visible"):
+		room.call("set_room_panel_visible", open)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or not event.is_action_pressed("room_menu"):
+		return
+	if _build_mode != null and bool(_build_mode.get("active")):
+		return # Esc closes build mode first.
+	if _craft_menu != null and bool(_craft_menu.get("active")):
+		return
+	set_menu_open(not is_menu_open())
+	get_viewport().set_input_as_handled()
 
 func _build_minimap() -> void:
 	_minimap = Minimap.new()
@@ -241,7 +316,7 @@ func _build_player_frame() -> void:
 	panel.anchor_top = 1.0
 	panel.anchor_bottom = 1.0
 	panel.offset_left = 16
-	panel.offset_right = 16 + 400
+	panel.offset_right = 16 + 492
 	panel.offset_top = -168
 	panel.offset_bottom = -14
 	var box := VBoxContainer.new()
@@ -270,7 +345,7 @@ func _build_player_frame() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
-	for entry: Array in [["attack", "J / Clique", "Atacar"], ["dodge", "Espaço", "Esquiva"], ["special", "Q", "Especial"], ["interact", "E", "Interagir"]]:
+	for entry: Array in [["attack", "J / Clique", "Atacar"], ["dodge", "Espaço", "Esquiva"], ["special", "Q", "Especial"], ["interact", "E", "Interagir"], ["build", "B", "Construir"]]:
 		row.add_child(_ability_slot(entry[0], entry[1], entry[2]))
 
 
@@ -376,26 +451,12 @@ func _build_banner() -> void:
 	_down_label.anchor_bottom = 0.62
 
 
-func _build_controls_hint() -> void:
-	var hint := _label("WASD mover · J/clique atacar (segure p/ combo) · Espaço esquivar · Q especial · E segurar p/ coletar, construir e reerguer", 13, UiTheme.TEXT_DIM)
-	add_child(hint)
-	hint.anchor_left = 1.0
-	hint.anchor_right = 1.0
-	hint.anchor_top = 1.0
-	hint.anchor_bottom = 1.0
-	hint.offset_left = -820
-	hint.offset_right = -16
-	hint.offset_top = -30
-	hint.offset_bottom = -10
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-
-
 # --- Updates --------------------------------------------------------------------
 
 func _update_clock() -> void:
 	var phase: String = _director.get("phase")
 	var day: int = _director.get("day")
-	_clock_title.text = "Dia %d · %s" % [day, PHASE_NAMES.get(phase, phase)]
+	_clock_title.text = "Dia %d · %s" % [day, str(PHASE_NAMES.get(phase, phase)).split(" / ")[0]]
 	var length := maxf(float(_director.get("phase_length")), 0.01)
 	_clock_bar.value = clampf(float(_director.get("phase_time")) / length, 0.0, 1.0)
 	_clock_fill.bg_color = PHASE_COLORS.get(phase, Color.WHITE)
@@ -403,20 +464,24 @@ func _update_clock() -> void:
 	var clock := "%d:%02d" % [left / 60, left % 60]
 	match phase:
 		"day":
-			_clock_hint.text = "%s até o anoitecer / until nightfall" % clock
+			_clock_hint.text = "%s até anoitecer" % clock
 		"dusk":
-			_clock_hint.text = "%s — as fendas se abrem! / rifts opening!" % clock
+			_clock_hint.text = "%s — anoitecendo" % clock
 		"night":
-			_clock_hint.text = "%s até o amanhecer / until dawn" % clock
+			_clock_hint.text = "%s até amanhecer" % clock
 		_:
-			_clock_hint.text = "Amanhecendo... / Dawn..."
+			_clock_hint.text = "Amanhecendo..."
 	var hearth_max := maxf(float(_director.get("hearth_max")), 1.0)
 	var hearth_hp := float(_director.get("hearth_hp"))
 	_hearth_bar.value = hearth_hp / hearth_max
-	_hearth_label.text = "Fogueira %d" % int(hearth_hp)
+	_hearth_label.text = "Fogo %d" % int(hearth_hp)
+	_hearth_row.visible = not _director.get("expedition") and (phase in ["dusk", "night"] or hearth_hp < hearth_max - 1.0)
 	var stash: Dictionary = _director.get("stash")
-	for info: Array in RESOURCE_INFO:
-		(_stash_labels[info[0]] as Label).text = "%s %d" % [info[1], int(stash.get(info[0], 0))]
+	var cap := int(_director.call("stash_cap"))
+	for resource: String in _stash_labels:
+		var limit := "" if resource == "essence" else "/%d" % cap
+		var name_text: String = GameData.RESOURCES[resource]["name"]
+		(_stash_labels[resource] as Label).text = "%s %d%s" % [name_text.get_slice(" / ", 0), int(stash.get(resource, 0)), limit]
 
 
 func _refresh_objectives() -> void:
@@ -428,7 +493,8 @@ func _refresh_objectives() -> void:
 	if key == _objective_cache:
 		return
 	_objective_cache = key
-	_objective_title.text = str(plan["title"]).split(" / ")[0]
+	_objective_title.text = "Exploração / Exploration" if _director.get("expedition") else str(plan["title"]).split(" / ")[0]
+	_current_objective.text = _pick_current(list)
 	for child in _objective_rows.get_children():
 		child.queue_free()
 	for objective: Dictionary in list:
@@ -452,6 +518,23 @@ func _refresh_objectives() -> void:
 		_objective_rows.add_child(row)
 
 
+## First unfinished goal; "survive" only once the rest is done.
+func _pick_current(list: Array) -> String:
+	var fallback := ""
+	for objective: Dictionary in list:
+		if objective["done"]:
+			continue
+		var text := str(objective["text"]).split(" / ")[0]
+		if not str(objective["progress"]).is_empty() and objective["type"] != "survive":
+			text += "  " + str(objective["progress"])
+		if objective["type"] in ["survive", "boss"]:
+			if fallback.is_empty():
+				fallback = text
+			continue
+		return "◆ " + text
+	return "◆ " + fallback if not fallback.is_empty() else ""
+
+
 func _update_player() -> void:
 	if _player == null:
 		return
@@ -472,13 +555,15 @@ func _update_player() -> void:
 	_set_slot("special", float(_player.get("special_cooldown")), float(_player.get("special_cooldown_max")), str(special.get("name", "Especial")).split(" / ")[0])
 	var info: Dictionary = _player.get("interaction")
 	_set_slot("interact", 0.0, 1.0, "Interagir", not info.is_empty())
+	var building := bool(_build_mode.get("active"))
+	_set_slot("build", 0.0, 1.0, "Construir", building)
 
 	if bool(_player.get("downed")):
-		_down_label.text = "Você caiu! Um aliado pode te reerguer (E)\nRenascendo na fogueira em %ds" % int(ceil(float(_player.get("down_timer"))))
+		_down_label.text = "Você caiu! Um aliado pode te reerguer (E)\nRenascendo em %ds" % int(ceil(float(_player.get("down_timer"))))
 	else:
 		_down_label.text = ""
 
-	if info.is_empty():
+	if info.is_empty() or building or bool(_player.get("building")):
 		_prompt_panel.visible = false
 	else:
 		_prompt_panel.visible = true
@@ -505,6 +590,8 @@ func _update_party() -> void:
 		return int(a.get("player_slot")) < int(b.get("player_slot"))
 	)
 	var sig := ""
+	# Allies only: your own health is in the frame at the bottom.
+	players.assign(players.filter(func(p: Node) -> bool: return not p.is_multiplayer_authority()))
 	for p: Node in players:
 		sig += "%d:%s:%d:%d:%s|" % [
 			int(p.get("player_slot")),

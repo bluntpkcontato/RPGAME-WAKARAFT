@@ -41,16 +41,17 @@ Para verificar a replicação local, rode `godot --headless --path . --script re
 
 To verify local replication, run `godot --headless --path . --script res://tests/character_multiplayer_smoke.gd -- host 57319` from the project folder. After each `READY` message, start another instance with the same command, replacing `host` with `client1`, `client2`, and finally `client3`.
 
-## Parte 3 / Part 3 — Ciclo de sobrevivência / Survival loop
+## Parte 3 / Part 3 — Exploração e sobrevivência / Exploration and survival
 
-- **Dia e noite / Day and night:** dia → crepúsculo → noite → amanhecer, com sol, céu, névoa e fogueira mudando ao longo do ciclo (`scripts/world/day_night_lighting.gd`). No crepúsculo as fendas roxas se abrem; à noite vem a onda; o amanhecer queima as criaturas restantes. Day → dusk → night → dawn with sun, sky, fog and campfire changing over the cycle. Rifts open at dusk, the wave comes at night, dawn burns the survivors.
-- **Acampamento / Camp:** segure `E` perto de árvores e rochas para coletar madeira e pedra (essência cai das criaturas). Plantas-guia flutuantes mostram onde construir paliçadas, tochas, a fogueira reforçada e a torre de vigia; segure `E` para erguer ou consertar. Hold `E` by trees and rocks to gather; floating blueprints show where to build walls, torches, the upgraded hearth and the watchtower; hold `E` to build or repair.
-- **Objetivos / Objectives:** cada dia tem metas (coletar, construir, sobreviver, consertar, chefe). O dia 3 traz o Troll. Depois disso as noites escalam sem fim. Each day has goals; day 3 brings the Troll boss, then nights keep scaling.
+- **Região / Region.** A clareira é o ponto de chegada. Siga as placas para o bosque de caça, as pontes do rio e a encosta da mina. / The clearing is the starting area. Follow the signs to the hunting grove, river bridges and mining ridge.
+- **Refúgio / Shelter.** Use `B` para construir onde houver terreno livre. A cabana cura quem está dentro. Segure `E` junto à porta para abrir ou fechar. Cabana e barraca servem como pontos de renascimento. Uma tocha ilumina a caverna. / Use `B` to build on clear ground. Cabins heal occupants. Hold `E` by the door to open or close it. Cabins and tents are respawn points. Torches light the cave.
+- **Fabricação / Crafting.** Segure `E` para coletar e abrir a bancada ou a forja. A bancada faz a picareta de pedra e a armadura de couro com peles de lobo e fibras do rio. A picareta de pedra extrai cobre. Na forja, o cobre vira a picareta para extrair ferro. A picareta de ferro abre os veios de cristal. Couro, ferro e runas são armaduras visíveis no personagem. As receitas usam o estoque compartilhado e o equipamento fica com quem fabrica. Cada baú aumenta a capacidade por material. / Hold `E` to gather or open a crafting station. The workbench makes a stone pick and leather armor from wolf hides and river fiber. The forge works copper, iron and crystal. Each tool unlocks the next material. Gear is personal and crafted from the shared stash, which chests expand.
+- **Ameaças / Threats.** Criaturas rondam à noite. Para desafiar uma incursão na sua base, construa o Farol de Fenda e segure `E` nele durante o dia. Ter armadura de ferro ou rúnica na equipe atrai o Troll durante a incursão. / Creatures roam at night. Build the Rift Beacon and hold `E` by it during the day to summon a raid at your base. The Troll joins raids once the group has iron or runic armor.
 - **Combate / Combat:** combo básico de 3 golpes (segure para continuar), esquiva com invulnerabilidade, especial por classe. Lobos, goblins, aranhas e o troll marcam no chão (círculo, cone ou linha) onde vão bater antes de atacar — saia da área ou esquive. Basic 3-hit combo, dodge with i-frames and a class special. Enemies paint a ground warning before every strike.
 - **Classes:** Guardião (espada e escudo, Brado provoca e protege), Arcanista (projéteis, teleporte curto, Nova Gélida), Patrulheiro (flechas, rolamento, Armadilha), Druida (espinhos que curam, Bosque que cura o grupo).
-- **Raças / Races:** Humano constrói mais rápido, Anão tem mais vida e pedra, Elfo recarrega o especial mais rápido, Orc corta mais madeira e bate mais forte.
-- **Base atacada / Base raids:** criaturas atacam paredes, tochas e a fogueira. Se a fogueira cair, metade do estoque se perde. The hearth falling costs half the stash.
-- **Derrubado / Downed:** com vida zero o jogador cai; um aliado segura `E` para levantar, ou ele volta na fogueira após 12 s. At zero health a player is downed; an ally holds `E` to revive, or they respawn at the hearth after 12 s.
+- **Raças / Races.** Humano constrói mais rápido, Anão extrai mais pedra e minério, Elfo se move mais rápido, Orc colhe mais madeira. Qualquer raça pode usar qualquer classe. / Humans build faster, dwarves mine more stone and ore, elves move faster, and orcs gather more wood. Every race can choose every class.
+- **Derrubado / Downed.** Um aliado segura `E` para ajudar. Após 12 s o personagem renasce no abrigo mais próximo ou na fogueira inicial. / An ally can hold `E` to revive. After 12 seconds, the player respawns at the nearest shelter or the starting fire.
+- **Salvamento / Saving.** O anfitrião salva em `Esc → Salvar mundo` e retoma em `Continuar mundo salvo`. É um arquivo local do anfitrião, com uma cópia anterior de reserva. Para retomar o personagem, convidados entram com o mesmo nome, raça e classe. O jogo retoma ao amanhecer seguinte se foi salvo depois do pôr do sol. / The host saves with `Esc → Save world` and resumes from the lobby. Guests use the same name, race and class to resume their character. A nighttime save resumes the following morning.
 
 ### Controles / Controls
 
@@ -61,16 +62,31 @@ To verify local replication, run `godot --headless --path . --script res://tests
 | Esquivar / Dodge | `Espaço`, `Shift` ou clique direito | `A` / X |
 | Especial / Special | `Q` ou `K` | `Y` / Triângulo |
 | Interagir / Interact | segure `E` ou `F` | `B` / Círculo |
+| Construção / Build mode | `B` (1–9, roda ou `Tab` escolhe, `R` gira, clique/`J` ergue, `Esc` sai) | `Back` (LB escolhe, RB gira, `X` ergue) |
+| Fabricação / Crafting | segure `E` junto à estação (1–8 ou clique fabrica, `J` fabrica, `Esc` fecha) | `B` / Círculo junto à estação, `X` fabrica |
+| Menu da sala / Room menu | `Esc` | `Start` |
+
+### HUD
+
+Fixos na tela estão vida, habilidades, minimapa, horário, uma sugestão de exploração e a vida dos aliados. O menu `Esc` mostra o estoque e todas as sugestões. / The HUD shows health, abilities, the minimap, time, an exploration suggestion, and party health. `Esc` shows the stash and all suggestions.
+
+### Piloto: Guardião rigado / Rigged Guardian pilot
+
+Humano Guardião com o modelo KayKit (CC0, `assets/third_party/kaykit/guardian/`) e uma AnimationTree com parado, andar, correr, combo de 3 golpes, golpe carregado, bloqueio, esquiva, dano, queda, cortar, minerar, construir e reerguer. Ative em `Projeto > Configurações > ecos_do_ermo/visual/guardian_pilot`, com `-- --guardian-pilot` na linha de comando ou com `F6` em jogo para comparar com o avatar procedural. A velocidade de andar/correr segue a velocidade real para os pés não deslizarem (`walk_clip_speed`, `run_clip_speed` em `scripts/player/guardian_visual.gd`).
+
+Seis efeitos pixelados (`scripts/combat/pixel_fx.gd`, tabela `RECIPES`): impacto, impacto do final do combo (com tremor de câmera), bloqueio, poeira da esquiva, folhas da árvore, pedras da mineração e o Brado dourado. Cada computador gera as partículas localmente a partir de eventos curtos; o hit-stop congela só o modelo de quem bateu e nunca o tempo do jogo. Teste: `godot --headless --path . --script res://tests/guardian_pilot.gd` (capturas com `-- --capture` em `docs/pilot/`).
 
 ### Ajustes / Tuning
 
-Todos os números do jogo (vida, dano, recarga, custos, posições das construções, ondas de cada noite) ficam em `scripts/game/game_data.gd`. A duração do dia e da noite está nas propriedades exportadas do nó `GameDirector` em `scenes/world/main.tscn`.
+Todos os números do jogo (vida, dano, recarga, custos e tamanho de cada construção em `BUILDABLES`, receitas da bancada em `RECIPES`, limite do estoque em `STASH_BASE`/`STASH_PER_CHEST`, alcance de construção, ondas de cada noite) ficam em `scripts/game/game_data.gd`. A duração do dia e da noite está nas propriedades exportadas do nó `GameDirector` em `scenes/world/main.tscn`.
 
 All gameplay numbers (health, damage, cooldowns, costs, building spots, nightly waves) live in `scripts/game/game_data.gd`. Day and night lengths are exported on the `GameDirector` node in `scenes/world/main.tscn`.
 
 ### Direção de arte / Art direction
 
 - Paleta, luz da lanterna e densidade de grama, flores, arbustos e pedras da passagem da floresta: nó `ForestPassage` em `scenes/world/starter_clearing.tscn` (Inspector) ou os padrões em `scripts/world/forest_passage.gd`. / Forest passage palette, lantern light and vegetation density.
+- Resto da floresta (ruínas, santuários com velas, troncos, samambaias, cogumelos, pedras, arbustos): nó `ForestDressing` na mesma cena ou `scripts/world/forest_dressing.gd` (posições das ruínas em `RUINS`). / Rest of the forest.
+- Copas que somem em pontilhado perto do jogador: `shaders/foliage_fade.gdshader` (`fade_radius`, `fade_strength`). / Canopies dither away around the player.
 - Cores da trilha: material do nó `DirtTrail` na mesma cena (shader `shaders/trail.gdshader`). / Trail colors.
 - Sol, lua, ambiente e névoa ao longo do dia: tabela `KEYS` em `scripts/world/day_night_lighting.gd`; exposição e saturação no `Environment` de `scenes/world/main.tscn`. / Sun, moon, ambient and fog over the day; exposure and saturation.
 - Grama do chão: `shaders/ground.gdshader`; copas e cores das árvores: `scripts/world/woodland.gd`. / Ground grass and tree colors.
@@ -78,16 +94,18 @@ All gameplay numbers (health, damage, cooldowns, costs, building spots, nightly 
 
 ### Teste de jogabilidade / Gameplay test
 
-`godot --headless --path . --script res://tests/gameplay_smoke.gd` hospeda uma sala, coleta, constrói, força a noite, luta e confere os avisos no chão, a esquiva e o especial. Sem `--headless` e com uma pasta depois de `--`, salva capturas de tela. It hosts, gathers, builds, forces the night, fights and checks warnings, dodge and special; without `--headless` and with a folder after `--`, it saves screenshots.
+`godot --headless --path . --script res://tests/gameplay_smoke.gd` hospeda uma sala, coleta, constrói (inclusive baú e bancada), fabrica equipamento, força a noite, luta e confere os avisos no chão, a esquiva e o especial. Sem `--headless` e com uma pasta depois de `--`, salva capturas de tela. It hosts, gathers, builds, forces the night, fights and checks warnings, dodge and special; without `--headless` and with a folder after `--`, it saves screenshots.
+
+`godot --headless --path . --script res://tests/frontier_smoke.gd` verifica construção fora da clareira, progressão de minério e armaduras, incursões opcionais e retomada do mundo. / Checks building beyond the clearing, ore and armor progression, optional raids and resuming a save.
 
 ## Próximas partes / Next parts
 
 1. ~~Fundação jogável / Playable foundation~~ (Concluída / Done)
 2. ~~Host e entrada de até quatro jogadores / Host and join for up to four players~~ (Concluída / Done)
 3. ~~Combate, coleta, construção e ciclo dia/noite / Combat, gathering, building and day/night~~ (Concluída / Done)
-4. Construção livre com encaixe (snap) e baú, cama, bancada / Free snap building with chest, bed, workbench
-5. Comida com bônus e progressão até o nível 10 / Food buffs and progression to level 10
-6. Salvamento do mundo / World persistence
+4. ~~Construção livre, cabana, bancada e forja / Free building, cabin, workbench and forge~~ (Concluída / Done)
+5. ~~Primeira região aberta, minérios e salvamento local / First open region, ores and local saves~~ (Concluída / Done)
+6. Comida com bônus e progressão até o nível 10 / Food buffs and progression to level 10
 
 ## Abrir / Open
 

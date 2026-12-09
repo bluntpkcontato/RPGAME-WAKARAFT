@@ -8,6 +8,7 @@ const MAIN_SCENE := "res://scenes/world/main.tscn"
 const Telegraph = preload("res://scripts/combat/telegraph.gd")
 const PROFILE := {"race": "human", "class": "guardian", "hair": "short", "hair_color": "chestnut", "outfit": "pine"}
 const STAND := Vector3(0.6, 0.05, -8.3)
+const FOREST_SPOTS := {"forest_west": Vector3(-10.2, 0.05, -6.6), "forest_south": Vector3(-3.0, 0.05, 10.6)}
 
 var _shots := ""
 
@@ -32,6 +33,14 @@ func _run() -> bool:
 		picker.select(options.keys().find(PROFILE[field]))
 		picker.item_selected.emit(picker.selected)
 	hud.name_input.text = "Aventureiro"
+	await _frames(4)
+	await _shot("lobby")
+	var outfit := creator.find_child("OutfitPicker", true, false) as OptionButton
+	outfit.show_popup()
+	await _frames(4)
+	await _shot("lobby_dropdown")
+	outfit.get_popup().hide()
+	await _frames(2)
 	hud.port_input.text = "57455"
 	hud.host_button.pressed.emit()
 	var players_root := current_scene.get_node("Players")
@@ -45,14 +54,24 @@ func _run() -> bool:
 	var director: Node = current_scene.get_node("GameDirector")
 	await _frames(10)
 
-	# Light the camp like a group would on day one: hearth and gate torch.
-	director.get("stash")["wood"] = 30
-	director.get("stash")["stone"] = 20
-	for id: String in ["hearth", "torch_gate"]:
-		var site: Node3D = director.get_node("CampStructures/Build_" + id)
-		player.global_position = site.global_position + Vector3(0, 0.1, 1.2)
-		await _frames(2)
-		director.call("handle_site_request", id, "build", 1)
+	# A small camp a group could raise on day one, placed freely: the stone
+	# hearth, a tent, two palisades and a torch by the trail.
+	director.get("stash")["wood"] = 60
+	director.get("stash")["stone"] = 30
+	player.global_position = Vector3(-2.85, 0.1, 0.6)
+	await _frames(2)
+	director.call("handle_site_request", "hearth", "build", 1)
+	player.global_position = Vector3(-4.5, 0.1, -2.5)
+	await _frames(2)
+	for entry: Array in [["tent", Vector3(-6.5, 0, -4.0), 340.0], ["wall", Vector3(-6.6, 0, -0.6), 90.0],
+			["wall", Vector3(-6.6, 0, 1.8), 90.0], ["torch", Vector3(-1.0, 0, -2.5), 0.0],
+			["workbench", Vector3(-2.4, 0, -4.6), 0.0]]:
+		director.rpc_id(1, "request_place", entry[0], entry[1], entry[2])
+	# The chest goes on the first free spot beside the tent.
+	for spot: Vector3 in [Vector3(-5.0, 0, -1.6), Vector3(-4.4, 0, -2.4), Vector3(-8.6, 0, -2.6), Vector3(-4.0, 0, 3.0)]:
+		if str(director.call("placement_problem", "chest", spot, 20.0, player.global_position)).is_empty():
+			director.rpc_id(1, "request_place", "chest", spot, 20.0)
+			break
 	director.get("stash")["wood"] = 12
 	director.get("stash")["stone"] = 7
 
@@ -63,6 +82,34 @@ func _run() -> bool:
 	_place(player)
 	await create_timer(0.6).timeout
 	await _shot("passage_day")
+	await _forest_shots(player, "day")
+
+	# The camp the players raised, the minimal HUD, build mode (B) and the room menu (Esc).
+	_place(player, Vector3(-3.6, 0.05, 2.6))
+	await create_timer(1.0).timeout
+	await _shot("camp_day")
+	var build: Control = current_scene.find_child("BuildMode", true, false)
+	player.get_node("VisualRoot").rotation.y = deg_to_rad(150.0)
+	build.call("set_active", true)
+	await create_timer(0.5).timeout
+	await _shot("build_mode")
+	build.call("set_active", false)
+	var game_hud: Control = current_scene.find_child("GameHud", true, false)
+	if game_hud != null:
+		game_hud.call("set_menu_open", true)
+		await create_timer(0.3).timeout
+		await _shot("room_menu")
+		game_hud.call("set_menu_open", false)
+	# The workbench menu (hold E next to it).
+	director.get("stash")["essence"] = 4
+	_place(player, Vector3(-2.4, 0.05, -3.2))
+	await create_timer(0.4).timeout
+	var craft: Control = current_scene.find_child("CraftMenu", true, false)
+	craft.call("open_for", player)
+	craft.call("craft", 0)
+	await create_timer(0.5).timeout
+	await _shot("craft_menu")
+	craft.call("set_open", false)
 
 	director.call("_enter_phase", "dusk")
 	await create_timer(0.5).timeout
@@ -75,14 +122,24 @@ func _run() -> bool:
 	for i in 9:
 		await create_timer(0.1).timeout
 	await _shot("passage_night")
+	await _forest_shots(player, "night")
 
 	hud.leave_button.pressed.emit()
 	await _frames(3)
 	return true
 
 
-func _place(player: Node3D) -> void:
-	player.global_position = STAND
+func _forest_shots(player: Node3D, phase: String) -> void:
+	for spot: String in FOREST_SPOTS:
+		_place(player, FOREST_SPOTS[spot])
+		await create_timer(1.2).timeout
+		_place(player, FOREST_SPOTS[spot])
+		await create_timer(0.3).timeout
+		await _shot(spot + "_" + phase)
+
+
+func _place(player: Node3D, at := STAND) -> void:
+	player.global_position = at
 	player.get_node("VisualRoot").rotation.y = deg_to_rad(35.0)
 	player.reset_physics_interpolation()
 

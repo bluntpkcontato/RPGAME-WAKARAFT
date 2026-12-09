@@ -152,16 +152,9 @@ func _collect_blockers() -> void:
 		_blockers.append([spot, spot, 0.9])
 	for spot: Vector2 in Woodland.BOULDER_SPOTS:
 		_blockers.append([spot, spot, 1.2])
-	for id: String in GameData.STRUCTURES:
-		var data: Dictionary = GameData.STRUCTURES[id]
-		var pos: Vector3 = data["pos"]
-		var c := Vector2(pos.x, pos.z)
-		if data["kind"] == "wall":
-			var dir := Vector2.RIGHT.rotated(-deg_to_rad(float(data["yaw"])))
-			var half := float(data["length"]) * 0.5
-			_blockers.append([c - dir * half, c + dir * half, 0.8])
-		else:
-			_blockers.append([c, c, 1.4 if data["kind"] == "tower" else 1.0])
+	# The camp has no fixed build spots any more: only keep the campfire clear.
+	var hearth := Vector2(GameData.HEARTH_POS.x, GameData.HEARTH_POS.z)
+	_blockers.append([hearth, hearth, 1.6])
 	var arch := Vector2(arch_center.x, arch_center.z)
 	_blockers.append([arch, arch, 0.6])
 	_blockers.append([Vector2(lantern_position.x, lantern_position.z), Vector2(lantern_position.x, lantern_position.z), 0.6])

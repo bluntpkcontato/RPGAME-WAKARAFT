@@ -88,93 +88,142 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="LobbyPanel" type="PanelContainer" parent="LobbyCenter"]
-custom_minimum_size = Vector2(650, 0)
+[node name="LobbyStack" type="VBoxContainer" parent="LobbyCenter"]
 layout_mode = 2
-theme_override_styles/panel = SubResource("StyleBox_panel")
+theme_override_constants/separation = -34
 
-[node name="LobbyVBox" type="VBoxContainer" parent="LobbyCenter/LobbyPanel"]
+[node name="TitlePlaque" type="PanelContainer" parent="LobbyCenter/LobbyStack"]
+z_index = 2
+custom_minimum_size = Vector2(430, 0)
 layout_mode = 2
-theme_override_constants/separation = 10
+size_flags_horizontal = 4
 
-[node name="Title" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+[node name="TitleBox" type="VBoxContainer" parent="LobbyCenter/LobbyStack/TitlePlaque"]
 layout_mode = 2
-text = "Ecos do Ermo — Co-op (1–4)"
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="LobbyCenter/LobbyStack/TitlePlaque/TitleBox"]
+layout_mode = 2
+text = "Ecos do Ermo"
 horizontal_alignment = 1
-theme_override_font_sizes/font_size = 22
 
-[node name="CharacterHeading" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+[node name="CoopBadge" type="PanelContainer" parent="LobbyCenter/LobbyStack/TitlePlaque/TitleBox"]
+layout_mode = 2
+size_flags_horizontal = 4
+
+[node name="CoopLabel" type="Label" parent="LobbyCenter/LobbyStack/TitlePlaque/TitleBox/CoopBadge"]
+layout_mode = 2
+text = "Co-op (1–4)"
+horizontal_alignment = 1
+
+[node name="LobbyPanel" type="PanelContainer" parent="LobbyCenter/LobbyStack"]
+custom_minimum_size = Vector2(860, 0)
+layout_mode = 2
+
+[node name="LobbyInner" type="PanelContainer" parent="LobbyCenter/LobbyStack/LobbyPanel"]
+layout_mode = 2
+
+[node name="LobbyVBox" type="VBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="HeadingRow" type="HBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="CharacterHeading" type="Label" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/HeadingRow"]
 layout_mode = 2
 text = "Seu personagem / Your character"
-theme_override_colors/font_color = Color(0.75, 0.82, 0.92, 1)
 
-[node name="NameLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+[node name="NameBlock" type="VBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="NameLabel" type="Label" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/NameBlock"]
 layout_mode = 2
 text = "Nome / Name"
 
-[node name="NameInput" type="LineEdit" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+[node name="NameRow" type="HBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/NameBlock"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="NameInput" type="LineEdit" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/NameBlock/NameRow"]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_horizontal = 3
 text = "Aventureiro"
 placeholder_text = "Seu nome / Your name"
 max_length = 20
 
-[node name="CharacterCreator" parent="LobbyCenter/LobbyPanel/LobbyVBox" instance=ExtResource("2_creator")]
+[node name="DiceButton" type="Button" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/NameBlock/NameRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(40, 38)
+layout_mode = 2
+tooltip_text = "Nome aleatório / Random name"
+
+[node name="CharacterCreator" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox" instance=ExtResource("2_creator")]
 unique_name_in_owner = true
 layout_mode = 2
 
-[node name="ConnectionSeparator" type="HSeparator" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+[node name="AddressRow" type="HBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox"]
 layout_mode = 2
+theme_override_constants/separation = 16
 
-[node name="AddressRow" type="HBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="AddressVBox" type="VBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow"]
+[node name="AddressVBox" type="VBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/AddressRow"]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/separation = 4
 
-[node name="AddressLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/AddressVBox"]
+[node name="AddressLabel" type="Label" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/AddressRow/AddressVBox"]
 layout_mode = 2
 text = "IP do Host / Host IP"
 
-[node name="AddressInput" type="LineEdit" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/AddressVBox"]
+[node name="AddressInput" type="LineEdit" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/AddressRow/AddressVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "127.0.0.1"
 placeholder_text = "127.0.0.1"
 
-[node name="PortVBox" type="VBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow"]
-custom_minimum_size = Vector2(100, 0)
+[node name="PortVBox" type="VBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/AddressRow"]
+custom_minimum_size = Vector2(220, 0)
 layout_mode = 2
+theme_override_constants/separation = 4
 
-[node name="PortLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/PortVBox"]
+[node name="PortLabel" type="Label" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/AddressRow/PortVBox"]
 layout_mode = 2
 text = "Porta / Port"
 
-[node name="PortInput" type="LineEdit" parent="LobbyCenter/LobbyPanel/LobbyVBox/AddressRow/PortVBox"]
+[node name="PortInput" type="LineEdit" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/AddressRow/PortVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 text = "7000"
 placeholder_text = "7000"
 
-[node name="ButtonsRow" type="HBoxContainer" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+[node name="ButtonsRow" type="HBoxContainer" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 24
 
-[node name="HostButton" type="Button" parent="LobbyCenter/LobbyPanel/LobbyVBox/ButtonsRow"]
+[node name="HostButton" type="Button" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/ButtonsRow"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Criar Sala / Host"
 
-[node name="JoinButton" type="Button" parent="LobbyCenter/LobbyPanel/LobbyVBox/ButtonsRow"]
+[node name="JoinButton" type="Button" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox/ButtonsRow"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Entrar / Join"
 
-[node name="StatusLabel" type="Label" parent="LobbyCenter/LobbyPanel/LobbyVBox"]
+[node name="ResumeButton" type="Button" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+custom_minimum_size = Vector2(0, 34)
+text = "Continuar mundo salvo / Resume saved world"
+
+[node name="StatusLabel" type="Label" parent="LobbyCenter/LobbyStack/LobbyPanel/LobbyInner/LobbyVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 horizontal_alignment = 1

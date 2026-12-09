@@ -1,42 +1,69 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/character_creator.gd" id="1_creator"]
 [ext_resource type="PackedScene" path="res://scenes/player/character_avatar.tscn" id="2_avatar"]
 
 [sub_resource type="Environment" id="Environment_preview"]
-background_mode = 1
-background_color = Color(0.084, 0.119, 0.14, 1)
+background_mode = 0
 ambient_light_source = 2
 ambient_light_color = Color(0.78, 0.86, 1, 1)
-ambient_light_energy = 0.52
+ambient_light_energy = 0.55
+tonemap_mode = 2
+tonemap_white = 1.6
 
 [sub_resource type="StandardMaterial3D" id="Material_pedestal"]
-albedo_color = Color(0.23, 0.30, 0.31, 1)
-roughness = 0.94
+albedo_color = Color(0.4, 0.41, 0.39, 1)
+roughness = 1.0
 
 [sub_resource type="CylinderMesh" id="Mesh_pedestal"]
 material = SubResource("Material_pedestal")
-top_radius = 0.76
+top_radius = 0.74
 bottom_radius = 0.86
-height = 0.14
-radial_segments = 10
+height = 0.2
+radial_segments = 8
 rings = 1
 
+[sub_resource type="StandardMaterial3D" id="Material_moss"]
+albedo_color = Color(0.2, 0.3, 0.15, 1)
+roughness = 1.0
+
+[sub_resource type="CylinderMesh" id="Mesh_moss"]
+material = SubResource("Material_moss")
+top_radius = 0.6
+bottom_radius = 0.75
+height = 0.04
+radial_segments = 8
+rings = 1
+
+[sub_resource type="StandardMaterial3D" id="Material_rune"]
+albedo_color = Color(0.95, 0.75, 0.35, 1)
+emission_enabled = true
+emission = Color(0.95, 0.7, 0.3, 1)
+emission_energy_multiplier = 1.4
+
+[sub_resource type="TorusMesh" id="Mesh_rune"]
+material = SubResource("Material_rune")
+inner_radius = 0.66
+outer_radius = 0.71
+rings = 24
+ring_segments = 4
+
 [node name="CharacterCreator" type="HBoxContainer"]
-theme_override_constants/separation = 20
+theme_override_constants/separation = 22
 script = ExtResource("1_creator")
 
 [node name="PreviewColumn" type="VBoxContainer" parent="."]
-theme_override_constants/separation = 6
+theme_override_constants/separation = 4
 
 [node name="PreviewFrame" type="SubViewportContainer" parent="PreviewColumn"]
-custom_minimum_size = Vector2(220, 216)
+custom_minimum_size = Vector2(226, 252)
 mouse_filter = 2
 stretch = true
 
 [node name="Preview" type="SubViewport" parent="PreviewColumn/PreviewFrame"]
 own_world_3d = true
-size = Vector2i(220, 216)
+transparent_bg = true
+size = Vector2i(226, 252)
 render_target_update_mode = 3
 
 [node name="Environment" type="WorldEnvironment" parent="PreviewColumn/PreviewFrame/Preview"]
@@ -45,47 +72,62 @@ environment = SubResource("Environment_preview")
 [node name="KeyLight" type="DirectionalLight3D" parent="PreviewColumn/PreviewFrame/Preview"]
 rotation_degrees = Vector3(-48, 150, 0)
 light_color = Color(1, 0.88, 0.74, 1)
-light_energy = 1.25
+light_energy = 1.2
 shadow_enabled = true
 
 [node name="RimLight" type="DirectionalLight3D" parent="PreviewColumn/PreviewFrame/Preview"]
 rotation_degrees = Vector3(-30, -35, 0)
-light_color = Color(0.56, 0.79, 0.90, 1)
-light_energy = 0.7
+light_color = Color(0.56, 0.79, 0.9, 1)
+light_energy = 0.8
 
 [node name="Pedestal" type="MeshInstance3D" parent="PreviewColumn/PreviewFrame/Preview"]
-position = Vector3(0, -0.07, 0)
+position = Vector3(0, -0.1, 0)
 mesh = SubResource("Mesh_pedestal")
+
+[node name="Moss" type="MeshInstance3D" parent="PreviewColumn/PreviewFrame/Preview"]
+position = Vector3(0.05, 0.0, 0.03)
+mesh = SubResource("Mesh_moss")
+
+[node name="RuneRing" type="MeshInstance3D" parent="PreviewColumn/PreviewFrame/Preview"]
+position = Vector3(0, 0.005, 0)
+mesh = SubResource("Mesh_rune")
 
 [node name="CharacterAvatar" parent="PreviewColumn/PreviewFrame/Preview" instance=ExtResource("2_avatar")]
 unique_name_in_owner = true
+position = Vector3(0, 0.02, 0)
 
 [node name="PreviewCamera" type="Camera3D" parent="PreviewColumn/PreviewFrame/Preview"]
 unique_name_in_owner = true
 position = Vector3(2, 2.15, -4)
 current = true
 projection = 1
-size = 2.45
+size = 2.05
 
 [node name="Rotation" type="HBoxContainer" parent="PreviewColumn"]
 alignment = 1
+theme_override_constants/separation = 10
 
 [node name="RotateLeft" type="Button" parent="PreviewColumn/Rotation"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 30)
-text = "↶"
+custom_minimum_size = Vector2(44, 34)
 tooltip_text = "Girar à esquerda / Rotate left"
 
 [node name="RotateRight" type="Button" parent="PreviewColumn/Rotation"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 30)
-text = "↷"
+custom_minimum_size = Vector2(44, 34)
 tooltip_text = "Girar à direita / Rotate right"
 
-[node name="Fields" type="GridContainer" parent="."]
+[node name="RightColumn" type="VBoxContainer" parent="."]
+size_flags_horizontal = 3
+theme_override_constants/separation = 6
+
+[node name="NameSlot" type="VBoxContainer" parent="RightColumn"]
+unique_name_in_owner = true
+theme_override_constants/separation = 4
+
+[node name="Fields" type="GridContainer" parent="RightColumn"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
-size_flags_vertical = 4
 theme_override_constants/h_separation = 12
-theme_override_constants/v_separation = 8
+theme_override_constants/v_separation = 4
 columns = 2

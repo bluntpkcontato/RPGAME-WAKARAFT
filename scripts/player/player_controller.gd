@@ -7,6 +7,7 @@ class_name PlayerController
 const Avatar = preload("res://scripts/player/character_avatar.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
 const Fx = preload("res://scripts/combat/fx.gd")
+const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const SLOT_COLORS: Array[Color] = [
 	Color(0.16, 0.55, 0.92, 1.0),
@@ -55,6 +56,11 @@ var special_cooldown := 0.0
 var special_cooldown_max := 10.0
 var down_timer := 0.0
 var interaction: Dictionary = {}
+## True while this player has build mode (B) open: movement only, no combat.
+var building := false
+## Max health before crafted gear (leather armor adds on top of it).
+var _base_max_health := 100.0
+var _gear_health := 0.0
 var interaction_progress := 0.0
 var interaction_hold := 1.0
 
@@ -77,6 +83,7 @@ var _knock := Vector3.ZERO
 var _walk := Vector3.ZERO
 var _interact_target: Node
 var _harvest_timer := 0.0
+var _door_interacted := false
 var _regen_timer := 0.0
 var _dodge_buffer := 0.0
 var _special_buffer := 0.0
@@ -84,6 +91,7 @@ var _bar: ShaderMaterial
 var _ground_ring: MeshInstance3D
 var _ring_mat: StandardMaterial3D
 var _last_health := -1.0
+var _visual_armor := -1
 var _director: Node
 
 
@@ -105,6 +113,7 @@ func _ready() -> void:
 	perks = GameData.race_perks(race_id)
 	move_speed = float(kit["speed"]) * float(perks.get("speed_mult", 1.0))
 	max_health = float(kit["max_health"]) + float(perks.get("health_bonus", 0.0))
+	_base_max_health = max_health
 	health = max_health
 	dodge_cooldown_max = float(kit["dodge"]["cooldown"])
 	special_cooldown_max = float(kit["special"]["cooldown"]) * float(perks.get("special_cooldown", 1.0))
@@ -130,18 +139,28 @@ func _get_director() -> Node:
 
 
 func _process(delta: float) -> void:
+	var director := _get_director()
+	if director != null:
+		var tier: int = director.call("armor_tier", peer_id())
+		if tier != _visual_armor:
+			_visual_armor = tier
+			avatar.set_armor_tier(tier)
 	# MultiplayerSynchronizer already reproduces velocity on remote avatars.
-	avatar.set_movement_ratio(Vector2(velocity.x, velocity.z).length() / move_speed if _dodge_time <= 0.0 else 0.0)
+	var ground := Vector2(velocity.x, velocity.z).length() if _dodge_time <= 0.0 else 0.0
+	avatar.set_movement_ratio(ground / move_speed)
+	avatar.ground_speed = ground
 	avatar.set_downed(downed)
 	_bar.set_shader_parameter("ratio", clampf(health / maxf(max_health, 1.0), 0.0, 1.0))
 	if _last_health >= 0.0 and health < _last_health - 0.5 and not is_multiplayer_authority():
 		avatar.flash()
 	_last_health = health
 	name_label.modulate.a = 0.55 if downed else 1.0
+	if is_multiplayer_authority():
+		_apply_gear()
 	if is_multiplayer_authority() and not downed and not _is_ui_text_focused():
-		if Input.is_action_just_pressed("dodge"):
+		if Input.is_action_just_pressed("dodge") and not building:
 			_dodge_buffer = INPUT_BUFFER_TIME
-		if Input.is_action_just_pressed("special"):
+		if Input.is_action_just_pressed("special") and not building:
 			_special_buffer = INPUT_BUFFER_TIME
 
 
@@ -186,7 +205,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	if typing or downed:
+	if typing or downed or building:
 		_dodge_buffer = 0.0
 		_special_buffer = 0.0
 		_update_interaction(delta, false)
@@ -335,11 +354,15 @@ func _rpc_action(action: String, step: int) -> void:
 	var parent := get_parent()
 	match action:
 		"dodge_roll", "dodge_dash":
-			Fx.burst(parent, global_position + Vector3(0, 0.15, 0), Color(0.62, 0.55, 0.45), 10, 2.0, 0.1, -3.0)
+			PixelFx.emit(parent, global_position + Vector3(0, 0.15, 0), "dodge")
 		"dodge_blink":
 			Fx.burst(parent, global_position + Vector3(0, 0.9, 0), Color(0.7, 0.5, 1.0), 18, 3.0, 0.08, 0.0)
 		"special":
 			Fx.burst(parent, global_position + Vector3(0, 1.0, 0), SLOT_COLORS[player_slot].lightened(0.3), 14, 3.0, 0.08, 0.0)
+			if class_id == "guardian":
+				PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), "brado")
+				if is_multiplayer_authority():
+					get_tree().call_group("game_camera", "shake", 0.55)
 
 
 # --- Damage, healing and buffs ---------------------------------------------------------
@@ -366,6 +389,7 @@ func _receive_hit(amount: float, from: Vector3) -> void:
 		return
 	if _guard > 0.0:
 		amount *= 0.5
+		_rpc_feedback.rpc("blocked", 0.0)
 	health = maxf(0.0, health - amount)
 	var away := global_position - from
 	away.y = 0.0
@@ -398,6 +422,10 @@ func _receive_buff(buff: String, seconds: float) -> void:
 func _rpc_feedback(kind: String, amount: float) -> void:
 	var at := global_position + Vector3(0, 2.0, 0)
 	match kind:
+		"blocked":
+			PixelFx.emit(get_parent(), global_position + _facing() * 0.45 + Vector3(0, 1.0, 0), "block", _facing())
+			avatar.hit_stop(0.06)
+			avatar.play_action("block", 0, 0.3)
 		"hurt":
 			avatar.flash()
 			avatar.play_action("hit")
@@ -420,11 +448,19 @@ func _go_down() -> void:
 	_rpc_feedback.rpc("down", 0.0)
 
 
+## Hammer swing seen by everyone when this player places a structure.
+func play_build_swing() -> void:
+	_rpc_action.rpc("build", 0)
+
+
 func _respawn_at_hearth() -> void:
 	downed = false
 	health = max_health * 0.5
-	var offset := Vector3(cos(peer_id() * 1.7), 0, sin(peer_id() * 1.7)) * 1.8
-	global_position = GameData.HEARTH_POS + offset + Vector3(0, 0.1, 0)
+	# Back at the nearest tent the group pitched, else beside the hearth.
+	var director := _get_director()
+	var home: Vector3 = director.call("respawn_point", global_position) if director != null else GameData.HEARTH_POS
+	var offset := Vector3(cos(peer_id() * 1.7), 0, sin(peer_id() * 1.7)) * (0.7 if home != GameData.HEARTH_POS else 1.8)
+	global_position = home + offset + Vector3(0, 0.1, 0)
 	reset_physics_interpolation()
 	_rpc_feedback.rpc("revived", 0.0)
 
@@ -439,6 +475,21 @@ func revive() -> void:
 	_rpc_feedback.rpc("revived", 0.0)
 
 
+## Crafted armor raises max health; the host owns the gear list, each player
+## applies it to its own (synced) health.
+func _apply_gear() -> void:
+	var director := _get_director()
+	if director == null:
+		return
+	var bonus: float = director.call("gear_stat", self, "health_bonus", 0.0)
+	if is_equal_approx(bonus, _gear_health):
+		return
+	var gained := bonus - _gear_health
+	_gear_health = bonus
+	max_health = _base_max_health + bonus
+	health = clampf(health + maxf(gained, 0.0), 0.0, max_health)
+
+
 func _hearth_regen(delta: float) -> void:
 	_regen_timer -= delta
 	if _regen_timer > 0.0:
@@ -449,16 +500,15 @@ func _hearth_regen(delta: float) -> void:
 	var director := _get_director()
 	if director == null or not director.call("is_running"):
 		return
-	var flat := global_position - GameData.HEARTH_POS
-	flat.y = 0.0
-	if flat.length() <= 3.6:
-		var upgraded: bool = director.get("structures").get("hearth", {}).get("built", false)
-		health = minf(max_health, health + (4.0 if upgraded else 2.0))
+	var rate: float = director.call("shelter_healing", global_position)
+	health = minf(max_health, health + rate)
 
 
 # --- Interaction ---------------------------------------------------------------------
 
 func _update_interaction(delta: float, holding: bool) -> void:
+	if not holding:
+		_door_interacted = false
 	if downed:
 		_interact_target = null
 		interaction = {}
@@ -512,6 +562,8 @@ func _run_interaction(delta: float) -> void:
 		interaction_progress = 0.0
 		return
 	var kind: String = interaction["kind"]
+	if kind == "door" and _door_interacted:
+		return
 	interaction_hold = float(interaction["hold"])
 	var to_target := (_interact_target as Node3D).global_position - global_position
 	to_target.y = 0.0
@@ -523,8 +575,19 @@ func _run_interaction(delta: float) -> void:
 			interaction_progress = 1.0 - clampf(_harvest_timer / interaction_hold, 0.0, 1.0)
 			if _harvest_timer <= 0.0:
 				_harvest_timer = interaction_hold
-				_rpc_action.rpc("chop", 0)
+				var resource: String = _interact_target.get("resource")
+				if resource == "wood":
+					_rpc_action.rpc("chop", 0)
+				elif resource != "fiber":
+					var director := _get_director()
+					var tier: int = director.call("pick_visual_tier", peer_id()) if director != null else 0
+					_rpc_action.rpc("mine", tier)
 				_interact_target.rpc_id(1, "request_harvest")
+		"craft":
+			interaction_progress += delta
+			if interaction_progress >= interaction_hold:
+				interaction_progress = 0.0
+				get_tree().call_group("craft_menu", "open_for", self)
 		"repair":
 			_harvest_timer -= delta
 			interaction_progress = 1.0 - clampf(_harvest_timer / interaction_hold, 0.0, 1.0)
@@ -549,6 +612,9 @@ func _run_interaction(delta: float) -> void:
 						_rpc_action.rpc("cheer", 0)
 					"call_night":
 						_interact_target.rpc_id(1, "request", "call_night")
+					"door":
+						_door_interacted = true
+						_interact_target.rpc_id(1, "request", "door")
 
 
 # --- Movement helpers -------------------------------------------------------------

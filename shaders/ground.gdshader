@@ -7,6 +7,8 @@ uniform vec4 grass_light : source_color = vec4(0.31, 0.44, 0.20, 1.0);
 uniform vec4 grass_dark : source_color = vec4(0.18, 0.29, 0.14, 1.0);
 uniform vec4 grass_dry : source_color = vec4(0.44, 0.42, 0.22, 1.0);
 uniform vec4 forest_floor : source_color = vec4(0.12, 0.18, 0.11, 1.0);
+uniform vec4 riverbank : source_color = vec4(0.41, 0.44, 0.28, 1.0);
+uniform vec4 shale : source_color = vec4(0.33, 0.32, 0.36, 1.0);
 uniform float patch_scale = 0.16;
 uniform float clearing_radius = 13.0;
 
@@ -36,7 +38,12 @@ void fragment() {
 	float dry = smoothstep(0.62, 0.8, noise(p * 0.09 + 17.0));
 	col = mix(col, grass_dry.rgb, dry * 0.55);
 	float edge = smoothstep(clearing_radius - 3.0, clearing_radius + 3.0, max(abs(p.x), abs(p.y)));
-	col = mix(col, forest_floor.rgb, edge);
+	col = mix(col, mix(forest_floor.rgb, grass_dark.rgb, n), edge * 0.72);
+	float damp_bank = 1.0 - smoothstep(4.0, 10.0 + n * 2.0, abs(p.x + 45.0));
+	col = mix(col, riverbank.rgb * mix(0.72, 1.09, n), damp_bank);
+	float ridge = 1.0 - smoothstep(0.64, 1.12, length((p - vec2(37.0, -35.0)) / vec2(23.0, 24.0)) + n * 0.12);
+	float cave = 1.0 - smoothstep(0.76, 1.17, length((p - vec2(39.0, -36.0)) / vec2(12.0, 16.0)));
+	col = mix(col, shale.rgb * mix(0.61, 1.05, n) * mix(1.0, 0.67, cave), ridge);
 	ALBEDO = col;
 	ROUGHNESS = 0.95;
 }

@@ -18,7 +18,8 @@ func _initialize() -> void:
 
 func _run() -> bool:
 	var args := OS.get_cmdline_user_args()
-	if args.size() != 2 or not ROLES.has(args[0]):
+	# Extra flags after the port (e.g. --guardian-pilot) are allowed.
+	if args.size() < 2 or not ROLES.has(args[0]):
 		return _fail("Expected a role (host, client1, client2, client3) and port.")
 	var role := args[0]
 	if change_scene_to_file(MAIN_SCENE) != OK:
@@ -82,6 +83,63 @@ func _run() -> bool:
 		Input.action_release("move_right")
 	if not saw_running:
 		return _fail("%s did not animate the host's movement." % role)
+
+	# Free building: client3 places a palisade; every peer must see it.
+	var director: Node = current_scene.get_node("GameDirector")
+	if role == "host":
+		director.get("stash")["wood"] = 30
+		director.get("stash")["stone"] = 20
+		director.get("stash")["hide"] = 4
+		director.get("stash")["fiber"] = 3
+		director.set("_dirty", true)
+	elif role == "client3":
+		if not await _wait_for(func() -> bool: return int(director.get("stash").get("wood", 0)) >= 3):
+			return _fail("client3 never received the stash.")
+		var me: Node3D = _get_player(players_root, role)
+		var spot := Vector3.ZERO
+		var found := false
+		for offset: Vector3 in [Vector3(0, 0, -2.5), Vector3(2.5, 0, 0), Vector3(-2.5, 0, 0), Vector3(0, 0, 2.5), Vector3(2, 0, -2), Vector3(-2, 0, 2)]:
+			spot = me.global_position + offset
+			spot.y = 0.0
+			if str(director.call("placement_problem", "wall", spot, 45.0, me.global_position)).is_empty():
+				found = true
+				break
+		if not found:
+			return _fail("client3 found no free spot for a palisade.")
+		director.rpc_id(1, "request_place", "wall", spot, 45.0)
+	var placed := await _wait_for(func() -> bool:
+		return int(director.call("count_built", "wall")) >= 1 and get_nodes_in_group("camp_structures").size() >= 2
+	)
+	if not placed:
+		return _fail("%s did not see the palisade client3 placed." % role)
+	print("PASS ", role, " sees the palisade placed by client3")
+	# The remote client builds outside the former arena, crafts, and mines real ore.
+	var crafter: Node3D = _get_player(players_root, "client3")
+	var crafter_peer := int(str(crafter.name))
+	var bench := Vector3(17.0, 0, 35.6)
+	if role == "client3":
+		crafter.global_position = bench + Vector3(0, 0.05, 2.0)
+		await create_timer(0.6).timeout
+		director.rpc_id(1, "request_place", "workbench", bench, 0.0)
+	if not await _wait_for(func() -> bool: return director.call("count_built", "workbench") == 1):
+		return _fail("%s did not see the remote workbench." % role)
+	if role == "client3":
+		director.rpc_id(1, "request_craft", "stone_pick")
+		director.rpc_id(1, "request_craft", "leather_armor")
+	if not await _wait_for(func() -> bool:
+		return director.call("has_gear", crafter_peer, "stone_pick") and crafter.get_node("VisualRoot/CharacterAvatar/Body/Torso/LeatherArmor").visible
+	):
+		return _fail("%s did not see the equipment client3 crafted." % role)
+	print("PASS ", role, " sees the workbench and leather armor client3 crafted")
+	var copper := current_scene.get_node("Frontier/Copper_00") as Node3D
+	if role == "client3":
+		crafter.global_position = copper.global_position + Vector3(0, 0.05, 1.4)
+		await create_timer(0.6).timeout
+		for i in int(copper.get("max_hits")):
+			copper.rpc_id(1, "request_harvest")
+	if not await _wait_for(func() -> bool: return int(director.get("stash")["copper"]) > 0 and copper.get("depleted")):
+		return _fail("%s did not see the depleted vein and shared copper." % role)
+	print("PASS ", role, " sees the depleted vein and shared copper")
 	print("PASS ", role, " sees all four characters and the host's movement")
 	if role == "host":
 		if not await _wait_for(func() -> bool: return players_root.get_child_count() == 1):

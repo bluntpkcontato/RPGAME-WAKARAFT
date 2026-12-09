@@ -1,4 +1,6 @@
 extends SceneTree
+
+const GameData = preload("res://scripts/game/game_data.gd")
 ## Single-player gameplay smoke test: host, harvest, build, force the night,
 ## fight and check the warnings, hits and HUD. Pass a folder after "--" to save
 ## screenshots (needs a window, not --headless):
@@ -45,13 +47,14 @@ func _run() -> bool:
 
 	hud.name_input.text = "Teste"
 	hud.port_input.text = "57411"
+	var director: Node = current_scene.get_node("GameDirector")
+	director.set("expedition", false)
 	hud.host_button.pressed.emit()
 	var players_root := current_scene.get_node("Players")
 	if not await _wait_for(func() -> bool: return players_root.get_child_count() == 1):
 		_check(false, "host player spawned")
 		return false
 	var player: Node3D = players_root.get_child(0)
-	var director: Node = current_scene.get_node("GameDirector")
 	await _frames(10)
 	_check(director.get("running") and director.get("phase") == "day", "director starts on day 1")
 	_check(player.get("class_id") == "guardian" and player.get("race_id") == "orc", "player profile reaches the controller")
@@ -79,29 +82,123 @@ func _run() -> bool:
 	var wood_after: int = director.get("stash")["wood"]
 	_check(wood_after > wood_before, "holding interact next to a tree adds wood (%d -> %d, orc bonus)" % [wood_before, wood_after])
 
-	# Build the north wall and the hearth with a filled stash.
-	director.get("stash")["wood"] = 40
+	# The clearing starts bare: only the campfire, no holograms on the map.
+	_check(current_scene.get_node_or_null("StarterClearing/Camp/Shelter") == null, "camp starts without a prebuilt tent")
+	var sites: Array = current_scene.get_tree().get_nodes_in_group("camp_structures")
+	_check(sites.size() == 1 and not (sites[0].get_node("Built") as Node3D).visible, "no structures or blueprints before the players build")
+
+	# Build mode (B): projection, placement, palisade snapping.
+	director.get("stash")["wood"] = 60
 	director.get("stash")["stone"] = 20
 	director.get("stash")["essence"] = 5
-	var site: Node3D = director.get_node("CampStructures/Build_wall_north")
-	player.global_position = site.global_position + Vector3(0, 0.1, 0.9)
+	var build: Control = current_scene.find_child("BuildMode", true, false)
+	player.global_position = Vector3(-6.0, 0.1, -2.0)
 	player.reset_physics_interpolation()
-	await _frames(4)
-	_check(not player.get("interaction").is_empty() and player.get("interaction")["kind"] == "build", "blueprint offers a build prompt")
-	await _shot("03_blueprint")
-	Input.action_press("interact")
-	await create_timer(2.8).timeout
-	Input.action_release("interact")
-	await _frames(6)
-	_check(director.get("structures")["wall_north"]["built"], "holding interact builds the north palisade")
-	for id: String in ["hearth", "wall_east", "torch_gate", "torch_south", "tower"]:
-		var other: Node3D = director.get_node("CampStructures/Build_" + id)
-		player.global_position = other.global_position + Vector3(0, 0.1, 1.2)
-		await _frames(2)
-		director.call("handle_site_request", id, "build", 1)
-	await _frames(4)
-	_check(director.get("structures")["tower"]["built"], "tower can be built from the stash")
+	player.get_node("VisualRoot").rotation.y = 0.0 # face north (-Z)
+	await _frames(3)
+	build.call("set_active", true)
+	build.set("yaw", 0.0) # along X, so the next one lines up
+	await _frames(3)
+	var ghost := current_scene.get_node_or_null("BuildGhost")
+	_check(build.get("active") and ghost != null and player.get("building"), "B opens build mode with a projection")
+	_check(str(build.get("problem")).is_empty(), "open ground accepts a palisade (%s)" % build.get("problem"))
+	await _shot("03_build_mode")
+	var attacks_before: float = player.get("attack_cooldown")
+	_check(build.call("confirm"), "confirm places the palisade")
+	await _frames(8)
+	_check(int(director.call("count_built", "wall")) == 1, "palisade raised from the stash")
+	_check(player.get("attack_cooldown") == attacks_before, "building does not swing the weapon")
+	# A second palisade a bit off the free end snaps onto it.
+	player.global_position += Vector3(2.55, 0, 0)
+	player.reset_physics_interpolation()
+	await create_timer(0.4).timeout
+	build.call("confirm")
+	await _frames(8)
+	var walls: Array = current_scene.get_tree().get_nodes_in_group("camp_structures").filter(func(s: Node) -> bool: return s.get("data")["kind"] == "wall")
+	var joined := false
+	if walls.size() == 2:
+		for a: Vector3 in walls[0].call("segment"):
+			for b: Vector3 in walls[1].call("segment"):
+				joined = joined or a.distance_to(b) < 0.05
+	_check(walls.size() == 2 and joined, "second palisade snaps end to end")
+	# Blocked spot: on top of a tree.
+	var blocked := str(director.call("placement_problem", "tent", tree.global_position, 0.0, tree.global_position))
+	_check(not blocked.is_empty(), "trees block placement (%s)" % blocked)
+	build.call("set_active", false)
+	await _frames(2)
+	_check(current_scene.get_node_or_null("BuildGhost") == null and not player.get("building"), "leaving build mode clears the projection")
 
+	# Tent, tower and the hearth upgrade.
+	player.global_position = Vector3(-6.5, 0.1, 3.0)
+	await _frames(2)
+	var tent_problem := str(director.call("placement_problem", "tent", Vector3(-7.0, 0, 5.5), 0.0, player.global_position))
+	var tower_spot := Vector3(-9.5, 0, 1.5)
+	var tower_problem := str(director.call("placement_problem", "tower", tower_spot, 20.0, player.global_position))
+	for offset: Vector3 in [Vector3(-3, 0, -1), Vector3(-3, 0, -3), Vector3(0, 0, -4), Vector3(-4, 0, 0), Vector3(-2, 0, -5)]:
+		if tower_problem.is_empty():
+			break
+		tower_spot = player.global_position + offset
+		tower_spot.y = 0.0
+		tower_problem = str(director.call("placement_problem", "tower", tower_spot, 20.0, player.global_position))
+	director.rpc_id(1, "request_place", "tent", Vector3(-7.0, 0, 5.5), 0.0)
+	director.rpc_id(1, "request_place", "tower", tower_spot, 20.0)
+	player.global_position = GameData.HEARTH_POS + Vector3(0, 0.1, 1.2)
+	await _frames(2)
+	director.call("handle_site_request", "hearth", "build", 1)
+	await _frames(6)
+	_check(int(director.call("count_built", "tower")) == 1 and int(director.call("count_built", "tent")) == 1, "tent and tower can be placed anywhere [%s|%s]" % [tent_problem, tower_problem])
+	_check(bool(director.get("structures")["hearth"]["built"]), "hearth upgrades in place")
+	var list: Array = director.call("evaluate_objectives")
+	_check(list[3]["done"], "palisade objective counts walls built anywhere (%s)" % list[3]["progress"])
+	var home: Vector3 = director.call("respawn_point", Vector3(-6, 0, 8))
+	_check(home.distance_to(Vector3(-7.0, 0, 5.5)) < 2.5, "downed players come back at the tent")
+
+	# Chest: the stash is capped until the group builds storage.
+	var cap_before := int(director.call("stash_cap"))
+	director.get("stash")["wood"] = cap_before - 1
+	director.call("add_resource", "wood", 5, player.global_position)
+	_check(int(director.get("stash")["wood"]) == cap_before, "stash stops at the cap (%d)" % cap_before)
+	player.global_position = Vector3(2.5, 0.1, 4.5)
+	player.reset_physics_interpolation()
+	await _frames(2)
+	var chest_spot := _free_spot(director, "chest", player.global_position)
+	director.get("stash")["wood"] = 40
+	director.rpc_id(1, "request_place", "chest", chest_spot, 0.0)
+	await _frames(4)
+	_check(int(director.call("count_built", "chest")) == 1 and int(director.call("stash_cap")) == cap_before + GameData.STASH_PER_CHEST, "a chest raises the stash cap (%d)" % int(director.call("stash_cap")))
+
+	# Workbench: hold E next to it, craft personal gear from the stash.
+	var bench_spot := _free_spot(director, "workbench", player.global_position)
+	director.get("stash")["wood"] = 60
+	director.get("stash")["stone"] = 30
+	director.get("stash")["essence"] = 10
+	director.get("stash")["hide"] = 4
+	director.get("stash")["fiber"] = 3
+	director.rpc_id(1, "request_place", "workbench", bench_spot, 0.0)
+	await _frames(4)
+	_check(int(director.call("count_built", "workbench")) == 1, "workbench placed")
+	player.global_position = bench_spot + Vector3(0, 0.1, 1.3)
+	player.reset_physics_interpolation()
+	await _frames(3)
+	var wood_bonus_before := int(director.call("harvest_bonus", player, "wood"))
+	var health_before: float = player.get("max_health")
+	Input.action_press("interact")
+	var menu: Control = current_scene.find_child("CraftMenu", true, false)
+	var opened := await _wait_for(func() -> bool: return bool(menu.get("active")), 2.0)
+	Input.action_release("interact")
+	_check(opened and player.get("building"), "holding E at the workbench opens the craft menu")
+	_check(menu.call("craft", 0), "sharp axe crafted")
+	await _frames(4)
+	await _shot("04b_craft_menu")
+	_check(int(director.call("harvest_bonus", player, "wood")) == wood_bonus_before + 1, "sharp axe adds +1 wood per swing")
+	menu.call("craft", 3)
+	var armored := await _wait_for(func() -> bool: return float(player.get("max_health")) >= health_before + 24.0, 1.0)
+	_check(armored, "leather armor raises max health (%.0f -> %.0f)" % [health_before, float(player.get("max_health"))])
+	_check(not menu.call("craft", 0), "the same gear cannot be crafted twice")
+	_check(int(director.call("crafted_count")) == 2, "crafted gear is recorded for the group objective")
+	menu.call("set_open", false)
+	await _frames(2)
+	_check(not player.get("building"), "closing the craft menu frees the player")
 	# Day screenshot by the camp.
 	player.global_position = Vector3(-1.5, 0.1, 1.0)
 	player.reset_physics_interpolation()
@@ -157,12 +254,16 @@ func _run() -> bool:
 	Input.action_press("dodge")
 	await _frames(2)
 	Input.action_release("dodge")
-	_check(player.get("_invulnerable") > 0.0, "dodge grants invulnerability")
+	# Buffered like the special: consumed on the next physics tick.
+	var dodged := await _wait_for(func() -> bool: return player.get("_invulnerable") > 0.0, 0.5)
+	_check(dodged, "dodge grants invulnerability")
 	await create_timer(0.6).timeout
 	Input.action_press("special")
 	await _frames(2)
 	Input.action_release("special")
-	_check(player.get("special_cooldown") > 0.0, "special ability goes on cooldown")
+	# The press is buffered and consumed on a physics tick; headless frames can outrun it.
+	var special_used := await _wait_for(func() -> bool: return player.get("special_cooldown") > 0.0, 0.5)
+	_check(special_used, "special ability goes on cooldown")
 	var pos: Vector3 = player.global_position
 	_check(absf(pos.x) < 15.5 and absf(pos.z) < 15.5 and pos.y > -1.0, "player stays inside the arena (%s)" % pos)
 	await create_timer(0.3).timeout
@@ -188,6 +289,16 @@ func _shot(shot_name: String) -> void:
 	var image := root.get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(_shots)
 	image.save_png(_shots.path_join(shot_name + ".png"))
+
+
+func _free_spot(director: Node, kind: String, around: Vector3) -> Vector3:
+	for offset: Vector3 in [Vector3(0, 0, -2.5), Vector3(2.5, 0, 0), Vector3(-2.5, 0, 0), Vector3(0, 0, 2.5),
+			Vector3(2.5, 0, -2.5), Vector3(-2.5, 0, 2.5), Vector3(3.5, 0, 2.5), Vector3(-3.5, 0, -2.5)]:
+		var spot := around + offset
+		spot.y = 0.0
+		if str(director.call("placement_problem", kind, spot, 0.0, around)).is_empty():
+			return spot
+	return around + Vector3(0, 0, -2.5)
 
 
 func _frames(count: int) -> void:

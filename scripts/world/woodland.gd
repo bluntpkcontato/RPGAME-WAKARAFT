@@ -3,6 +3,7 @@ extends Node3D
 
 const MeshBuilder = preload("res://scripts/world/woodland_meshes.gd")
 const ResourceNode = preload("res://scripts/world/resource_node.gd")
+const FOLIAGE_SHADER = preload("res://shaders/foliage_fade.gdshader")
 const PALETTE_VARIANTS := 2
 const TREE_SPOTS: Array[Vector2] = [
 	Vector2(-9, -5), Vector2(-9.4, -0.5), Vector2(-10.6, 4.85), Vector2(-12.7, 9.2),
@@ -136,11 +137,12 @@ func _harvestable_rock(index: int, mossy: bool, center: Vector2, scale: float) -
 	node.setup("stone", mesh, _vertex_material(_random.randf_range(0.86, 1.0)), shape, Vector3(0, 0.31, 0), 5)
 
 
-func _vertex_material(tone: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.97
-	material.albedo_color = Color(tone, tone, tone)
+## Vertex-colored material whose canopy dithers away around the local player
+## (shaders/foliage_fade.gdshader), so heroes stay visible under the trees.
+func _vertex_material(tone: float) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = FOLIAGE_SHADER
+	material.set_shader_parameter("tint", Color(tone, tone, tone))
 	return material
 
 
@@ -179,9 +181,7 @@ func _place(kind: StringName, point: Vector2, size: float, max_lean: float) -> f
 
 func _flush_batches() -> void:
 	var builder := MeshBuilder.new()
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.97
+	var material := _vertex_material(1.0)
 	for key: String in _batches:
 		var batch: Dictionary = _batches[key]
 		var kind: StringName = batch["kind"]

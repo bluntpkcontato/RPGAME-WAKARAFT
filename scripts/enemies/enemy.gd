@@ -9,6 +9,8 @@ const Fx = preload("res://scripts/combat/fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 
 @export var kind := "wolf"
+var roam_origin := Vector3.ZERO
+var raid_target := ""
 # Replicated by the MultiplayerSynchronizer.
 @export var health := 1.0
 @export var max_health := 1.0
@@ -175,7 +177,7 @@ func _physics_process(delta: float) -> void:
 			to_target.y = 0.0
 			var reach := _distance_to_target()
 			var attack: Dictionary = _next_attack()
-			if reach <= float(attack.get("trigger", 1.6)) and _attack_cd <= 0.0:
+			if (_target_player != null or not _target_structure.is_empty()) and reach <= float(attack.get("trigger", 1.6)) and _attack_cd <= 0.0:
 				_begin_attack(attack, to_target)
 			elif to_target.length() > 0.05:
 				desired = to_target.normalized()
@@ -269,6 +271,14 @@ func _pick_target() -> void:
 				_target_pos = _closest_point(s)
 		if not _target_structure.is_empty():
 			return
+	if bool(_director.get("expedition")):
+		for s: Dictionary in structures:
+			if s["id"] == raid_target:
+				_target_structure = raid_target
+				_target_pos = _closest_point(s)
+				return
+		_target_pos = roam_origin
+		return
 	_target_structure = "hearth"
 	_target_pos = GameData.HEARTH_POS
 
@@ -334,7 +344,7 @@ func _strike() -> void:
 	for s: Dictionary in _director.call("structure_targets"):
 		if _in_shape(_closest_point_from(s, _attack_origin + _forward() * 0.8), 0.25):
 			_director.call("damage_structure", s["id"], damage)
-	if _in_shape(GameData.HEARTH_POS, 0.6):
+	if not bool(_director.get("expedition")) and _in_shape(GameData.HEARTH_POS, 0.6):
 		_director.call("damage_hearth", damage)
 
 

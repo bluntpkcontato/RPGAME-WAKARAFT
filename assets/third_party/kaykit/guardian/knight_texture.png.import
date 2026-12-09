@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://s73c1n27ivgc"
-path="res://.godot/imported/passage_day.png-14fb26712dea3bc3ebcef8bb09f3f8cb.ctex"
+uid="uid://cdv4yj2rcto8n"
+path="res://.godot/imported/knight_texture.png-7cbf736d850792828fcbea5e8c92a307.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://docs/art/passage_day.png"
-dest_files=["res://.godot/imported/passage_day.png-14fb26712dea3bc3ebcef8bb09f3f8cb.ctex"]
+source_file="res://assets/third_party/kaykit/guardian/knight_texture.png"
+dest_files=["res://.godot/imported/knight_texture.png-7cbf736d850792828fcbea5e8c92a307.ctex"]
 
 [params]
 

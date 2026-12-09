@@ -17,7 +17,109 @@ static func build(kind: String, root: Node3D, data: Dictionary, ghost: bool) -> 
 			return _tower(root, ghost)
 		"hearth":
 			return _hearth(root)
+		"tent":
+			return _tent(root, ghost)
+		"chest":
+			return _chest(root)
+		"workbench":
+			return _workbench(root)
+		"cabin":
+			return _cabin(root, ghost)
+		"beacon":
+			return _beacon(root, ghost)
+		"forge":
+			return _forge(root, ghost)
 	return {"shape": null, "offset": Vector3.ZERO, "light": null}
+
+
+static func _cabin(root: Node3D, ghost: bool) -> Dictionary:
+	var timber := LowPoly.material("#886043")
+	var dark := LowPoly.material("#4b372c")
+	var weathered := LowPoly.material("#a37b51")
+	var tiles := LowPoly.material("#506451")
+	var trim := LowPoly.material("#384b41")
+	var glass := LowPoly.material("#eeb969", 0.0, 0.55)
+	var roof := LowPoly.group("Roof", root)
+	LowPoly.box(root, weathered, Vector3(3.78, 0.09, 3.36), Vector3(0, 0.04, 0))
+	var walls: Array = [
+		[Vector3(-1.85, 1.0, 0), Vector3(0.18, 2.0, 3.42)],
+		[Vector3(1.85, 1.0, 0), Vector3(0.18, 2.0, 3.42)],
+		[Vector3(0, 1.0, -1.65), Vector3(3.72, 2.0, 0.18)],
+		[Vector3(-1.2, 1.0, 1.65), Vector3(1.34, 2.0, 0.18)],
+		[Vector3(1.2, 1.0, 1.65), Vector3(1.34, 2.0, 0.18)],
+	]
+	for wall: Array in walls:
+		var p: Vector3 = wall[0]
+		var size: Vector3 = wall[1]
+		for j in 8:
+			LowPoly.box(root, timber if j % 2 == 0 else weathered, Vector3(size.x, 0.244, size.z), Vector3(p.x, 0.16 + float(j) * 0.247, p.z))
+	for x: float in [-1.82, 1.82]:
+		for z: float in [-1.63, 1.63]:
+			LowPoly.box(root, dark, Vector3(0.23, 2.17, 0.23), Vector3(x, 1.07, z))
+	for x: float in [-0.55, 0.55]:
+		LowPoly.box(root, dark, Vector3(0.12, 1.98, 0.17), Vector3(x, 1.02, 1.71))
+	LowPoly.box(root, dark, Vector3(1.22, 0.18, 0.22), Vector3(0, 1.95, 1.71))
+	var door := LowPoly.group("Door", root, Vector3(-0.53, 0.1, 1.7))
+	door.rotation.y = PI * 0.5
+	LowPoly.box(door, dark, Vector3(0.96, 1.76, 0.09), Vector3(0.49, 0.89, 0))
+	for i in 5:
+		LowPoly.box(door, timber, Vector3(0.17, 1.64, 0.025), Vector3(0.12 + float(i) * 0.18, 0.9, 0.052))
+	LowPoly.box(door, weathered, Vector3(0.91, 0.1, 0.035), Vector3(0.49, 0.62, 0.075))
+	LowPoly.box(door, dark, Vector3(0.085, 0.08, 0.08), Vector3(0.85, 0.92, 0.08))
+	LowPoly.box(root, dark, Vector3(0.61, 0.61, 0.06), Vector3(1.18, 1.2, 1.76))
+	LowPoly.box(root, glass, Vector3(0.43, 0.42, 0.07), Vector3(1.18, 1.2, 1.78))
+	for side: float in [-1.0, 1.0]:
+		LowPoly.box(roof, trim, Vector3(2.35, 0.15, 3.9), Vector3(side * 0.97, 2.39, 0), Vector3(0, 0, -side * 24.0))
+		for j in 7:
+			LowPoly.box(roof, tiles, Vector3(2.33, 0.08, 0.44), Vector3(side * 0.97, 2.49, -1.62 + float(j) * 0.54), Vector3(0, 0, -side * 24.0))
+	LowPoly.box(roof, dark, Vector3(0.17, 0.17, 4.0), Vector3(0, 2.89, 0))
+	var light: OmniLight3D
+	if not ghost:
+		light = OmniLight3D.new()
+		light.position = Vector3(0.9, 1.35, 0.25)
+		light.light_color = Color("#ffc28b")
+		light.light_energy = 0.68
+		light.omni_range = 3.0
+		root.add_child(light)
+	return {"walls": walls, "roof": roof, "door": door, "light": light}
+
+
+static func _beacon(root: Node3D, ghost: bool) -> Dictionary:
+	var base := LowPoly.material("#55546a")
+	var runes := LowPoly.material("#a58bcc", 0.2, 0.55 if not ghost else 0.0)
+	LowPoly.loft(root, base, [Vector4(0, 0.57, 0.55, 0), Vector4(0.24, 0.55, 0.53, 0), Vector4(0.38, 0.33, 0.35, 0), Vector4(1.24, 0.23, 0.22, 0)], 6)
+	LowPoly.loft(root, runes, [Vector4(1.13, 0.12, 0.12, 0), Vector4(1.36, 0.22, 0.20, 0), Vector4(1.68, 0.08, 0.08, 0), Vector4(1.83, 0.015, 0.015, 0)], 5)
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.46
+	shape.height = 1.4
+	return {"shape": shape, "offset": Vector3(0, 0.7, 0)}
+
+
+static func _forge(root: Node3D, ghost: bool) -> Dictionary:
+	var stone := LowPoly.material("#65626a")
+	var brick := LowPoly.material("#8d7669")
+	var rim := LowPoly.material("#483f43")
+	var fire := LowPoly.material("#ff9c41", 0, 1.1 if not ghost else 0.0)
+	LowPoly.box(root, stone, Vector3(1.62, 0.19, 1.17), Vector3(0, 0.1, 0))
+	LowPoly.box(root, rim, Vector3(0.9, 0.76, 0.68), Vector3(-0.02, 0.55, -0.17))
+	for side: float in [-1.0, 1.0]:
+		for i in 3:
+			LowPoly.box(root, brick if i == 1 else stone, Vector3(0.4, 0.24, 0.97), Vector3(side * 0.54, 0.28 + float(i) * 0.25, 0))
+	LowPoly.box(root, brick, Vector3(1.29, 0.26, 1.0), Vector3(0, 0.99, 0))
+	LowPoly.box(root, stone, Vector3(0.52, 0.66, 0.51), Vector3(0.12, 1.39, -0.22))
+	LowPoly.box(root, rim, Vector3(0.63, 0.16, 0.61), Vector3(0.12, 1.78, -0.22))
+	LowPoly.box(root, fire, Vector3(0.61, 0.17, 0.47), Vector3(0, 0.26, 0.31))
+	var light: OmniLight3D
+	if not ghost:
+		light = OmniLight3D.new()
+		light.position = Vector3(0, 0.51, 0.58)
+		light.light_color = Color("#ffad67")
+		light.omni_range = 3.8
+		light.light_energy = 0.8
+		root.add_child(light)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.52, 1.12, 1.08)
+	return {"shape": shape, "offset": Vector3(0, 0.56, 0), "light": light}
 
 
 static func _wall(root: Node3D, length: float) -> Dictionary:
@@ -45,6 +147,62 @@ static func _wall(root: Node3D, length: float) -> Dictionary:
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(length, 1.9, 0.42)
 	return {"shape": shape, "offset": Vector3(0, 0.95, 0), "light": null}
+
+
+## Iron-banded supply chest on two runners.
+static func _chest(root: Node3D) -> Dictionary:
+	var wood := LowPoly.material("#7a5232")
+	var wood_dark := LowPoly.material("#56391f")
+	var iron := LowPoly.material("#3b3e43", 0.35)
+	var brass := LowPoly.material("#c69a4e", 0.2)
+	for x: float in [-0.42, 0.42]:
+		LowPoly.box(root, wood_dark, Vector3(0.12, 0.08, 0.78), Vector3(x, 0.04, 0))
+	LowPoly.box(root, wood, Vector3(1.08, 0.5, 0.7), Vector3(0, 0.33, 0))
+	LowPoly.box(root, wood_dark, Vector3(1.12, 0.06, 0.74), Vector3(0, 0.6, 0))
+	LowPoly.box(root, wood, Vector3(1.08, 0.18, 0.7), Vector3(0, 0.71, 0))
+	for x: float in [-0.36, 0.0, 0.36]:
+		LowPoly.box(root, iron, Vector3(0.07, 0.72, 0.74), Vector3(x, 0.44, 0))
+	LowPoly.box(root, brass, Vector3(0.16, 0.18, 0.05), Vector3(0, 0.55, 0.37))
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.1, 0.85, 0.72)
+	return {"shape": shape, "offset": Vector3(0, 0.42, 0), "light": null}
+
+
+## Kenney workbench with an axe and a pickaxe resting on top.
+static func _workbench(root: Node3D) -> Dictionary:
+	var bench: Node3D = preload("res://assets/third_party/kenney/survival-kit/workbench.glb").instantiate()
+	bench.scale = Vector3.ONE * 4.0
+	root.add_child(bench)
+	var pick: Node3D = preload("res://assets/third_party/kenney/survival-kit/tool-pickaxe.glb").instantiate()
+	pick.position = Vector3(-0.23, 0.96, -0.16)
+	pick.rotation_degrees = Vector3(85, 18, 0)
+	pick.scale = Vector3.ONE * 3.3
+	root.add_child(pick)
+	var axe: Node3D = preload("res://assets/third_party/kenney/survival-kit/tool-axe.glb").instantiate()
+	axe.position = Vector3(0.33, 0.95, 0.11)
+	axe.rotation_degrees = Vector3(-78, -18, 0)
+	axe.scale = Vector3.ONE * 3.1
+	root.add_child(axe)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.32, 0.97, 0.96)
+	return {"shape": shape, "offset": Vector3(0, 0.47, 0), "light": null}
+
+
+## Adventurer tent: reuses the sculpted camp shelter (canvas A-frame + lantern).
+static func _tent(root: Node3D, ghost: bool) -> Dictionary:
+	var shelter := StaticBody3D.new()
+	shelter.set_script(preload("res://scripts/world/camp_shelter.gd"))
+	shelter.name = "Shelter"
+	# The build site owns the collider; this body only carries the visuals.
+	shelter.collision_layer = 0
+	shelter.collision_mask = 0
+	if ghost:
+		shelter.set("lantern_day_energy", 0.0)
+		shelter.set("lantern_night_energy", 0.0)
+	root.add_child(shelter)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(2.46, 1.86, 2.48)
+	return {"shape": shape, "offset": Vector3(0, 0.93, 0), "light": null}
 
 
 static func _torch(root: Node3D, ghost: bool) -> Dictionary:

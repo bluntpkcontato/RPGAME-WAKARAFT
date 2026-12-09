@@ -5,8 +5,9 @@ extends Node3D
 
 const Fx = preload("res://scripts/combat/fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
+const GameData = preload("res://scripts/game/game_data.gd")
 
-var resource := "wood"     # "wood" or "stone"
+var resource := "wood"
 var max_hits := 4
 var hits_left := 4
 var depleted := false
@@ -25,10 +26,11 @@ func setup(kind_resource: String, mesh: Mesh, material: Material, collider_shape
 	add_to_group("interactable")
 	add_to_group("resource_nodes")
 	_visual = LowPoly.group("Visual", self)
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.mesh = mesh
-	mesh_instance.material_override = material
-	_visual.add_child(mesh_instance)
+	if mesh != null:
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.mesh = mesh
+		mesh_instance.material_override = material
+		_visual.add_child(mesh_instance)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
@@ -43,7 +45,7 @@ func setup(kind_resource: String, mesh: Mesh, material: Material, collider_shape
 		var ring := LowPoly.material("#c9a77a")
 		LowPoly.loft(_stump, bark, [Vector4(0.0, 0.26, 0.26, 0), Vector4(0.28, 0.22, 0.22, 0)], 7)
 		LowPoly.loft(_stump, ring, [Vector4(0.28, 0.2, 0.2, 0), Vector4(0.3, 0.19, 0.19, 0)], 7)
-	else:
+	elif resource != "fiber":
 		var gravel := LowPoly.material("#7d8187")
 		for i in 4:
 			LowPoly.box(_stump, gravel, Vector3(0.22, 0.12, 0.2), Vector3(cos(i * 1.7) * 0.3, 0.05, sin(i * 1.7) * 0.3), Vector3(0, i * 37.0, 8.0))
@@ -68,20 +70,34 @@ func distance_to(point: Vector3) -> float:
 	return a.distance_to(b)
 
 
-func interaction_info(_player: Node) -> Dictionary:
+func interaction_info(player: Node) -> Dictionary:
 	if depleted or _get_director() == null or not _director.call("is_running"):
 		return {}
 	var label := "Cortar árvore / Chop tree" if resource == "wood" else "Quebrar rocha / Mine rock"
+	if resource == "fiber":
+		label = "Recolher fibra de junco / Gather reed fiber"
+	var tool: String = GameData.RESOURCES[resource].get("tool", "")
+	if not tool.is_empty():
+		var ore_name: String = GameData.RESOURCES[resource]["name"]
+		if not _has_tool(player):
+			var tool_name: String = GameData.RECIPES[tool]["name"]
+			return {"kind": "harvest", "priority": 0, "hold": 0.55, "text": "%s · requer %s / %s · requires %s" % [ore_name.get_slice(" / ", 0), tool_name.get_slice(" / ", 0), ore_name.get_slice(" / ", 1), tool_name.get_slice(" / ", 1)], "ok": false}
+		label = "Extrair %s / Mine %s" % [ore_name.get_slice(" / ", 0), ore_name.get_slice(" / ", 1)]
 	return {"kind": "harvest", "priority": 0, "hold": 0.55, "text": label, "ok": true}
+
+
+func _has_tool(player: Node) -> bool:
+	var tool: String = GameData.RESOURCES[resource].get("tool", "")
+	return tool.is_empty() or (player != null and _director.call("has_gear", player.call("peer_id"), tool))
 
 
 @rpc("any_peer", "call_local", "reliable")
 func request_harvest() -> void:
-	if not multiplayer.is_server() or depleted or _get_director() == null:
+	if not multiplayer.is_server() or depleted or _get_director() == null or not _director.call("is_running"):
 		return
 	var sender := multiplayer.get_remote_sender_id()
 	var player: Node3D = _director.call("player_for_peer", sender)
-	if player == null or distance_to(player.global_position) > interaction_radius() + 1.0:
+	if player == null or not player.call("is_alive") or distance_to(player.global_position) > interaction_radius() + 1.0 or not _has_tool(player):
 		return
 	hits_left -= 1
 	var amount := 1 + int(_director.call("harvest_bonus", player, resource))
@@ -98,10 +114,14 @@ func _sync(hits: int, now_depleted: bool, with_fx: bool) -> void:
 	depleted = now_depleted
 	_visual.visible = not depleted
 	_stump.visible = depleted
-	_collider.disabled = depleted and resource == "stone"
+	_collider.set_deferred("disabled", depleted and resource != "wood")
 	if with_fx:
-		var chip := Color(0.75, 0.55, 0.32) if resource == "wood" else Color(0.7, 0.72, 0.76)
-		Fx.burst(get_parent(), global_position + Vector3(0, 0.9, 0), chip, 10, 3.0, 0.1)
+		# Pixel chips at the strike; trees also shed leaves from the canopy.
+		var PixelFx = preload("res://scripts/combat/pixel_fx.gd")
+		PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), "wood" if resource in ["wood", "fiber"] else "stone")
+		if resource == "wood" and not depleted:
+			PixelFx.emit(get_parent(), global_position + Vector3(0, 2.2, 0), "wood")
+		var chip: Color = GameData.RESOURCES[resource]["color"]
 		if not depleted:
 			var tween := create_tween()
 			var dir := randf_range(-1.0, 1.0)
@@ -120,6 +140,11 @@ func regrow() -> void:
 
 func state() -> Array:
 	return [hits_left, depleted]
+
+
+## Regional resource names are established by their owning generator.
+func state_key() -> String:
+	return "%s/%s" % [get_parent().name, name]
 
 
 func apply_state(values: Array) -> void:

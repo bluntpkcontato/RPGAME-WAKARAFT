@@ -30,7 +30,7 @@ func _on_network_player_joined(peer_id: int, info: Dictionary) -> void:
 		"name": str(info.get("name", "Jogador %d" % (slot + 1))),
 		"slot": slot,
 		"character": info.get("character", {}),
-		"spawn_position": _get_spawn_position(slot),
+		"spawn_position": $GameDirector.saved_position(peer_id, _get_spawn_position(slot)),
 	}
 	player_spawner.spawn(spawn_data)
 

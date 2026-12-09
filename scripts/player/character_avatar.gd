@@ -5,10 +5,18 @@ extends Node3D
 
 const Catalog = preload("res://scripts/player/character_catalog.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
+const GuardianVisual = preload("res://scripts/player/guardian_visual.gd")
+## Experimental rigged Guardian (KayKit). Project Settings > ecos_do_ermo/visual/guardian_pilot,
+## `-- --guardian-pilot` on the command line, or F6 in game to compare with the procedural avatar.
+var pilot_enabled: bool = bool(ProjectSettings.get_setting("ecos_do_ermo/visual/guardian_pilot", false)) or OS.get_cmdline_user_args().has("--guardian-pilot")
+var _pilot: Node3D
+## Horizontal speed in m/s, used by the rigged pilot to keep feet planted.
+var ground_speed := 0.0
+var _hold := 0.0
 
 const ROLL_PIVOT := Vector3(0, 0.55, 0)
 const ACTION_LENGTHS := {
-	"attack": 0.42, "shoot": 0.36, "cast": 0.42, "special": 0.6, "chop": 0.52,
+	"attack": 0.42, "shoot": 0.36, "cast": 0.42, "special": 0.6, "chop": 0.52, "mine": 0.52,
 	"build": 0.6, "hit": 0.28, "dodge_roll": 0.32, "dodge_dash": 0.26, "dodge_blink": 0.2,
 	"revive": 0.6, "cheer": 0.9,
 }
@@ -33,6 +41,8 @@ var _knees: Array[Node3D] = []
 var _capes: Array[Node3D] = []
 var _class_gear: Dictionary = {}   # class id -> Array[Node3D] shown for that class
 var _torso_gear: Array[Node3D] = [] # groups that follow the torso lean
+var _armor_layers: Array[Node3D] = []
+var _armor_tier := 0
 var _hair: Dictionary = {}
 var _beard: Dictionary = {}
 var _ears: Dictionary = {}
@@ -40,6 +50,8 @@ var _tusks: Node3D
 var _orc_brow: Node3D
 var _hood: Node3D
 var _axe: Node3D
+var _pick: Node3D
+var _pick_head := LowPoly.material("#8c8c8e")
 var _hammer: Node3D
 var _shield: Node3D
 var _staff: Node3D
@@ -90,10 +102,54 @@ func _ready() -> void:
 	_build_arcanist_gear()
 	_build_ranger_gear()
 	_build_druid_gear()
+	_build_armor_layers()
 	_apply_profile()
+	set_armor_tier(0)
+
+
+func set_armor_tier(tier: int) -> void:
+	_armor_tier = clampi(tier, 0, _armor_layers.size())
+	for i in _armor_layers.size():
+		_armor_layers[i].visible = i + 1 == _armor_tier
+
+
+func _build_armor_layers() -> void:
+	var runes := LowPoly.material("#6ad4be", 0.18, 0.65)
+	for tier in range(1, 4):
+		var shell := LowPoly.group(["LeatherArmor", "IronArmor", "RunicArmor"][tier - 1], _torso)
+		_armor_layers.append(shell)
+		var plate: Material = [_leather, _steel, _steel_dark][tier - 1]
+		var trim: Material = [_canvas, _steel_dark, runes][tier - 1]
+		var width := 0.24 + float(tier) * 0.023
+		_loft(shell, plate, [Vector4(0.07, 0.20, 0.161, -0.008), Vector4(0.25, width, 0.188, -0.012), Vector4(0.43, width, 0.166, -0.017), Vector4(0.47, 0.18, 0.14, -0.012)], 8)
+		_box(shell, trim, Vector3(0.36, 0.042, 0.29), Vector3(0, 0.121, -0.01))
+		var clasp := _box(shell, trim, Vector3(0.086, 0.086, 0.03), Vector3(0, 0.31, -0.205))
+		clasp.rotation_degrees.z = 45
+		for side: float in [-1.0, 1.0]:
+			if tier == 1:
+				_box(shell, trim, Vector3(0.05, 0.30, 0.027), Vector3(side * 0.116, 0.27, -0.192), Vector3(0, 0, side * 19.0))
+				continue
+			var shoulder := _loft(shell, plate, [Vector4(0.29, 0.12, 0.144, 0), Vector4(0.41, 0.147, 0.144, 0), Vector4(0.51, 0.078, 0.089, 0)], 6)
+			shoulder.position.x = side * 0.29
+			var edge := _box(shell, trim, Vector3(0.088, 0.045, 0.046), Vector3(side * 0.28, 0.413, -0.133))
+			edge.rotation_degrees.z = side * 24.0
+			if tier == 3:
+				LowPoly.limb(shell, runes, Vector3(side * 0.33, 0.44, 0.015), Vector3(side * 0.405, 0.58, 0.01), 0.044, 0.004, 4)
 
 
 func _process(delta: float) -> void:
+	var use_pilot: bool = pilot_enabled and profile.get("race") == "human" and profile.get("class") == "guardian"
+	if use_pilot and _pilot == null:
+		_pilot = GuardianVisual.new()
+		_pilot.name = "GuardianPilot"
+		add_child(_pilot)
+	_body.visible = not use_pilot
+	if _pilot != null:
+		_pilot.visible = use_pilot
+		_pilot.ratio = _motion_ratio
+		_pilot.ground_speed = ground_speed
+		_pilot.fallen = _downed
+	_hold = maxf(0.0, _hold - delta)
 	if not is_visible_in_tree():
 		return
 
@@ -124,12 +180,13 @@ func _process(delta: float) -> void:
 	var spin := 0.0
 	var squash := Vector3.ONE
 	_axe.visible = false
+	_pick.visible = false
 	_hammer.visible = false
 	for weapon: Node3D in _right_weapons:
 		weapon.set_meta("hidden_by_tool", false)
 
 	if not _action.is_empty():
-		_action_time += delta
+		_action_time += delta if _hold <= 0.0 else 0.0
 		var t := clampf(_action_time / _action_length, 0.0, 1.0)
 		match _action:
 			"attack":
@@ -141,7 +198,9 @@ func _process(delta: float) -> void:
 			"special":
 				bob += _pose_special(t)
 			"chop":
-				_pose_chop(t)
+				_pose_harvest(t, _axe)
+			"mine":
+				_pose_harvest(t, _pick)
 			"build":
 				_pose_build(t)
 			"hit":
@@ -178,7 +237,7 @@ func _process(delta: float) -> void:
 			_action = ""
 
 	for weapon: Node3D in _right_weapons:
-		var tool_out := _axe.visible or _hammer.visible
+		var tool_out := _axe.visible or _pick.visible or _hammer.visible
 		if weapon.has_meta("class_visible"):
 			weapon.visible = bool(weapon.get_meta("class_visible")) and not tool_out
 
@@ -232,12 +291,23 @@ func set_party_color(color: Color) -> void:
 
 ## Plays a short pose layered over the walk cycle. step selects combo variants.
 func play_action(action: String, step := 0, length := -1.0) -> void:
+	if _pilot != null and _pilot.visible:
+		_pilot.action(action, step, length if length > 0 else float(ACTION_LENGTHS.get(action, 0.5)))
+	if action == "mine":
+		_pick_head.albedo_color = [Color("#888f98"), Color("#bd733c"), Color("#b3c0c9")][clampi(step, 0, 2)]
 	if not ACTION_LENGTHS.has(action):
 		return
 	_action = action
 	_action_step = step
 	_action_time = 0.0
 	_action_length = length if length > 0.0 else float(ACTION_LENGTHS[action])
+
+
+## Short visual freeze on impact. Never touches Engine.time_scale (shared by 4 players).
+func hit_stop(seconds: float) -> void:
+	_hold = maxf(_hold, seconds)
+	if _pilot != null and _pilot.visible:
+		_pilot.hit_stop(seconds)
 
 
 func set_downed(value: bool) -> void:
@@ -251,6 +321,10 @@ func flash(color := Color(1, 0.2, 0.15), strength := 1.0) -> void:
 
 func get_action() -> String:
 	return _action
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F6:
+		pilot_enabled = not pilot_enabled
 
 
 # --- Poses -------------------------------------------------------------------
@@ -299,8 +373,8 @@ func _pose_special(t: float) -> float:
 	return 0.12 * up * (1.0 - slam) - 0.1 * slam * (1.0 - t)
 
 
-func _pose_chop(t: float) -> void:
-	_axe.visible = true
+func _pose_harvest(t: float, tool: Node3D) -> void:
+	tool.visible = true
 	var lift := clampf(t / 0.45, 0.0, 1.0)
 	var strike := clampf((t - 0.45) / 0.22, 0.0, 1.0)
 	var angle := lerpf(lerpf(0.4, 2.7, lift), 0.55, _ease_in(strike))
@@ -521,17 +595,23 @@ func _build_limbs() -> void:
 		_arms.append(arm)
 
 
-## Hatchet and hammer only appear while chopping or building.
+## Tools are visible only during their associated action.
 func _build_tools() -> void:
 	_axe = LowPoly.group("ToolAxe", _arms[1], Vector3(0, -0.48, -0.03))
 	_axe.rotation_degrees.x = 80.0
 	LowPoly.limb(_axe, _wood, Vector3(0, -0.12, 0), Vector3(0, 0.42, 0), 0.025, 0.022, 5)
 	_box(_axe, _steel, Vector3(0.03, 0.13, 0.17), Vector3(0, 0.36, -0.08))
+	_pick = LowPoly.group("ToolPick", _arms[1], Vector3(0, -0.48, -0.03))
+	_pick.rotation_degrees.x = 80.0
+	LowPoly.limb(_pick, _wood, Vector3(0, -0.13, 0), Vector3(0, 0.48, 0), 0.025, 0.024, 5)
+	LowPoly.limb(_pick, _pick_head, Vector3(0, 0.46, 0), Vector3(0, 0.34, -0.24), 0.059, 0.009, 5)
+	LowPoly.limb(_pick, _pick_head, Vector3(0, 0.46, 0), Vector3(0, 0.38, 0.14), 0.056, 0.018, 5)
 	_hammer = LowPoly.group("ToolHammer", _arms[1], Vector3(0, -0.48, -0.03))
 	_hammer.rotation_degrees.x = 80.0
 	LowPoly.limb(_hammer, _wood, Vector3(0, -0.08, 0), Vector3(0, 0.34, 0), 0.022, 0.02, 5)
 	_box(_hammer, _steel_dark, Vector3(0.09, 0.09, 0.2), Vector3(0, 0.34, 0))
 	_axe.visible = false
+	_pick.visible = false
 	_hammer.visible = false
 
 
@@ -542,17 +622,6 @@ func _build_guardian_gear() -> void:
 	_torso_gear.append(gear)
 	_register_class("guardian", gear)
 	_cape(gear, "ShortCape", 0.67, 0.69)
-	var collar := LowPoly.group("Gorget", gear, Vector3(0, 1.095, 0))
-	_loft(collar, _steel_dark, [
-		Vector4(-0.11, 0.224, 0.153, -0.01), Vector4(0.03, 0.269, 0.152, 0.003),
-		Vector4(0.144, 0.145, 0.109, 0.0),
-	], 8)
-	for side: float in [-1.0, 1.0]:
-		var pauldron := _loft(gear, _steel, [
-			Vector4(1.048, 0.132, 0.125, 0), Vector4(1.16, 0.145, 0.143, 0),
-			Vector4(1.257, 0.107, 0.103, 0.005), Vector4(1.289, 0.051, 0.059, 0.012),
-		], 7)
-		pauldron.position.x = side * 0.277
 	var clasp := _box(gear, _party_color, Vector3(0.106, 0.102, 0.031), Vector3(0, 1.135, -0.162))
 	clasp.rotation_degrees.z = 45
 
@@ -633,10 +702,6 @@ func _build_ranger_gear() -> void:
 	_torso_gear.append(gear)
 	_register_class("ranger", gear)
 	_cape(gear, "RangerCloak", 0.6, 0.62)
-	# Leather jerkin over the tunic.
-	_loft(gear, _leather, [
-		Vector4(0.84, 0.205, 0.15, 0), Vector4(1.0, 0.245, 0.165, 0), Vector4(1.15, 0.27, 0.142, 0),
-	], 8)
 	var strap := _box(gear, _leather, Vector3(0.06, 0.48, 0.03), Vector3(0.0, 0.98, -0.158))
 	strap.rotation_degrees.z = 38.0
 	# Quiver with fletchings over the right shoulder.

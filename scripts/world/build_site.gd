@@ -1,7 +1,9 @@
 extends Node3D
-## One build slot of the camp. Shows a glowing blueprint with its cost until
-## the group builds it, then the real structure with collision and health.
-## Created by the GameDirector with the same name on every peer.
+## One structure of the camp. Players place these freely in build mode (B); the
+## GameDirector creates the node with the same name on every peer once the host
+## accepts the placement. The stone hearth is the only fixed site: it upgrades
+## the starting campfire in place. Nothing here is drawn until it exists, so the
+## map has no holograms, rings or floating labels outside build mode.
 
 const GameData = preload("res://scripts/game/game_data.gd")
 const Models = preload("res://scripts/world/structure_models.gd")
@@ -9,7 +11,6 @@ const LowPoly = preload("res://scripts/core/low_poly.gd")
 const Fx = preload("res://scripts/combat/fx.gd")
 
 const BUILD_TIME := 2.0
-const RESOURCE_NAMES := {"wood": "madeira", "stone": "pedra", "essence": "essência"}
 
 var id := ""
 var data: Dictionary = {}
@@ -18,10 +19,12 @@ var hp := 0.0
 var max_hp := 1.0
 
 var _built_root: Node3D
-var _ghost_root: Node3D
 var _body: StaticBody3D
 var _collider: CollisionShape3D
-var _label: Label3D
+var _roof: Node3D
+var _door: Node3D
+var _door_collision: CollisionShape3D
+var _door_closed := false
 var _bar: ShaderMaterial
 var _light: OmniLight3D
 var _light_energy := 1.0
@@ -38,10 +41,13 @@ func setup(structure_id: String, structure: Dictionary, director: Node) -> void:
 	rotation_degrees.y = float(structure.get("yaw", 0.0))
 	max_hp = float(structure.get("health", 100.0))
 	add_to_group("interactable")
+	add_to_group("camp_structures")
 	var kind: String = structure["kind"]
 
 	_built_root = LowPoly.group("Built", self)
 	var info := Models.build(kind, _built_root, data, false)
+	_roof = info.get("roof")
+	_door = info.get("door")
 	_light = info.get("light")
 	if _light != null:
 		_light_energy = _light.light_energy
@@ -56,47 +62,33 @@ func setup(structure_id: String, structure: Dictionary, director: Node) -> void:
 		_collider.position = info["offset"]
 		_body.add_child(_collider)
 		_built_root.add_child(_body)
-
-	_ghost_root = LowPoly.group("Blueprint", self)
-	Models.build(kind, _ghost_root, data, true)
-	var ghost := LowPoly.unshaded(Color(0.95, 0.84, 0.54, 0.15))
-	ghost.no_depth_test = false
-	_apply_ghost(_ghost_root, ghost)
-	var marker := MeshInstance3D.new()
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.93
-	ring.outer_radius = 1.0
-	ring.rings = 28
-	ring.ring_segments = 3
-	marker.mesh = ring
-	marker.material_override = LowPoly.unshaded(Color(0.95, 0.82, 0.42, 0.42))
-	var span := float(data.get("length", 1.2))
-	marker.scale = Vector3(span * 0.55 + 0.4, 0.02, 0.7 if kind == "wall" else span * 0.55 + 0.4)
-	marker.position.y = 0.03
-	_ghost_root.add_child(marker)
-
-	_label = Label3D.new()
-	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.no_depth_test = true
-	_label.font_size = 30
-	_label.outline_size = 10
-	_label.pixel_size = 0.0075
-	_label.modulate = Color(1.0, 0.93, 0.7)
-	_label.position = Vector3(0, 2.4 if kind != "tower" else 5.3, 0)
-	add_child(_label)
-	_bar = LowPoly.health_bar(self, 2.15 if kind != "tower" else 5.1, Color(0.95, 0.7, 0.25), 1.1)
-	if kind == "hearth":
-		_label.position.y = 1.8
-		_bar.set_shader_parameter("visible_alpha", 0.0)
-	apply_state({"built": false, "hp": 0.0})
-
-
-func _apply_ghost(node: Node, mat: Material) -> void:
-	for child in node.get_children():
-		if child is MeshInstance3D:
-			(child as MeshInstance3D).material_override = mat
-			(child as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_apply_ghost(child, mat)
+	if info.has("walls"):
+		var cabin_body := StaticBody3D.new()
+		cabin_body.collision_mask = 0
+		cabin_body.set_meta("structure_id", id)
+		for wall: Array in info["walls"]:
+			var box := BoxShape3D.new()
+			box.size = wall[1]
+			var collision := CollisionShape3D.new()
+			collision.shape = box
+			collision.position = wall[0]
+			cabin_body.add_child(collision)
+		_built_root.add_child(cabin_body)
+		var door_body := StaticBody3D.new()
+		door_body.collision_mask = 0
+		door_body.set_meta("structure_id", id)
+		var door_shape := BoxShape3D.new()
+		door_shape.size = Vector3(1.07, 1.78, 0.15)
+		_door_collision = CollisionShape3D.new()
+		_door_collision.shape = door_shape
+		_door_collision.position = Vector3(0.505, 0.89, 0)
+		_door_collision.disabled = true
+		door_body.add_child(_door_collision)
+		_door.add_child(door_body)
+	var bar_height: float = {"tower": 5.1, "tent": 2.5}.get(kind, 2.15)
+	_bar = LowPoly.health_bar(self, bar_height, Color(0.95, 0.7, 0.25), 1.1)
+	_bar.set_shader_parameter("visible_alpha", 0.0)
+	apply_state({"built": kind != "hearth", "hp": max_hp})
 
 
 func apply_state(state: Dictionary) -> void:
@@ -104,56 +96,43 @@ func apply_state(state: Dictionary) -> void:
 	built = bool(state.get("built", false))
 	hp = float(state.get("hp", 0.0))
 	_built_root.visible = built
-	_ghost_root.visible = not built
+	if _door != null:
+		_door_closed = bool(state.get("door_closed", false))
+		_door.rotation.y = 0.0 if _door_closed else PI * 0.5
+		_door_collision.set_deferred("disabled", not built or not _door_closed)
 	if _collider != null:
 		_collider.disabled = not built
-	_label.text = "" if built else "%s\n%s" % [data["name"], cost_text()]
 	var ratio := clampf(hp / max_hp, 0.0, 1.0)
 	if data["kind"] != "hearth":
 		_bar.set_shader_parameter("visible_alpha", 1.0 if built and ratio < 0.995 else 0.0)
 		_bar.set_shader_parameter("ratio", ratio)
 	if built and not was_built and is_inside_tree():
-		Fx.burst(get_parent(), global_position + Vector3(0, 0.6, 0), Color(0.95, 0.85, 0.5), 22, 3.5, 0.1)
-		Fx.ring(get_parent(), global_position, 2.2, Color(1.0, 0.9, 0.5, 0.9))
+		Fx.burst(get_parent(), global_position + Vector3(0, 0.6, 0), Color(0.95, 0.85, 0.5), 18, 3.0, 0.1)
 		_built_root.scale = Vector3(1, 0.05, 1)
 		var tween := create_tween()
 		tween.tween_property(_built_root, "scale", Vector3.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func cost_text() -> String:
+	return cost_string(data.get("cost", {}))
+
+
+static func cost_string(cost: Dictionary) -> String:
 	var parts: PackedStringArray = []
-	var cost: Dictionary = data.get("cost", {})
 	for res: String in cost:
-		parts.append("%d %s" % [int(cost[res]), RESOURCE_NAMES.get(res, res)])
+		var label: String = GameData.RESOURCES.get(res, {}).get("name", res)
+		parts.append("%d %s" % [int(cost[res]), label.get_slice(" / ", 0).to_lower()])
 	return " · ".join(parts)
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	if _ghost_root.visible:
-		_ghost_root.position.y = sin(_time * 2.0) * 0.03
-		_update_label_proximity()
 	if _light != null and built:
 		_light.light_energy = _light_energy * (0.88 + 0.12 * sin(_time * 13.0 + id.hash() % 7) * sin(_time * 7.3))
-
-
-func _update_label_proximity() -> void:
-	if _label == null:
-		return
-	var local_player: Node3D = null
-	for p: Node in get_tree().get_nodes_in_group("players"):
-		if p.is_multiplayer_authority():
-			local_player = p as Node3D
-			break
-	if local_player == null:
-		_label.visible = false
-		return
-	var dist := distance_to(local_player.global_position)
-	var alpha := clampf(1.0 - (dist - 2.4) / 1.8, 0.0, 1.0)
-	_label.visible = alpha > 0.02
-	if _label.visible:
-		_label.modulate.a = alpha
-		_label.outline_modulate.a = alpha * 0.95
+	if _roof != null:
+		var player: Node3D = _director.call("player_for_peer", multiplayer.get_unique_id())
+		var here := to_local(player.global_position) if player != null else Vector3.INF
+		_roof.visible = absf(here.x) > 1.83 or absf(here.z) > 1.85
 
 
 ## Distance from a point to this structure (segment for walls).
@@ -182,30 +161,54 @@ func interaction_radius() -> float:
 	match data["kind"]:
 		"wall":
 			return 1.4
-		"tower":
+		"tower", "tent":
 			return 2.0
+		"cabin":
+			return 2.8
+		"workbench", "forge", "chest":
+			return 1.6
 		"hearth":
 			return 2.2
 	return 1.3
 
 
 ## What holding Interact does here for this player. Empty when nothing.
-func interaction_info(_player: Node) -> Dictionary:
+func interaction_info(player: Node) -> Dictionary:
 	if _director == null or not _director.call("is_running"):
 		return {}
+	var guardian := player != null and str(player.get("class_id")) == "guardian"
 	if data["kind"] == "hearth":
 		if not built:
-			return {"kind": "build", "priority": 2, "hold": BUILD_TIME, "text": "Construir %s — %s" % [data["name"], cost_text()], "ok": _director.call("can_afford", data["cost"])}
+			return {"kind": "build", "priority": 2, "hold": BUILD_TIME, "text": "Reforçar a fogueira com pedra — %s" % cost_text(), "ok": _director.call("can_afford", data["cost"])}
 		if _director.call("hearth_needs_repair"):
 			return {"kind": "repair", "priority": 1, "hold": 0.6, "text": "Alimentar a fogueira (1 madeira) / Feed the fire", "ok": _director.call("can_afford", {"wood": 1})}
 		if _director.call("can_call_night"):
 			return {"kind": "call_night", "priority": 0, "hold": 1.6, "text": "Chamar a noite agora / Call the night now", "ok": true}
 		return {}
-	if not built:
-		return {"kind": "build", "priority": 2, "hold": BUILD_TIME, "text": "Construir %s — %s" % [data["name"], cost_text()], "ok": _director.call("can_afford", data["cost"])}
-	if hp < max_hp - 0.5:
-		return {"kind": "repair", "priority": 1, "hold": 0.6, "text": "Reparar %s (1 madeira) / Repair" % data["name"], "ok": _director.call("can_afford", {"wood": 1})}
+	if built and data["kind"] == "cabin" and player is Node3D and by_door(player.global_position):
+		var label := "Abrir porta / Open door" if _door_closed else "Fechar porta / Close door"
+		return {"kind": "door", "priority": 2, "hold": 0.3, "text": label, "ok": true}
+	if built and hp < max_hp - 0.5:
+		var label := "Reforçar" if guardian else "Reparar"
+		return {"kind": "repair", "priority": 1, "hold": 0.45 if guardian else 0.6, "text": "%s %s (1 madeira) / Repair" % [label, str(data["name"]).split(" / ")[0]], "ok": _director.call("can_afford", {"wood": 1})}
+	if built and data["kind"] in ["workbench", "forge"]:
+		return {"kind": "craft", "priority": 1, "hold": 0.25, "text": "Fabricar / Craft", "ok": true}
+	if built and data["kind"] == "beacon" and _director.call("can_start_raid"):
+		return {"kind": "call_night", "priority": 1, "hold": 1.6, "text": "Invocar incursão / Summon raid", "ok": true}
 	return {}
+
+
+func by_door(pos: Vector3) -> bool:
+	var local := to_local(pos)
+	return Vector2(local.x, local.z).distance_to(Vector2(0, 1.7)) <= 1.28
+
+
+func door_is_clear() -> bool:
+	for player: Node3D in get_tree().get_nodes_in_group("players"):
+		var local := to_local(player.global_position)
+		if absf(local.x) < 0.86 and absf(local.z - 1.7) < 0.4:
+			return false
+	return true
 
 
 @rpc("any_peer", "call_local", "reliable")
