@@ -27,7 +27,7 @@ const GameData = preload("res://scripts/game/game_data.gd")
 @export var emblem_color := Color("#e0b553")
 @export var grass_color := Color("#3f6a2c")
 @export var grass_tip_color := Color("#9cb257")
-@export var flower_colors := PackedColorArray([Color("#f3ecd6"), Color("#f2c84b"), Color("#c7a3e6")])
+@export var flower_colors := PackedColorArray([Color("#f3ecd6"), Color("#f2c84b"), Color("#c7a3e6"), Color("#e88268")])
 
 @export_group("Light / Luz")
 @export var lantern_color := Color(1.0, 0.64, 0.3)
@@ -38,9 +38,9 @@ const GameData = preload("res://scripts/game/game_data.gd")
 
 @export_group("Vegetation / Vegetação")
 ## Grass clusters along the trail edges (0 = none, 1 = default, 2 = lush).
-@export_range(0.0, 2.0, 0.05) var grass_density := 1.0
-@export_range(0.0, 2.0, 0.05) var flower_density := 1.0
-@export_range(0.0, 2.0, 0.05) var shrub_density := 1.0
+@export_range(0.0, 2.0, 0.05) var grass_density := 1.6
+@export_range(0.0, 2.0, 0.05) var flower_density := 1.5
+@export_range(0.0, 2.0, 0.05) var shrub_density := 1.35
 @export_range(0.0, 2.0, 0.05) var stone_density := 1.0
 
 @export_group("Layout")
@@ -531,31 +531,31 @@ func _build_vegetation() -> void:
 	for i in flower_colors.size():
 		flowers.append([] as Array[Transform3D])
 	var shrubs: Array[Transform3D] = []
-	for sample: Dictionary in _stretch_points(0.8):
+	for sample: Dictionary in _stretch_points(0.58):
 		var p: Vector2 = sample["p"]
 		var tangent: Vector2 = sample["t"]
 		var across := Vector2(-tangent.y, tangent.x)
 		for side: float in [-1.0, 1.0]:
-			if _rng.randf() < 0.6 * grass_density:
-				var center := p + across * side * (float(sample["w"]) + _rng.randf_range(0.1, 1.0)) + tangent * _jitter(0.3)
-				if not _blocked(center) and _trail_info(center).x > _trail_info(center).y * 0.92:
-					for k in _rng.randi_range(4, 8):
+			if _rng.randf() < 0.72 * grass_density:
+				var center := p + across * side * (float(sample["w"]) + _rng.randf_range(0.08, 1.15)) + tangent * _jitter(0.3)
+				if not _blocked(center) and _trail_info(center).x > _trail_info(center).y * 0.90:
+					for k in _rng.randi_range(5, 10):
+						var spot := center + Vector2(_jitter(0.65), _jitter(0.65))
+						if _trail_info(spot).x < _trail_info(spot).y * 0.86:
+							continue
+						var s := _rng.randf_range(0.72, 1.32)
+						tufts.append(Transform3D(Basis.from_euler(Vector3(_jitter(0.14), _rng.randf() * TAU, _jitter(0.14))).scaled(Vector3(s, s * _rng.randf_range(0.85, 1.35), s)), Vector3(spot.x, 0, spot.y)))
+					for k in _rng.randi_range(1, 4):
+						if _rng.randf() > 0.72 * flower_density:
+							continue
 						var spot := center + Vector2(_jitter(0.55), _jitter(0.55))
-						if _trail_info(spot).x < _trail_info(spot).y * 0.88:
-							continue
-						var s := _rng.randf_range(0.7, 1.25)
-						tufts.append(Transform3D(Basis.from_euler(Vector3(_jitter(0.12), _rng.randf() * TAU, _jitter(0.12))).scaled(Vector3(s, s * _rng.randf_range(0.85, 1.25), s)), Vector3(spot.x, 0, spot.y)))
-					for k in _rng.randi_range(0, 3):
-						if _rng.randf() > 0.7 * flower_density:
-							continue
-						var spot := center + Vector2(_jitter(0.5), _jitter(0.5))
-						var s := _rng.randf_range(0.8, 1.2)
+						var s := _rng.randf_range(0.82, 1.28)
 						(flowers[_rng.randi_range(0, flowers.size() - 1)] as Array).append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(spot.x, 0, spot.y)))
 			# Bigger shrub volumes further out frame the trail.
-			if _rng.randf() < 0.22 * shrub_density:
-				var spot := p + across * side * (float(sample["w"]) + _rng.randf_range(1.4, 2.3))
-				if not _blocked(spot, 0.3) and _trail_info(spot).x > _trail_info(spot).y + 1.0:
-					var s := _rng.randf_range(0.6, 0.95)
+			if _rng.randf() < 0.30 * shrub_density:
+				var spot := p + across * side * (float(sample["w"]) + _rng.randf_range(1.25, 2.4))
+				if not _blocked(spot, 0.25) and _trail_info(spot).x > _trail_info(spot).y + 0.95:
+					var s := _rng.randf_range(0.62, 1.05)
 					shrubs.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(spot.x, 0, spot.y)))
 
 	_multimesh("GrassTufts", _tuft_mesh(), tufts, _vertex_mat("grass", Color.WHITE, true), false)

@@ -23,11 +23,11 @@ const CAMP_CLEAR := Vector3(-2.85, 0, -0.65)
 
 @export_group("Forest / Floresta")
 ## Where the dressing starts (distance from the map centre, square ring).
-@export var inner_edge := 8.0
+@export var inner_edge := 5.8
 ## Where it stops (the arena walls are at 15.5; beyond only frames the view).
-@export var outer_edge := 18.0
-@export_range(0.0, 2.0, 0.05) var fern_density := 1.0
-@export_range(0.0, 2.0, 0.05) var mushroom_density := 1.0
+@export var outer_edge := 21.0
+@export_range(0.0, 2.0, 0.05) var fern_density := 1.65
+@export_range(0.0, 2.0, 0.05) var mushroom_density := 1.45
 @export var fallen_logs := 5
 @export var fern_color := Color("#3d6a2e")
 @export var mushroom_cap := Color("#b9573a")
@@ -253,7 +253,7 @@ func _scatter() -> void:
 	var flowers: Array = []
 	for i in flower_colors.size():
 		flowers.append([] as Array[Transform3D])
-	var step := 1.05
+	var step := 0.78
 	var x := -outer_edge
 	while x <= outer_edge:
 		var z := -outer_edge
@@ -263,25 +263,27 @@ func _scatter() -> void:
 			var ring := _ring(p)
 			if ring < inner_edge or ring > outer_edge:
 				continue
-			if _blocked(p, 0.1) or not _off_trail(p, 0.4):
+			if _blocked(p, 0.1) or not _off_trail(p, 0.35):
 				continue
-			# Denser toward the forest; outside the walls only big volumes.
-			var depth := clampf((ring - inner_edge) / 5.0, 0.25, 1.0)
-			var outside := ring > 15.6
+			# Denser toward the forest; soft tufts/flowers begin near the clearing rim.
+			var depth := clampf((ring - inner_edge) / 4.5, 0.30, 1.0)
+			var outside := ring > 16.5
 			var roll := _rng.randf()
-			if roll < 0.24 * fern_density * depth:
-				_cluster(ferns, p, _rng.randi_range(1, 3), 0.45, 0.8, 1.3)
-			elif roll < 0.44 and not outside and _rng.randf() < grass_density:
-				_cluster(tufts, p, _rng.randi_range(3, 7), 0.5, 0.75, 1.2)
-				if _rng.randf() < 0.35 * flower_density:
-					_cluster(flowers[_rng.randi_range(0, flowers.size() - 1)], p, _rng.randi_range(1, 3), 0.45, 0.8, 1.15)
-			elif roll < 0.5 and not outside and _rng.randf() < mushroom_density:
-				var glowing := _rng.randf() < 0.3
-				_cluster(glows if glowing else caps, p, _rng.randi_range(2, 4), 0.3, 0.7, 1.3)
-			elif roll < 0.56 and _rng.randf() < stone_density:
+			if roll < 0.28 * fern_density * depth:
+				_cluster(ferns, p, _rng.randi_range(2, 4), 0.5, 0.78, 1.35)
+				if _rng.randf() < 0.45:
+					_cluster(tufts, p, _rng.randi_range(2, 5), 0.55, 0.7, 1.15)
+			elif roll < 0.56 and not outside and _rng.randf() < grass_density:
+				_cluster(tufts, p, _rng.randi_range(4, 8), 0.55, 0.75, 1.28)
+				if _rng.randf() < 0.42 * flower_density:
+					_cluster(flowers[_rng.randi_range(0, flowers.size() - 1)], p, _rng.randi_range(2, 4), 0.5, 0.82, 1.22)
+			elif roll < 0.63 and not outside and _rng.randf() < mushroom_density:
+				var glowing := _rng.randf() < 0.35
+				_cluster(glows if glowing else caps, p, _rng.randi_range(2, 5), 0.32, 0.72, 1.35)
+			elif roll < 0.69 and _rng.randf() < stone_density:
 				_cluster(stones, p, _rng.randi_range(1, 2), 0.4, 0.18, 0.42)
-			elif roll < 0.56 + 0.1 * shrub_density * depth:
-				_cluster(shrubs, p, 1, 0.2, 0.6, 1.0)
+			elif roll < 0.69 + 0.14 * shrub_density * depth:
+				_cluster(shrubs, p, 1, 0.25, 0.62, 1.08)
 		x += step
 
 	var veg := _vertex_mat("grass", Color.WHITE, true)

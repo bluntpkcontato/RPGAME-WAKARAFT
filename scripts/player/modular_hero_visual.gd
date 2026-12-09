@@ -116,6 +116,10 @@ var _party_color := Color("#cc9a62")
 var _profile: Dictionary = {}
 var _armor_tier := 0
 var _active_tool := ""
+var _base_scale := Vector3.ONE
+var _dodge_anim := ""
+var _dodge_elapsed := 0.0
+var _dodge_len := 0.26
 
 
 func _ready() -> void:
@@ -323,6 +327,7 @@ func _process(delta: float) -> void:
 		_hold -= delta
 		return
 	remaining = maxf(remaining - delta, 0.0)
+	_update_dodge_motion(delta)
 	var speed := action_speed
 	if fallen:
 		if _resolved_clips.has("death"):
@@ -333,6 +338,43 @@ func _process(delta: float) -> void:
 			_set_tools("")
 		speed = _locomotion()
 	tree.advance(delta * speed)
+
+
+func _update_dodge_motion(delta: float) -> void:
+	if model == null:
+		return
+	var target_rot_x := 0.0
+	var target_pos_y := 0.0
+	var target_scale := _base_scale
+	if not _dodge_anim.is_empty():
+		_dodge_elapsed += delta
+		var t := clampf(_dodge_elapsed / maxf(_dodge_len, 0.01), 0.0, 1.0)
+		var arc := sin(t * PI)
+		match _dodge_anim:
+			"dodge_dash":
+				# Aggressive forward lunge + stretch along movement axis.
+				target_rot_x = -0.34 * arc
+				target_pos_y = 0.06 * arc
+				target_scale = Vector3(_base_scale.x * (1.0 - 0.10 * arc), _base_scale.y * (1.0 - 0.08 * arc), _base_scale.z * (1.0 + 0.18 * arc))
+			"dodge_roll":
+				# Crisp tucked forward somersault.
+				target_rot_x = -TAU * (1.0 - pow(1.0 - t, 2.2))
+				target_pos_y = 0.32 * arc
+				target_scale = Vector3(_base_scale.x * (1.0 + 0.08 * arc), _base_scale.y * (1.0 - 0.14 * arc), _base_scale.z * (1.0 + 0.08 * arc))
+			"dodge_blink":
+				# Arcane phase pinch out & pop back in!
+				var pinch := absf(cos(t * PI))
+				target_scale = Vector3(_base_scale.x * lerpf(0.28, 1.0, pinch), _base_scale.y * lerpf(1.35, 1.0, pinch), _base_scale.z * lerpf(0.28, 1.0, pinch))
+		if t >= 1.0:
+			_dodge_anim = ""
+		model.rotation.x = target_rot_x
+		model.position.y = target_pos_y
+		model.scale = target_scale
+	else:
+		var k := 1.0 - exp(-delta * 16.0)
+		model.rotation.x = lerp_angle(model.rotation.x, 0.0, k)
+		model.position.y = lerpf(model.position.y, 0.0, k)
+		model.scale = model.scale.lerp(_base_scale, k)
 
 
 func _locomotion() -> float:
@@ -360,7 +402,8 @@ func apply_profile(profile: Dictionary) -> void:
 			race_scale = elf_proportions
 		"orc":
 			race_scale = orc_proportions
-	model.scale = race_scale * model_scale
+	_base_scale = race_scale * model_scale
+	model.scale = _base_scale
 
 	# Colors
 	var skin := Catalog.skin_color(_profile)
@@ -445,6 +488,12 @@ func action(kind: String, step: int, duration: float) -> void:
 		return
 	var clip: String = _resolved_clips[state]
 	remaining = maxf(duration, 0.2)
+	if kind in ["dodge_dash", "dodge_roll", "dodge_blink"]:
+		_dodge_anim = kind
+		_dodge_elapsed = 0.0
+		_dodge_len = remaining
+	else:
+		_dodge_anim = ""
 	_set_tools(kind)
 	playback.start(state, true)
 	tree.set_meta("last_action", kind)

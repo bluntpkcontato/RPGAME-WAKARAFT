@@ -43,6 +43,7 @@ func _ready() -> void:
 	_sign(Vector3(-12, 0, 2), "Ponte / Bridge")
 	_sign(Vector3(6, 0, 17), "Bosque / Grove")
 	_sign(Vector3(5, 0, -17), "Mina / Mine")
+	_scatter_foliage(meshes)
 
 
 func _trail(points: PackedVector3Array) -> void:
@@ -253,3 +254,148 @@ func _sign(at: Vector3, title: String) -> void:
 	label.font_size = 32
 	label.modulate = Color("#f5d99d")
 	add_child(label)
+
+
+## Batched MultiMesh ground cover across the open frontier (no collisions, 4 draw calls).
+func _scatter_foliage(meshes: MeshBuilder) -> void:
+	var tufts: Array[Transform3D] = []
+	var ferns: Array[Transform3D] = []
+	var flowers: Array[Transform3D] = []
+	var shrubs: Array[Transform3D] = []
+	var plots: Array[Vector3] = [
+		Vector3(-33, 0, -7), Vector3(-58, 0, 16), Vector3(22, 0, -14), Vector3(13.2, 0, 33.7),
+	]
+	var step := 3.4
+	var x := -60.0
+	while x <= 60.0:
+		var z := -60.0
+		while z <= 60.0:
+			var px := x + _random.randf_range(-1.4, 1.4)
+			var pz := z + _random.randf_range(-1.4, 1.4)
+			z += step
+			# Keep clearing, river bed, and rocky cave interior clear.
+			if maxf(absf(px), absf(pz)) < 17.5:
+				continue
+			if px > -51.5 and px < -38.5:
+				continue
+			if px > 27.5 and px < 50.5 and pz > -50.5 and pz < -23.0:
+				continue
+			var on_plot := false
+			for plot in plots:
+				if absf(px - plot.x) < 4.6 and absf(pz - plot.z) < 4.2:
+					on_plot = true
+					break
+			if on_plot:
+				continue
+			var roll := _random.randf()
+			if roll < 0.42:
+				for k in _random.randi_range(2, 5):
+					var s := _random.randf_range(0.85, 1.45)
+					var spot := Vector3(px + _random.randf_range(-0.9, 0.9), 0.0, pz + _random.randf_range(-0.9, 0.9))
+					tufts.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3(s, s * _random.randf_range(0.85, 1.3), s)), spot))
+				if _random.randf() < 0.35:
+					var fs := _random.randf_range(0.9, 1.35)
+					flowers.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * fs), Vector3(px, 0.0, pz)))
+			elif roll < 0.64:
+				for k in _random.randi_range(1, 2):
+					var s := _random.randf_range(0.85, 1.4)
+					var spot := Vector3(px + _random.randf_range(-0.6, 0.6), 0.0, pz + _random.randf_range(-0.6, 0.6))
+					ferns.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * s), spot))
+			elif roll < 0.74:
+				var s := _random.randf_range(0.68, 1.22)
+				shrubs.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * s), Vector3(px, 0.0, pz)))
+		x += step
+
+	var veg_mat := StandardMaterial3D.new()
+	veg_mat.vertex_color_use_as_albedo = true
+	veg_mat.roughness = 1.0
+	veg_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	veg_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	_add_multimesh("FrontierGrass", _make_grass_mesh(), tufts, veg_mat, false)
+	_add_multimesh("FrontierFerns", _make_fern_mesh(), ferns, veg_mat, false)
+	_add_multimesh("FrontierFlowers", _make_flower_mesh(), flowers, veg_mat, false)
+	var shrub_mat := StandardMaterial3D.new()
+	shrub_mat.vertex_color_use_as_albedo = true
+	shrub_mat.roughness = 1.0
+	shrub_mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	_add_multimesh("FrontierShrubs", meshes.build(&"Shrub", 9123, Color("#466e36")), shrubs, shrub_mat, true)
+
+
+func _add_multimesh(node_name: String, mesh: Mesh, frames: Array[Transform3D], mat: Material, shadows: bool) -> void:
+	if frames.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = frames.size()
+	for i in frames.size():
+		mm.set_instance_transform(i, frames[i])
+	var inst := MultiMeshInstance3D.new()
+	inst.name = node_name
+	inst.multimesh = mm
+	inst.material_override = mat
+	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(inst)
+
+
+func _make_grass_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base_col := Color("#3d682b")
+	var tip_col := Color("#9bb356")
+	for i in 5:
+		var a := TAU * i / 5.0 + 0.35
+		var lean := Vector3(sin(a), 0, cos(a)) * 0.14
+		var side := Vector3(cos(a), 0, -sin(a)) * 0.05
+		var h := 0.36 + 0.11 * float(i % 3)
+		st.set_normal(Vector3.UP)
+		st.set_color(base_col)
+		st.add_vertex(lean * 0.28 - side)
+		st.set_color(base_col)
+		st.add_vertex(lean * 0.28 + side)
+		st.set_color(tip_col)
+		st.add_vertex(lean + Vector3(0, h, 0))
+	return st.commit()
+
+
+func _make_fern_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col_a := Color("#345c26")
+	var col_b := Color("#669444")
+	for i in 6:
+		var a := TAU * i / 6.0
+		var dir := Vector3(sin(a), 0, cos(a))
+		var side := Vector3(cos(a), 0, -sin(a))
+		var mid := dir * 0.32 + Vector3(0, 0.34, 0)
+		var tip := dir * 0.62 + Vector3(0, 0.16, 0)
+		for tri: Array in [
+			[Vector3.ZERO, col_a, mid - side * 0.10, col_b, mid + side * 0.10, col_b],
+			[mid - side * 0.10, col_b, tip, col_b.lightened(0.15), mid + side * 0.10, col_b],
+		]:
+			st.set_normal(Vector3.UP)
+			st.set_color(tri[1]); st.add_vertex(tri[0])
+			st.set_color(tri[3]); st.add_vertex(tri[2])
+			st.set_color(tri[5]); st.add_vertex(tri[4])
+	return st.commit()
+
+
+func _make_flower_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var stem := Color("#467532")
+	var petal := Color("#f3d262")
+	st.set_normal(Vector3.UP)
+	for v: Vector3 in [Vector3(-0.018, 0, 0), Vector3(0.018, 0, 0), Vector3(0, 0.32, 0)]:
+		st.set_color(stem); st.add_vertex(v)
+	var c := Vector3(0, 0.32, 0)
+	for i in 5:
+		var a0 := TAU * i / 5.0
+		var a1 := a0 + TAU / 10.0
+		var a2 := a0 + TAU / 5.0
+		for v: Vector3 in [c, c + Vector3(sin(a0), 0, cos(a0)) * 0.04, c + Vector3(sin(a1), 0.012, cos(a1)) * 0.095]:
+			st.set_color(petal); st.add_vertex(v)
+		for v: Vector3 in [c, c + Vector3(sin(a1), 0.012, cos(a1)) * 0.095, c + Vector3(sin(a2), 0, cos(a2)) * 0.04]:
+			st.set_color(petal); st.add_vertex(v)
+	return st.commit()

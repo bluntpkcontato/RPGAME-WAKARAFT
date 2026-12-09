@@ -6,6 +6,7 @@ const GameData = preload("res://scripts/game/game_data.gd")
 const Models = preload("res://scripts/enemies/enemy_models.gd")
 const Telegraph = preload("res://scripts/combat/telegraph.gd")
 const Fx = preload("res://scripts/combat/fx.gd")
+const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 
 @export var kind := "wolf"
@@ -40,7 +41,7 @@ var _attack_index := 0
 var _attack: Dictionary
 var _attack_origin := Vector3.ZERO
 var _attack_yaw := 0.0
-var _attack_cd := 0.6
+var _attack_cd := 0.35
 var _slow := 0.0
 var _rooted := 0.0
 var _taunt_player: Node3D
@@ -73,7 +74,7 @@ func _ready() -> void:
 
 	if multiplayer.is_server():
 		var players := get_tree().get_nodes_in_group("players").size()
-		var scale_hp := 1.0 + 0.35 * maxf(players - 1, 0) if data.get("boss", false) else 1.0 + 0.15 * maxf(players - 1, 0)
+		var scale_hp := 1.0 + 0.45 * maxf(players - 1, 0) if data.get("boss", false) else 1.0 + 0.25 * maxf(players - 1, 0)
 		max_health = float(data["health"]) * scale_hp
 		health = max_health
 	# Spawn rising from the rift.
@@ -148,9 +149,10 @@ func _rpc_telegraph(shape: String, origin: Vector3, yaw: float, params: Dictiona
 @rpc("authority", "call_local", "unreliable")
 func _rpc_strike_fx(origin: Vector3, big: bool) -> void:
 	var parent := get_parent().get_parent()
-	Fx.burst(parent, origin + Vector3(0, 0.1, 0), Color(0.55, 0.47, 0.38), 18 if big else 8, 3.5 if big else 2.2, 0.12)
+	PixelFx.emit(parent, origin + Vector3(0, 0.15, 0), "boss_slam" if big else "enemy_slam")
 	if big:
 		Fx.ring(parent, origin, 3.0, Color(0.9, 0.6, 1.0, 0.8))
+		get_tree().call_group("game_camera", "shake", 0.38)
 
 
 # --- Server AI ----------------------------------------------------------------
@@ -171,7 +173,7 @@ func _physics_process(delta: float) -> void:
 		"chase":
 			_retarget -= delta
 			if _retarget <= 0.0:
-				_retarget = 0.35
+				_retarget = 0.24
 				_pick_target()
 			var to_target := _target_pos - global_position
 			to_target.y = 0.0
@@ -328,7 +330,7 @@ func _begin_attack(attack: Dictionary, to_target: Vector3) -> void:
 func _strike() -> void:
 	state = "strike"
 	_state_time = 0.0
-	_attack_cd = 0.4
+	_attack_cd = 0.28
 	var damage := float(_attack["damage"])
 	if not multiplayer.is_server():
 		return

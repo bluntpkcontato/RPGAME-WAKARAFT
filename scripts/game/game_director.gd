@@ -476,7 +476,8 @@ func enemy_killed(enemy: Node3D) -> void:
 	var kind: String = enemy.get("kind")
 	var data: Dictionary = GameData.ENEMIES.get(kind, {})
 	var essence := int(data.get("essence", 1))
-	_fx_burst.rpc(enemy.global_position + Vector3(0, 0.6, 0), Color(0.75, 0.5, 1.0), 20 if not data.get("boss", false) else 60, 3.5)
+	var is_boss: bool = data.get("boss", false)
+	_fx_pixel.rpc(enemy.global_position + Vector3(0, 0.75, 0), "boss_death" if is_boss else "enemy_death")
 	add_resource("essence", essence, enemy.global_position + Vector3(0, 1.4, 0))
 	if kind == "wolf":
 		add_resource("hide", 4, enemy.global_position + Vector3(0.5, 1.65, 0))
@@ -589,7 +590,7 @@ func request_craft(item: String) -> void:
 	var owned: Array = (gear.get(peer, []) as Array).duplicate()
 	owned.append(item)
 	gear[peer] = owned
-	_fx_burst.rpc(player.global_position + Vector3(0, 1.2, 0), Color(1.0, 0.85, 0.45), 16, 2.5)
+	_fx_pixel.rpc(player.global_position + Vector3(0, 1.1, 0), "build")
 	_rpc_event.rpc("craft", "%s fabricou %s / crafted" % [str(player.get("display_name")), str(recipe["name"]).split(" / ")[0]])
 	_dirty = true
 
@@ -891,10 +892,11 @@ func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vecto
 			var rel: Vector3 = hit.global_position - origin
 			rel.y = 0.0
 			travel = maxf(rel.length() - float(hit.get("radius")) * 0.5, 0.3)
+			var proj_kind := str(step.get("projectile", "arrow"))
 			_pending_hits.append({
 				"time": _world_time + travel / speed, "enemy": hit, "damage": damage, "player": player,
 				"splash": float(step.get("splash", 0.0)), "heal": float(step.get("heal_on_hit", 0.0)),
-				"knock": dir * 2.0,
+				"knock": dir * 2.0, "projectile": proj_kind,
 			})
 		_fx_projectile.rpc(str(step.get("projectile", "arrow")), origin + Vector3(0, 1.1, 0), dir, speed, travel)
 
@@ -930,22 +932,25 @@ func _process_pending_hits() -> void:
 			continue
 		var at := enemy.global_position
 		var player: Node3D = hit["player"] if is_instance_valid(hit["player"]) else null
-		_hit_enemy(enemy, float(hit["damage"]), player, hit["knock"])
+		var proj_kind := str(hit.get("projectile", ""))
+		var fx_kind := "spell_hit" if proj_kind in ["bolt", "orb"] else "thorn_hit" if proj_kind == "thorn" else "arrow_hit" if proj_kind in ["arrow", "tower_arrow"] else ""
+		_hit_enemy(enemy, float(hit["damage"]), player, hit["knock"], false, fx_kind)
 		var splash := float(hit["splash"])
 		if splash > 0.0:
 			_fx_ring.rpc(at, splash, Color(0.8, 0.6, 1.0, 0.9))
+			_fx_pixel.rpc(at + Vector3(0, 0.5, 0), "spell_hit")
 			for other: Node3D in get_enemies():
 				if other != enemy and other.global_position.distance_to(at) <= splash:
-					_hit_enemy(other, float(hit["damage"]) * 0.6, player, Vector3.ZERO)
+					_hit_enemy(other, float(hit["damage"]) * 0.6, player, Vector3.ZERO, false, "spell_hit")
 		if float(hit["heal"]) > 0.0 and player != null:
 			player.call("heal_from_server", float(hit["heal"]))
 	_pending_hits = remaining
 
 
-func _hit_enemy(enemy: Node3D, damage: float, player: Node3D, knock: Vector3, big := false) -> void:
+func _hit_enemy(enemy: Node3D, damage: float, player: Node3D, knock: Vector3, big := false, fx_kind := "") -> void:
 	var at := enemy.global_position + Vector3(0, 1.2, 0)
 	_fx_text.rpc(at, str(int(round(damage))), "damage")
-	_fx_hit.rpc(at - Vector3(0, 0.55, 0), big, player.get_path() if is_instance_valid(player) else NodePath())
+	_fx_hit.rpc(at - Vector3(0, 0.55, 0), big, player.get_path() if is_instance_valid(player) else NodePath(), fx_kind)
 	enemy.call("take_damage", damage, player, knock)
 
 
@@ -1000,6 +1005,7 @@ func _process_traps() -> void:
 				break
 		if triggered:
 			_fx_ring.rpc(trap["pos"], float(trap["radius"]) + 0.6, Color(0.9, 0.75, 0.4, 0.9))
+			_fx_pixel.rpc(trap["pos"] + Vector3(0, 0.35, 0), "trap_snap")
 			var owner_player: Node3D = trap["player"] if is_instance_valid(trap["player"]) else null
 			for enemy: Node3D in get_enemies():
 				if enemy.global_position.distance_to(trap["pos"]) <= float(trap["radius"]) + 0.8:
@@ -1213,8 +1219,9 @@ func _fx_text(pos: Vector3, text: String, color_key: String) -> void:
 ## Pixel impact on every peer; only the attacker's own screen gets hit-stop and,
 ## on the combo finisher, a small shake. Game time is never scaled.
 @rpc("authority", "call_local", "unreliable")
-func _fx_hit(pos: Vector3, big: bool, attacker: NodePath) -> void:
-	PixelFx.emit(_fx_root, pos, "impact_big" if big else "impact")
+func _fx_hit(pos: Vector3, big: bool, attacker: NodePath, kind := "") -> void:
+	var fx_name := kind if not kind.is_empty() else ("impact_big" if big else "impact")
+	PixelFx.emit(_fx_root, pos, fx_name)
 	var node := get_node_or_null(attacker) if not attacker.is_empty() else null
 	if node == null or not node.is_multiplayer_authority():
 		return
@@ -1223,6 +1230,13 @@ func _fx_hit(pos: Vector3, big: bool, attacker: NodePath) -> void:
 		avatar.call("hit_stop", 0.09 if big else 0.05)
 	if big:
 		get_tree().call_group("game_camera", "shake", 0.45)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _fx_pixel(pos: Vector3, kind: String) -> void:
+	PixelFx.emit(_fx_root, pos, kind)
+	if kind == "boss_death":
+		get_tree().call_group("game_camera", "shake", 0.7)
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -1269,6 +1283,6 @@ func _fx_grove(pos: Vector3, radius: float, duration: float) -> void:
 		get_tree().create_timer(i * 0.5).timeout.connect(func() -> void:
 			if not running or not is_instance_valid(_fx_root):
 				return
-			Fx.burst(_fx_root, pos + Vector3(randf_range(-1.5, 1.5), 0.1, randf_range(-1.5, 1.5)), Color(0.5, 1.0, 0.5), 6, 1.5, 0.08, 1.0)
+			PixelFx.emit(_fx_root, pos + Vector3(randf_range(-1.6, 1.6), 0.15, randf_range(-1.6, 1.6)), "grove")
 		)
 	Fx.ring(_fx_root, pos, radius, Color(0.5, 1.0, 0.55, 0.9), 0.7)

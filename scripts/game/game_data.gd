@@ -109,11 +109,15 @@ const MAP_LANDMARKS := {
 const WILD_ENCOUNTERS := [
 	{"kind": "wolf", "pos": Vector3(6, 0, 28), "at_night": false},
 	{"kind": "wolf", "pos": Vector3(17, 0, 48), "at_night": false},
+	{"kind": "wolf", "pos": Vector3(28, 0, 44), "at_night": false},
 	{"kind": "wolf", "pos": Vector3(-30, 0, -16), "at_night": false},
+	{"kind": "goblin", "pos": Vector3(29, 0, -14), "at_night": false},
 	{"kind": "spider", "pos": Vector3(38, 0, -40), "at_night": false},
+	{"kind": "spider", "pos": Vector3(-55, 0, 12), "at_night": false},
 	{"kind": "wolf", "pos": Vector3(6, 0, -11), "at_night": true},
 	{"kind": "wolf", "pos": Vector3(-22, 0, 9), "at_night": true},
 	{"kind": "goblin", "pos": Vector3(22, 0, -11), "at_night": true},
+	{"kind": "goblin", "pos": Vector3(-18, 0, 24), "at_night": true},
 	{"kind": "spider", "pos": Vector3(-56, 0, 27), "at_night": true},
 ]
 
@@ -122,32 +126,32 @@ const WILD_ENCOUNTERS := [
 # "line" (length, width). windup is how long the ground warning is shown.
 const ENEMIES := {
 	"wolf": {
-		"name": "Lobo / Wolf", "health": 42.0, "speed": 4.7, "radius": 0.55,
-		"aggro": 11.0, "prefers_structures": false, "essence": 1,
+		"name": "Lobo / Wolf", "health": 58.0, "speed": 5.2, "radius": 0.55,
+		"aggro": 14.0, "prefers_structures": false, "essence": 1,
 		"attacks": [
-			{"shape": "cone", "range": 2.2, "angle": 70.0, "windup": 0.55, "recover": 0.55, "damage": 10.0, "trigger": 1.9},
+			{"shape": "cone", "range": 2.35, "angle": 78.0, "windup": 0.45, "recover": 0.42, "damage": 16.0, "trigger": 2.05},
 		],
 	},
 	"goblin": {
-		"name": "Goblin", "health": 58.0, "speed": 3.5, "radius": 0.5,
-		"aggro": 5.0, "prefers_structures": true, "essence": 1,
+		"name": "Goblin", "health": 78.0, "speed": 4.0, "radius": 0.5,
+		"aggro": 9.0, "prefers_structures": true, "essence": 1,
 		"attacks": [
-			{"shape": "circle", "radius": 1.25, "offset": 1.15, "windup": 0.8, "recover": 0.7, "damage": 15.0, "trigger": 1.7},
+			{"shape": "circle", "radius": 1.38, "offset": 1.15, "windup": 0.64, "recover": 0.55, "damage": 22.0, "trigger": 1.85},
 		],
 	},
 	"spider": {
-		"name": "Aranha / Spider", "health": 48.0, "speed": 3.9, "radius": 0.65,
-		"aggro": 9.0, "prefers_structures": false, "essence": 2,
+		"name": "Aranha / Spider", "health": 68.0, "speed": 4.5, "radius": 0.65,
+		"aggro": 13.0, "prefers_structures": false, "essence": 2,
 		"attacks": [
-			{"shape": "line", "length": 4.6, "width": 1.1, "windup": 0.9, "recover": 0.9, "damage": 13.0, "trigger": 4.2, "lunge": true},
+			{"shape": "line", "length": 5.2, "width": 1.2, "windup": 0.72, "recover": 0.68, "damage": 20.0, "trigger": 4.6, "lunge": true},
 		],
 	},
 	"troll": {
-		"name": "Troll das Fendas / Rift Troll", "health": 700.0, "speed": 2.6, "radius": 1.2,
-		"aggro": 14.0, "prefers_structures": false, "essence": 12, "boss": true,
+		"name": "Troll das Fendas / Rift Troll", "health": 950.0, "speed": 3.0, "radius": 1.2,
+		"aggro": 18.0, "prefers_structures": false, "essence": 15, "boss": true,
 		"attacks": [
-			{"shape": "circle", "radius": 3.0, "offset": 1.8, "windup": 1.35, "recover": 1.1, "damage": 34.0, "trigger": 3.6},
-			{"shape": "cone", "range": 4.0, "angle": 150.0, "windup": 1.05, "recover": 0.9, "damage": 24.0, "trigger": 3.4},
+			{"shape": "circle", "radius": 3.3, "offset": 1.8, "windup": 1.05, "recover": 0.85, "damage": 46.0, "trigger": 3.8},
+			{"shape": "cone", "range": 4.4, "angle": 160.0, "windup": 0.82, "recover": 0.72, "damage": 34.0, "trigger": 3.6},
 		],
 	},
 }
@@ -238,7 +242,7 @@ const DAYS := [
 			{"type": "build", "kind": "wall", "count": 2, "text": "Erga 2 paliçadas (B) / Raise 2 palisades (B)"},
 			{"type": "survive", "text": "Sobreviva à noite / Survive the night"},
 		],
-		"wave": {"wolf": 3, "goblin": 2},
+		"wave": {"wolf": 4, "goblin": 3},
 	},
 	{
 		"title": "Dia 2 — O Refúgio / Day 2 — The Refuge",
@@ -249,7 +253,7 @@ const DAYS := [
 			{"type": "craft", "count": 1, "text": "Fabrique um equipamento / Craft a piece of gear"},
 			{"type": "survive", "text": "Sobreviva à noite / Survive the night"},
 		],
-		"wave": {"wolf": 4, "goblin": 3, "spider": 2},
+		"wave": {"wolf": 5, "goblin": 4, "spider": 3},
 	},
 	{
 		"title": "Dia 3 — O Troll das Fendas / Day 3 — The Rift Troll",
@@ -258,11 +262,11 @@ const DAYS := [
 			{"type": "repair", "text": "Repare as estruturas / Repair damaged structures"},
 			{"type": "boss", "text": "Derrote o Troll das Fendas / Defeat the Rift Troll"},
 		],
-		"wave": {"troll": 1, "wolf": 3, "goblin": 2},
+		"wave": {"troll": 1, "wolf": 4, "goblin": 3, "spider": 2},
 	},
 ]
 # Endless nights after the plan: scaled from the last wave.
-const ENDLESS_WAVE := {"wolf": 4, "goblin": 3, "spider": 2}
+const ENDLESS_WAVE := {"wolf": 5, "goblin": 4, "spider": 3}
 
 # Rifts open at dusk on the edge of the clearing and spawn the night wave.
 const RIFTS: Array[Vector3] = [

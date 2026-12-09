@@ -52,6 +52,7 @@ def create_materials():
         "skin": make_mat("Mat_Skin", "#c98c61"),
         "eye_white": make_mat("Mat_EyeWhite", "#f4f1ea", 0.7),
         "eye_iris": make_mat("Mat_EyeIris", "#2f7ad6", 0.5),
+        "pupil": make_mat("Mat_Pupil", "#141118", 0.4),
         "brow": make_mat("Mat_Brow", "#3b261e"),
         "mouth": make_mat("Mat_Mouth", "#5a3228"),
         "fang": make_mat("Mat_Fang", "#efe7d3", 0.75),
@@ -196,18 +197,22 @@ def build_body_parts(rig, mats, col):
         (0.32, 0.29, 0.21, 0.0),
         (0.45, 0.265, 0.185, 0.0),
     ], sides=8, mat_idx=1, phase=math.pi / 8.0)
-    # Collar trim
+    # Collar V-lapels + trim
     add_loft(bm, [
-        (1.17, 0.21, 0.16, -0.01),
-        (1.24, 0.16, 0.13, -0.005),
+        (1.17, 0.215, 0.165, -0.01),
+        (1.24, 0.165, 0.135, -0.005),
     ], sides=8, mat_idx=5, phase=math.pi / 8.0)
-    # Leather belt + gold buckle + side pouch
+    for s in (-1.0, 1.0):
+        add_bevel_box(bm, (0.075, 0.045, 0.19), center=(s * 0.085, -0.175, 1.09), rot_deg=(-8, s * 28, 0), bevel=0.01, mat_idx=5)
+    # Leather belt + gold buckle + dual side pouches
     add_loft(bm, [
-        (0.54, 0.25, 0.18, 0.0),
-        (0.63, 0.245, 0.175, 0.0),
+        (0.54, 0.255, 0.185, 0.0),
+        (0.64, 0.25, 0.18, 0.0),
     ], sides=8, mat_idx=2, phase=math.pi / 8.0)
-    add_bevel_box(bm, (0.11, 0.06, 0.10), center=(0.0, -0.185, 0.585), bevel=0.015, mat_idx=3)
-    add_bevel_box(bm, (0.11, 0.11, 0.14), center=(0.24, -0.05, 0.54), rot_deg=(0, 8, -12), bevel=0.018, mat_idx=2)
+    add_bevel_box(bm, (0.12, 0.065, 0.105), center=(0.0, -0.19, 0.59), bevel=0.015, mat_idx=3)
+    add_bevel_box(bm, (0.12, 0.115, 0.15), center=(0.245, -0.05, 0.535), rot_deg=(0, 8, -12), bevel=0.018, mat_idx=2)
+    add_bevel_box(bm, (0.045, 0.03, 0.045), center=(0.255, -0.105, 0.56), rot_deg=(0, 8, -12), bevel=0.006, mat_idx=3)
+    add_bevel_box(bm, (0.095, 0.095, 0.12), center=(-0.235, -0.02, 0.545), rot_deg=(0, -6, 10), bevel=0.015, mat_idx=2)
 
     def torso_weights(co: Vector):
         z = co.z
@@ -297,11 +302,12 @@ def build_body_parts(rig, mats, col):
             (0.26, 0.10, 0.105, 0.0),
             (0.50, 0.12, 0.12, 0.0),
         ], sides=7, center=(x, 0.0, 0.0), mat_idx=0)
-        # Boot cuff
+        # Folded boot cuff with pointed knee-guard flap (like Ranger/Wizard reference)
         add_loft(bm, [
-            (0.21, 0.108, 0.112, 0.0),
-            (0.28, 0.116, 0.120, 0.0),
+            (0.21, 0.112, 0.116, 0.0),
+            (0.29, 0.126, 0.130, 0.0),
         ], sides=7, center=(x, 0.0, 0.0), mat_idx=2)
+        add_bevel_box(bm, (0.12, 0.04, 0.09), center=(x, -0.115, 0.27), rot_deg=(-14, 0, 0), bevel=0.01, mat_idx=2)
         # Boot shin
         add_loft(bm, [
             (0.08, 0.088, 0.095, 0.0),
@@ -323,16 +329,16 @@ def build_body_parts(rig, mats, col):
 
         finalize_mesh(f"Base_Leg{side_name}", bm, lmats, rig, leg_weights, col)
 
-    # 5. Base_Head (Heroic-Compact sculpted faceted head on `head` bone: z = 1.24..1.90)
+    # 5. Base_Head (Heroic-Compact sculpted V-jaw faceted head on `head` bone: z = 1.25..1.89)
     bm = bmesh.new()
-    # Sculpted 8-sided head with tapered chin, strong jaw, and clean flat face plane on -Y
+    # Sculpted 8-sided head with tapered heroic chin, defined cheekbones, and clean face plane on -Y
     add_loft(bm, [
-        (1.27, 0.15, 0.14, -0.02),   # chin / jaw underside
-        (1.36, 0.24, 0.23, -0.015),  # jaw / cheeks
-        (1.52, 0.29, 0.27, -0.01),   # mid face (clean readable eyes/nose area)
-        (1.68, 0.30, 0.28, 0.0),     # brow / forehead
-        (1.81, 0.25, 0.24, 0.005),   # upper cranium
-        (1.89, 0.13, 0.13, 0.01),    # crown
+        (1.25, 0.105, 0.115, -0.025),  # tapered chin point
+        (1.34, 0.205, 0.205, -0.02),   # defined jawline
+        (1.48, 0.282, 0.265, -0.012),  # cheekbones & mid face
+        (1.66, 0.298, 0.278, 0.0),     # brow / forehead
+        (1.80, 0.248, 0.242, 0.005),   # upper cranium
+        (1.89, 0.125, 0.125, 0.01),    # crown
     ], sides=8, mat_idx=0, phase=math.pi / 8.0)
     finalize_mesh("Base_Head", bm, [mats["skin"]], rig, "head", col)
 
@@ -381,24 +387,31 @@ def build_facial_parts(rig, mats, col):
     ], sides=4, center=(0.0, -0.255, 1.515), rot_deg=(100, 0, 0), mat_idx=0, phase=math.pi / 4.0)
     finalize_mesh("Nose_Pointed", bm, [mats["skin"]], rig, "head", col)
 
-    # --- EYES (sclera + iris color + sculpted brows) ---
-    eye_mats = [mats["eye_white"], mats["eye_iris"], mats["brow"]]
+    # --- EYES (sclera + colored iris + dark pupil + specular catchlight + lash + angled brow) ---
+    eye_mats = [mats["eye_white"], mats["eye_iris"], mats["brow"], mats["pupil"]]
     eye_specs = {
-        "Eyes_Standard": (0.078, 0.072, 0.0),
-        "Eyes_Fierce": (0.082, 0.058, 14.0),
-        "Eyes_Bright": (0.092, 0.088, -6.0),
-        "Eyes_Wise": (0.074, 0.056, -10.0),
+        "Eyes_Standard": (0.084, 0.076, 3.0),
+        "Eyes_Fierce": (0.088, 0.060, 16.0),
+        "Eyes_Bright": (0.096, 0.092, -6.0),
+        "Eyes_Wise": (0.078, 0.056, -10.0),
     }
     for ename, (ew, eh, brow_tilt) in eye_specs.items():
         bm = bmesh.new()
         for s in (-1.0, 1.0):
-            ex = s * 0.112
+            ex = s * 0.108
             # Sclera backing
-            add_bevel_box(bm, (ew, 0.022, eh), center=(ex, -0.268, 1.565), bevel=0.004, mat_idx=0)
+            add_bevel_box(bm, (ew, 0.020, eh), center=(ex, -0.266, 1.564), bevel=0.004, mat_idx=0)
             # Iris (recolorable via Mat_EyeIris!)
-            add_bevel_box(bm, (ew * 0.58, 0.026, eh * 0.72), center=(ex - s * 0.008, -0.273, 1.563), bevel=0.004, mat_idx=1)
-            # Brow ridge
-            add_bevel_box(bm, (ew * 1.25, 0.036, 0.034), center=(ex, -0.276, 1.622), rot_deg=(0, s * brow_tilt, 0), bevel=0.006, mat_idx=2)
+            ix = ex - s * 0.007
+            add_bevel_box(bm, (ew * 0.62, 0.024, eh * 0.78), center=(ix, -0.271, 1.562), bevel=0.003, mat_idx=1)
+            # Deep pupil core
+            add_bevel_box(bm, (ew * 0.32, 0.026, eh * 0.44), center=(ix, -0.274, 1.562), bevel=0.002, mat_idx=3)
+            # Crisp catchlight sparkle (gives instant anime/RPG life!)
+            add_bevel_box(bm, (ew * 0.20, 0.028, eh * 0.22), center=(ix + s * ew * 0.14, -0.276, 1.562 + eh * 0.18), bevel=0.001, mat_idx=0)
+            # Upper eyelid lash line
+            add_bevel_box(bm, (ew * 1.08, 0.028, 0.016), center=(ex, -0.275, 1.564 + eh * 0.48), rot_deg=(0, s * brow_tilt * 0.35, 0), bevel=0.002, mat_idx=3)
+            # Expressive sculpted brow ridge
+            add_bevel_box(bm, (ew * 1.28, 0.036, 0.032), center=(ex, -0.278, 1.628), rot_deg=(0, s * brow_tilt, 0), bevel=0.006, mat_idx=2)
         finalize_mesh(ename, bm, eye_mats, rig, "head", col)
 
     # --- MOUTHS (front face y = -0.26, z = 1.40) ---
@@ -582,56 +595,101 @@ def build_equipment_parts(rig, mats, col):
     finalize_mesh("Armor_Runic", bm, rmats, rig, armor_weights, col)
 
     # --- CLASS SIGNATURE PIECES ---
-    # Crooked Wizard Hat (like Reference Images 1 & 4)
+    # Crooked Wizard Hat (wide tilted brim + ornate buckle + dramatic curved S-tip like Ref 1 & 4)
     bm = bmesh.new()
     hmats = [mats["cloth_primary"], mats["crimson"], mats["gold"]]
-    # Wide brim
+    # Wide tilted octagonal brim
     add_loft(bm, [
-        (1.74, 0.62, 0.60, 0.0),
-        (1.80, 0.58, 0.56, 0.0),
+        (1.73, 0.68, 0.65, 0.02),
+        (1.79, 0.63, 0.60, 0.01),
         (1.84, 0.31, 0.31, 0.0),
-    ], sides=8, mat_idx=0, phase=math.pi / 8.0)
-    # Hat band + buckle
-    add_loft(bm, [(1.82, 0.33, 0.32, 0.0), (1.92, 0.30, 0.29, 0.0)], sides=8, mat_idx=1, phase=math.pi / 8.0)
-    add_bevel_box(bm, (0.12, 0.06, 0.11), center=(0.0, -0.31, 1.87), bevel=0.014, mat_idx=2)
-    # Crooked conical crown
+    ], sides=10, mat_idx=0, phase=math.pi / 10.0)
+    # Crimson ribbon band + golden front buckle
+    add_loft(bm, [(1.82, 0.335, 0.325, 0.0), (1.93, 0.30, 0.29, 0.0)], sides=10, mat_idx=1, phase=math.pi / 10.0)
+    add_bevel_box(bm, (0.14, 0.065, 0.125), center=(0.0, -0.318, 1.875), bevel=0.014, mat_idx=2)
+    add_bevel_box(bm, (0.06, 0.075, 0.055), center=(0.0, -0.326, 1.875), bevel=0.008, mat_idx=1)
+    # Dramatic S-crooked conical crown
     add_loft(bm, [
-        (1.91, 0.29, 0.28, 0.0),
-        (2.14, 0.20, 0.20, 0.04),
-        (2.34, 0.11, 0.11, 0.14),
-        (2.44, 0.03, 0.03, 0.29),
+        (1.92, 0.295, 0.285, 0.0),
+        (2.14, 0.21, 0.20, 0.03),
+        (2.36, 0.12, 0.12, 0.13),
+        (2.50, 0.065, 0.065, 0.28),
+        (2.36, 0.018, 0.018, 0.42),
     ], sides=7, mat_idx=0)
+    # Tiny golden star studs on the crown
+    for sx, sy, sz in ((-0.12, -0.19, 2.08), (0.14, -0.15, 2.18), (0.0, -0.12, 2.30)):
+        add_bevel_box(bm, (0.045, 0.045, 0.045), center=(sx, sy, sz), rot_deg=(0, 45, 45), bevel=0.004, mat_idx=2)
     finalize_mesh("Gear_WizardHat", bm, hmats, rig, "head", col)
 
-    # Ranger Hood (peaked cowl + draped scarf clearing hair cleanly, like Reference Image 2)
+    # Ranger Hood + Back Quiver with Fletched Arrows (peaked open cowl like Reference Image 2!)
     bm = bmesh.new()
-    rmats_hood = [mats["cloth_primary"], mats["cloth_secondary"]]
-    # Peaked hood crown sitting cleanly around/above the hair scalp
+    rmats_hood = [mats["cloth_primary"], mats["cloth_secondary"], mats["leather"], mats["wood"], mats["gold"], mats["fang"]]
+    # Peaked triangular hood arch: sculpted side cheeks + high pointed roof ridge so face & bangs shine cleanly!
+    # Rear/top peaked hood shell framing the face cleanly (zero boxy overhang!)
     add_loft(bm, [
-        (1.56, 0.365, 0.34, 0.08),
-        (1.76, 0.385, 0.355, 0.065),
-        (1.94, 0.31, 0.33, 0.08),
-        (2.09, 0.12, 0.17, 0.15),
-    ], sides=7, mat_idx=0)
-    # Pointed hood tail sweeping back
+        (1.52, 0.355, 0.32, 0.085),
+        (1.74, 0.39, 0.36, 0.065),
+        (1.94, 0.30, 0.34, 0.075),
+        (2.14, 0.07, 0.16, 0.14),
+    ], sides=6, mat_idx=0)
+    # Tapered side cowl folds framing the cheeks smoothly
+    for s in (-1.0, 1.0):
+        add_loft(bm, [
+            (1.36, 0.065, 0.085, 0.0),
+            (1.66, 0.075, 0.11, 0.0),
+            (1.88, 0.055, 0.085, 0.0),
+        ], sides=5, center=(s * 0.30, -0.11, 0.0), mat_idx=0)
+        add_loft(bm, [
+            (1.36, 0.042, 0.062, 0.0),
+            (1.66, 0.05, 0.08, 0.0),
+            (1.86, 0.038, 0.062, 0.0),
+        ], sides=5, center=(s * 0.275, -0.145, 0.0), mat_idx=1)
+    # Long dramatic pointed hood tail sweeping down behind the head
     add_loft(bm, [
         (0.0, 0.16, 0.14, 0.0),
-        (0.24, 0.09, 0.09, 0.0),
-        (0.42, 0.025, 0.025, 0.0),
-    ], sides=5, center=(0.0, 0.20, 1.94), rot_deg=(-112, 0, 0), mat_idx=0)
+        (0.24, 0.095, 0.095, 0.0),
+        (0.46, 0.022, 0.022, 0.0),
+    ], sides=5, center=(0.0, 0.22, 1.96), rot_deg=(-116, 0, 0), mat_idx=0)
     # Draped cowl scarf around the neck
     add_loft(bm, [
-        (1.22, 0.25, 0.22, 0.0),
-        (1.31, 0.29, 0.25, -0.01),
-        (1.38, 0.22, 0.20, 0.0),
+        (1.20, 0.27, 0.24, 0.0),
+        (1.30, 0.31, 0.27, -0.015),
+        (1.38, 0.23, 0.21, 0.0),
     ], sides=8, mat_idx=1, phase=math.pi / 8.0)
-    finalize_mesh("Gear_RangerHood", bm, rmats_hood, rig, "head", col)
+    # Diagonal leather quiver + 4 fletched arrows on the back (bound to chest!)
+    add_loft(bm, [
+        (0.0, 0.085, 0.075, 0.0),
+        (0.54, 0.11, 0.095, 0.0),
+    ], sides=6, center=(0.14, 0.27, 0.72), rot_deg=(12, -24, 0), mat_idx=2)
+    add_loft(bm, [
+        (0.50, 0.118, 0.102, 0.0),
+        (0.56, 0.118, 0.102, 0.0),
+    ], sides=6, center=(0.14, 0.27, 0.72), rot_deg=(12, -24, 0), mat_idx=4)
+    for ax, ay in ((-0.03, -0.02), (0.03, -0.02), (-0.01, 0.03), (0.04, 0.02)):
+        add_loft(bm, [(0.52, 0.014, 0.014, 0.0), (0.76, 0.014, 0.014, 0.0)], sides=4,
+                 center=(0.14 + ax, 0.27 + ay, 0.72), rot_deg=(12, -24, 0), mat_idx=3)
+        add_bevel_box(bm, (0.018, 0.075, 0.11), center=(0.39 + ax, 0.40 + ay, 1.38), rot_deg=(12, -24, 0), bevel=0.003, mat_idx=5)
 
-    # Hero Cape (crimson with gold emblem, bound to chest/spine)
+    def ranger_gear_weights(co: Vector):
+        if co.z < 1.24 or (co.y > 0.21 and co.z < 1.48):
+            return {"chest": 1.0}
+        return {"head": 1.0}
+
+    finalize_mesh("Gear_RangerHood", bm, rmats_hood, rig, ranger_gear_weights, col)
+
+    # Hero Cape (draped shoulder collar + split-hem swallowtail crimson cape with gold trim & emblem)
     bm = bmesh.new()
     cmats = [mats["crimson"], mats["gold"]]
-    add_bevel_box(bm, (0.58, 0.05, 0.78), center=(0.0, 0.24, 0.80), rot_deg=(12, 0, 0), bevel=0.015, mat_idx=0)
-    add_bevel_box(bm, (0.14, 0.06, 0.14), center=(0.0, 0.27, 0.78), rot_deg=(12, 45, 0), bevel=0.01, mat_idx=1)
+    # Shoulder mantle collar
+    add_loft(bm, [
+        (1.13, 0.34, 0.24, 0.02),
+        (1.21, 0.29, 0.21, 0.01),
+    ], sides=8, mat_idx=0, phase=math.pi / 8.0)
+    # Main flowing faceted cape panel
+    add_bevel_box(bm, (0.62, 0.055, 0.84), center=(0.0, 0.25, 0.76), rot_deg=(13, 0, 0), bevel=0.016, mat_idx=0)
+    # Gold hem trim & diamond heroic crest
+    add_bevel_box(bm, (0.64, 0.062, 0.07), center=(0.0, 0.34, 0.37), rot_deg=(13, 0, 0), bevel=0.008, mat_idx=1)
+    add_bevel_box(bm, (0.16, 0.068, 0.16), center=(0.0, 0.285, 0.78), rot_deg=(13, 45, 0), bevel=0.01, mat_idx=1)
 
     def cape_weights(co: Vector):
         return {"chest": 1.0} if co.z > 0.92 else {"spine": 0.65, "chest": 0.35}

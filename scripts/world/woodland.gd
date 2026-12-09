@@ -32,11 +32,13 @@ const BOULDER_SPOTS: Array[Vector2] = [
 const CLEARING_SHRUBS: Array[Vector2] = [
 	Vector2(-7.9, -2.3), Vector2(-7.1, 3.7), Vector2(-5.2, 6.9),
 	Vector2(5.5, -1.9), Vector2(6.25, 3.0), Vector2(4.9, 6.4),
+	Vector2(-8.6, -6.2), Vector2(-4.2, -8.8), Vector2(4.6, -8.5),
+	Vector2(8.8, -4.4), Vector2(8.9, 4.8), Vector2(-1.4, 8.9),
 ]
 
 @export var world_seed := 42907
 @export_range(0.2, 1.0, 0.05) var edge_density := 1.0
-@export_range(0.0, 1.0, 0.05) var shrub_density := 0.78
+@export_range(0.0, 1.0, 0.05) var shrub_density := 0.92
 @export var pine_color := Color("#2a4d35")
 @export var oak_color := Color("#466933")
 @export var shrub_color := Color("#3f5d2f")
@@ -64,7 +66,7 @@ func _ready() -> void:
 		else:
 			_place(kind, point, size, 0.105)
 			_tree_collider(point, 0.31 if kind == &"Oak" or kind == &"Deadwood" else 0.23, size)
-		_shrubs_at(point, 2)
+		_shrubs_at(point, 3)
 
 	for i in EDGE_SPOTS.size():
 		var point := EDGE_SPOTS[i]
@@ -72,7 +74,7 @@ func _ready() -> void:
 			continue
 		var kind := TREE_KINDS[i % TREE_KINDS.size()]
 		_place(kind, point, _random.randf_range(0.90, 1.29), 0.12)
-		_shrubs_at(point, 1)
+		_shrubs_at(point, 2)
 
 	for i in BOULDER_SPOTS.size():
 		_rock_cluster(BOULDER_SPOTS[i], i % 3 != 2, i if harvest else -1)

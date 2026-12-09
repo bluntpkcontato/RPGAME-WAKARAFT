@@ -73,6 +73,9 @@ var _combo_step := 0
 var _combo_timer := 0.0
 var _attack_lock := 0.0
 var _dodge_time := 0.0
+var _dodge_duration := 0.26
+var _dodge_style := "roll"
+var _dodge_trail_sent := false
 var _dodge_dir := Vector3.ZERO
 var _dodge_speed := 0.0
 var _invulnerable := 0.0
@@ -183,9 +186,23 @@ func _physics_process(delta: float) -> void:
 		if down_timer <= 0.0:
 			_respawn_at_hearth()
 	elif _dodge_time > 0.0:
-		_walk = Vector3.ZERO
-		velocity.x = _dodge_dir.x * _dodge_speed
-		velocity.z = _dodge_dir.z * _dodge_speed
+		var progress := 1.0 - clampf(_dodge_time / maxf(_dodge_duration, 0.01), 0.0, 1.0)
+		# Snappy burst out of the gate that eases smoothly into run momentum (no jerky dead-stop).
+		var curve_mult := lerpf(1.62, 0.42, progress * progress)
+		if _dodge_style == "blink":
+			curve_mult = 2.1 if progress < 0.48 else 0.25
+		var speed_now := _dodge_speed * curve_mult
+		velocity.x = _dodge_dir.x * speed_now
+		velocity.z = _dodge_dir.z * speed_now
+		if not _dodge_trail_sent and progress >= 0.45:
+			_dodge_trail_sent = true
+			_rpc_dodge_pulse.rpc(_dodge_style, _dodge_dir)
+		if _dodge_time - delta <= 0.0:
+			# Carry residual momentum smoothly into walking/running.
+			var exit_dir := move_direction if move_direction.length_squared() > 0.01 else _dodge_dir
+			_walk = exit_dir.normalized() * move_speed * (0.88 if move_direction.length_squared() > 0.01 else 0.42)
+		else:
+			_walk = _dodge_dir * minf(speed_now, move_speed)
 	else:
 		var speed := move_speed * (0.35 if _attack_lock > 0.0 else 1.0)
 		if interaction_progress > 0.0:
@@ -298,18 +315,24 @@ func _try_dodge(move_direction: Vector3) -> bool:
 	var dir := move_direction if move_direction.length_squared() > 0.01 else _facing()
 	dir.y = 0.0
 	_dodge_dir = dir.normalized()
-	_dodge_time = float(dodge["time"])
-	_dodge_speed = float(dodge["distance"]) / _dodge_time
-	_invulnerable = _dodge_time + 0.12
+	_dodge_duration = float(dodge["time"])
+	_dodge_time = _dodge_duration
+	_dodge_style = str(dodge["style"])
+	_dodge_trail_sent = false
+	# Divided by 1.22 (integral of ease-out curve 1.62 - 1.2*p^2) so total travel matches dodge.distance.
+	_dodge_speed = (float(dodge["distance"]) / _dodge_duration) / 1.22
+	_invulnerable = _dodge_duration + 0.14
 	dodge_cooldown = dodge_cooldown_max
+	# Dodge-cancel: dodging immediately frees the player from attack recovery.
+	_attack_lock = 0.0
+	attack_cooldown = minf(attack_cooldown, 0.08)
 	_face(_dodge_dir, 0.0, true)
 	_combo_timer = 0.0
 	interaction_progress = 0.0
-	var style: String = dodge["style"]
 	var action := "dodge_roll"
-	if style == "shield_dash":
+	if _dodge_style == "shield_dash":
 		action = "dodge_dash"
-	elif style == "blink":
+	elif _dodge_style == "blink":
 		action = "dodge_blink"
 	_rpc_action.rpc(action, 0)
 	action_used.emit("dodge")
@@ -355,14 +378,35 @@ func _rpc_action(action: String, step: int) -> void:
 	match action:
 		"dodge_roll", "dodge_dash":
 			PixelFx.emit(parent, global_position + Vector3(0, 0.15, 0), "dodge")
+			PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), "dash_trail", -_facing())
 		"dodge_blink":
-			Fx.burst(parent, global_position + Vector3(0, 0.9, 0), Color(0.7, 0.5, 1.0), 18, 3.0, 0.08, 0.0)
+			PixelFx.emit(parent, global_position + Vector3(0, 0.35, 0), "blink")
+			avatar.flash(Color(0.68, 0.52, 1.0), 0.75)
+		"build":
+			PixelFx.emit(parent, global_position + _facing() * 0.6 + Vector3(0, 0.65, 0), "build", _facing())
 		"special":
-			Fx.burst(parent, global_position + Vector3(0, 1.0, 0), SLOT_COLORS[player_slot].lightened(0.3), 14, 3.0, 0.08, 0.0)
 			if class_id == "guardian":
 				PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), "brado")
 				if is_multiplayer_authority():
 					get_tree().call_group("game_camera", "shake", 0.55)
+			elif class_id == "arcanist":
+				PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), "frost_nova")
+				if is_multiplayer_authority():
+					get_tree().call_group("game_camera", "shake", 0.35)
+			elif class_id == "druid":
+				PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), "grove")
+			else:
+				Fx.burst(parent, global_position + Vector3(0, 1.0, 0), SLOT_COLORS[player_slot].lightened(0.3), 14, 3.0, 0.08, 0.0)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _rpc_dodge_pulse(style: String, dir: Vector3) -> void:
+	var parent := get_parent()
+	if style == "blink":
+		PixelFx.emit(parent, global_position + Vector3(0, 0.35, 0), "blink")
+		avatar.flash(Color(0.55, 0.9, 1.0), 0.55)
+	else:
+		PixelFx.emit(parent, global_position + Vector3(0, 0.18, 0), "dash_trail", -dir)
 
 
 # --- Damage, healing and buffs ---------------------------------------------------------
@@ -429,12 +473,19 @@ func _rpc_feedback(kind: String, amount: float) -> void:
 		"hurt":
 			avatar.flash()
 			avatar.play_action("hit")
+			PixelFx.emit(get_parent(), global_position + Vector3(0, 0.95, 0), "hurt")
+			if is_multiplayer_authority():
+				get_tree().call_group("game_camera", "shake", 0.25)
 			Fx.floating_text(get_parent(), at, "-%d" % int(round(amount)), Fx.COLORS["hurt"], 42)
 		"heal":
 			avatar.flash(Color(0.4, 1.0, 0.45), 0.7)
+			PixelFx.emit(get_parent(), global_position + Vector3(0, 0.4, 0), "grove")
 			Fx.floating_text(get_parent(), at, "+%d" % int(round(amount)), Fx.COLORS["heal"], 36)
 		"dodged":
-			Fx.floating_text(get_parent(), at, "Esquiva!", Color(0.7, 0.9, 1.0), 34)
+			PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), "perfect_dodge")
+			avatar.flash(Color(0.55, 0.95, 1.0), 0.75)
+			avatar.hit_stop(0.04)
+			Fx.floating_text(get_parent(), at, "Esquiva!", Color(0.7, 0.95, 1.0), 36)
 		"down":
 			Fx.floating_text(get_parent(), at, "Caído! / Down!", Fx.COLORS["hurt"], 40)
 		"revived":

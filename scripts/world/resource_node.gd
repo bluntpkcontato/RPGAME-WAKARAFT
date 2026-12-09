@@ -118,7 +118,8 @@ func _sync(hits: int, now_depleted: bool, with_fx: bool) -> void:
 	if with_fx:
 		# Pixel chips at the strike; trees also shed leaves from the canopy.
 		var PixelFx = preload("res://scripts/combat/pixel_fx.gd")
-		PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), "wood" if resource in ["wood", "fiber"] else "stone")
+		var fx_kind := "wood" if resource in ["wood", "fiber"] else "ore" if resource in ["copper", "iron", "crystal"] else "stone"
+		PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), fx_kind)
 		if resource == "wood" and not depleted:
 			PixelFx.emit(get_parent(), global_position + Vector3(0, 2.2, 0), "wood")
 		var chip: Color = GameData.RESOURCES[resource]["color"]

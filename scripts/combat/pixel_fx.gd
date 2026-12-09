@@ -1,36 +1,80 @@
 extends RefCounted
-## Crisp world-space pixel squares (billboards) for hits, blocks, dodges, gathering
-## and the Guardian's Brado. Every peer spawns them locally from small RPC events:
-## no particles travel over the network, and game time is never scaled.
+## Crisp world-space pixel squares (billboards) for hits, blocks, dodges, dashes,
+## spells, gathering, deaths and specials. Every peer spawns them locally from
+## small RPC events: no particles travel over the network, and game time is never scaled.
 ##
 ## Tuning: each RECIPE row is one effect. `size` is in world units; at the default
 ## isometric zoom one unit is about 51 px, so 0.1 ≈ 5 px. Keep sizes multiples of
 ## PIXEL so every effect shares the same apparent resolution.
 
 const PIXEL := 0.05
-const MAX_ALIVE := 28
+const MAX_ALIVE := 48
 const RECIPES := {
 	# Small hit: a few bright pixels and a short flash.
 	"impact": {"colors": ["fffbe8", "ffd27a", "e0773c"], "amount": 10, "size": 2.5, "speed": [2.5, 4.5],
 		"life": 0.32, "gravity": -7.0, "spread": 180.0, "flat": 0.55, "flash": 6.0},
 	# Combo finisher: more pixels, longer, plus a camera shake (see emit()).
-	"impact_big": {"colors": ["ffffff", "ffd27a", "ff8b3d"], "amount": 20, "size": 3.0, "speed": [3.0, 6.0],
+	"impact_big": {"colors": ["ffffff", "ffd27a", "ff8b3d"], "amount": 22, "size": 3.0, "speed": [3.2, 6.4],
 		"life": 0.42, "gravity": -8.0, "spread": 180.0, "flat": 0.5, "flash": 9.0},
 	# Shield block: fast, bright, slightly blue-white sparks.
-	"block": {"colors": ["ffffff", "cfefff", "ffcc63"], "amount": 12, "size": 2.0, "speed": [4.0, 7.0],
+	"block": {"colors": ["ffffff", "cfefff", "ffcc63"], "amount": 14, "size": 2.0, "speed": [4.0, 7.0],
 		"life": 0.24, "gravity": -3.0, "spread": 70.0, "flat": 0.2, "flash": 7.0},
 	# Dodge: soft dust at the feet, low and slow.
-	"dodge": {"colors": ["d9c6a0", "ad9274", "7d6852"], "amount": 10, "size": 3.0, "speed": [0.8, 1.8],
-		"life": 0.5, "gravity": 0.6, "spread": 180.0, "flat": 0.9, "flash": 0.0, "grow": true},
+	"dodge": {"colors": ["e3d1ae", "b39778", "7d6852"], "amount": 12, "size": 3.0, "speed": [0.9, 2.0],
+		"life": 0.48, "gravity": 0.6, "spread": 180.0, "flat": 0.9, "flash": 0.0, "grow": true},
+	# Directional dash streak: crisp speed-dust pixels kicking back behind the hero.
+	"dash_trail": {"colors": ["fff5dc", "d9c6a0", "9e8569"], "amount": 10, "size": 2.0, "speed": [1.8, 3.8],
+		"life": 0.26, "gravity": 0.2, "spread": 32.0, "flat": 0.75, "flash": 0.0, "damping": 3.5},
+	# Arcanist blink: arcane violet-cyan pixel ring + column.
+	"blink": {"colors": ["ffffff", "9ae6ff", "b678ff"], "amount": 20, "size": 2.5, "speed": [2.4, 4.6],
+		"life": 0.34, "gravity": 1.2, "spread": 180.0, "flat": 0.85, "flash": 7.0, "ring": 0.45, "damping": 4.0},
+	# Perfect i-frame dodge flash: bright cyan-gold sparks.
+	"perfect_dodge": {"colors": ["ffffff", "7ef0ff", "ffd86b"], "amount": 18, "size": 2.5, "speed": [3.5, 6.2],
+		"life": 0.32, "gravity": -1.5, "spread": 180.0, "flat": 0.7, "flash": 8.0, "ring": 0.4},
 	# Tree chop: leaves that drift and wood chips that drop.
 	"wood": {"colors": ["9ccc65", "5f9a3e", "c39b61"], "amount": 12, "size": 2.0, "speed": [1.5, 3.2],
 		"life": 0.7, "gravity": -4.0, "spread": 120.0, "flat": 0.3, "flash": 0.0, "damping": 2.5},
 	# Mining: grey chunks with heavy gravity.
 	"stone": {"colors": ["c9d0d3", "8f9ca6", "5f6b73"], "amount": 11, "size": 2.5, "speed": [2.0, 4.0],
 		"life": 0.5, "gravity": -12.0, "spread": 110.0, "flat": 0.3, "flash": 0.0},
+	# Ore / crystal mining: metallic glint + sparks.
+	"ore": {"colors": ["fff4cc", "6ce6d4", "e09356"], "amount": 14, "size": 2.5, "speed": [2.4, 4.8],
+		"life": 0.42, "gravity": -8.0, "spread": 130.0, "flat": 0.35, "flash": 5.0},
+	# Building & repairing: warm hammer sparks + sawdust.
+	"build": {"colors": ["ffdf8a", "d49c5d", "9c6f42"], "amount": 12, "size": 2.0, "speed": [1.6, 3.4],
+		"life": 0.38, "gravity": -6.0, "spread": 140.0, "flat": 0.4, "flash": 4.0},
 	# Brado: a wide golden ring of pixels plus a rising column.
 	"brado": {"colors": ["fff0a8", "ffc53d", "e8902a"], "amount": 34, "size": 3.0, "speed": [5.0, 6.5],
 		"life": 0.55, "gravity": 0.0, "spread": 180.0, "flat": 1.0, "flash": 0.0, "damping": 6.0, "ring": 0.5},
+	# Arcanist Frost Nova: icy crystal pixel ring + upward frost shards.
+	"frost_nova": {"colors": ["ffffff", "8ce8ff", "4aa3e8"], "amount": 36, "size": 3.0, "speed": [4.5, 6.8],
+		"life": 0.52, "gravity": -1.5, "spread": 180.0, "flat": 0.95, "flash": 8.0, "damping": 4.5, "ring": 0.65},
+	# Druid Grove & Heal: emerald-gold rising life pixels.
+	"grove": {"colors": ["e6ffba", "72e06e", "3ba856"], "amount": 12, "size": 2.0, "speed": [1.4, 2.8],
+		"life": 0.55, "gravity": 1.8, "spread": 40.0, "flat": 0.15, "flash": 0.0, "damping": 1.5},
+	# Ranger Snare Trap snap: steel teeth sparks + scattered leaves.
+	"trap_snap": {"colors": ["fff3cc", "c2cdd6", "6aa84f"], "amount": 18, "size": 2.5, "speed": [2.8, 5.2],
+		"life": 0.36, "gravity": -7.0, "spread": 150.0, "flat": 0.5, "flash": 6.0},
+	# Ranged hits themed by class projectile.
+	"spell_hit": {"colors": ["ffffff", "9eeaff", "b57aff"], "amount": 14, "size": 2.5, "speed": [2.4, 4.8],
+		"life": 0.34, "gravity": -2.0, "spread": 180.0, "flat": 0.45, "flash": 7.0},
+	"arrow_hit": {"colors": ["ffffff", "ffe39e", "d49c54"], "amount": 10, "size": 2.0, "speed": [3.0, 5.5],
+		"life": 0.28, "gravity": -6.0, "spread": 95.0, "flat": 0.35, "flash": 5.5},
+	"thorn_hit": {"colors": ["d8ff99", "69d65a", "3c8f3e"], "amount": 12, "size": 2.0, "speed": [2.2, 4.4],
+		"life": 0.34, "gravity": -5.0, "spread": 140.0, "flat": 0.45, "flash": 5.0},
+	# Player hurt splash.
+	"hurt": {"colors": ["ffdfd6", "ff5a47", "a82020"], "amount": 14, "size": 2.5, "speed": [2.2, 4.8],
+		"life": 0.34, "gravity": -8.0, "spread": 180.0, "flat": 0.45, "flash": 6.0},
+	# Enemy ground slam / strike.
+	"enemy_slam": {"colors": ["d6c3a5", "967e63", "594b3d"], "amount": 14, "size": 2.5, "speed": [2.0, 4.2],
+		"life": 0.40, "gravity": -6.5, "spread": 180.0, "flat": 0.85, "flash": 0.0, "ring": 0.35},
+	"boss_slam": {"colors": ["f0d8ff", "b678ff", "756152"], "amount": 32, "size": 3.5, "speed": [4.2, 7.2],
+		"life": 0.52, "gravity": -5.0, "spread": 180.0, "flat": 0.9, "flash": 9.0, "ring": 0.8},
+	# Enemy death burst (dark rift ash + essence).
+	"enemy_death": {"colors": ["e5c2ff", "8e4ec6", "2e2336"], "amount": 22, "size": 3.0, "speed": [2.2, 5.2],
+		"life": 0.50, "gravity": 1.2, "spread": 180.0, "flat": 0.5, "flash": 7.0, "damping": 2.5},
+	"boss_death": {"colors": ["fff3b0", "c77dff", "4a286b"], "amount": 42, "size": 3.5, "speed": [3.8, 7.5],
+		"life": 0.65, "gravity": 1.6, "spread": 180.0, "flat": 0.6, "flash": 11.0, "ring": 0.9, "damping": 2.5},
 }
 
 
@@ -45,6 +89,14 @@ static func emit(parent: Node, at: Vector3, kind: String, facing := Vector3.ZERO
 		var column := recipe.duplicate()
 		column.merge({"amount": 14, "speed": [2.0, 3.5], "flat": 0.0, "spread": 18.0, "ring": 0.0, "gravity": -1.0, "size": 2.0}, true)
 		_spawn(parent, at + Vector3(0, 0.3, 0), column, Vector3.ZERO)
+	elif kind == "frost_nova":
+		var shards := recipe.duplicate()
+		shards.merge({"amount": 16, "speed": [2.8, 5.0], "flat": 0.1, "spread": 32.0, "ring": 0.0, "gravity": -5.0, "size": 2.0, "flash": 0.0}, true)
+		_spawn(parent, at + Vector3(0, 0.25, 0), shards, Vector3.ZERO)
+	elif kind == "blink":
+		var sparks := recipe.duplicate()
+		sparks.merge({"amount": 10, "speed": [1.8, 3.2], "flat": 0.0, "spread": 24.0, "ring": 0.0, "gravity": 1.6, "size": 2.0, "flash": 0.0}, true)
+		_spawn(parent, at + Vector3(0, 0.4, 0), sparks, Vector3.ZERO)
 
 
 static func _spawn(parent: Node, at: Vector3, recipe: Dictionary, facing: Vector3) -> void:
