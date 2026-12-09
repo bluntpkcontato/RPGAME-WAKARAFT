@@ -70,6 +70,10 @@ To verify local replication, run `godot --headless --path . --script res://tests
 
 Fixos na tela estão vida, habilidades, minimapa, horário, uma sugestão de exploração e a vida dos aliados. O menu `Esc` mostra o estoque e todas as sugestões. / The HUD shows health, abilities, the minimap, time, an exploration suggestion, and party health. `Esc` shows the stash and all suggestions.
 
+### Herói modular rigado (Blender 5.2) / Modular rigged hero
+
+Base de personagem modular (`assets/characters/modular_hero.glb`, gerada por `tools/blender/build_modular_hero.py` sobre o esqueleto CC0 do KayKit com 76 animações) compartilhada pelas 4 raças e 4 classes, garantindo que as armaduras (`Couro`, `Ferro`, `Rúnica`) e acessórios encaixem em qualquer personagem. Inclui abas **Corpo / Body** e **Rosto / Face** no lobby com olhos, cor dos olhos, orelhas (automáticas/humanas/pontudas/longas), nariz e bocas, além de shader estilizado (`shaders/character_palette.gdshader`). Ativo por padrão (`Projeto > Configurações > ecos_do_ermo/visual/modular_hero`); pressione `F7` em jogo ou use `-- --no-modular-hero` para alternar com o avatar procedural. Para estilizar peças externas (ex.: geradas por API 3D), veja `tools/blender/README.md`. Teste: `godot --headless --path . --script res://tests/modular_hero_smoke.gd` (capturas com `-- --capture` em `docs/art/`).
+
 ### Piloto: Guardião rigado / Rigged Guardian pilot
 
 Humano Guardião com o modelo KayKit (CC0, `assets/third_party/kaykit/guardian/`) e uma AnimationTree com parado, andar, correr, combo de 3 golpes, golpe carregado, bloqueio, esquiva, dano, queda, cortar, minerar, construir e reerguer. Ative em `Projeto > Configurações > ecos_do_ermo/visual/guardian_pilot`, com `-- --guardian-pilot` na linha de comando ou com `F6` em jogo para comparar com o avatar procedural. A velocidade de andar/correr segue a velocidade real para os pés não deslizarem (`walk_clip_speed`, `run_clip_speed` em `scripts/player/guardian_visual.gd`).

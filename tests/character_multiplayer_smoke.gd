@@ -4,10 +4,10 @@ const Catalog = preload("res://scripts/player/character_catalog.gd")
 const MAIN_SCENE := "res://scenes/world/main.tscn"
 const ROLES := ["host", "client1", "client2", "client3"]
 const PROFILES := {
-	"host": {"race": "dwarf", "class": "arcanist", "hair": "tied", "hair_color": "copper", "beard": "long", "skin": "brown", "outfit": "plum"},
-	"client1": {"race": "human", "class": "guardian", "hair": "bald", "hair_color": "black", "beard": "none", "skin": "fair", "outfit": "ember"},
-	"client2": {"race": "elf", "class": "ranger", "hair": "long", "hair_color": "silver", "beard": "none", "skin": "tan", "outfit": "slate"},
-	"client3": {"race": "orc", "class": "druid", "hair": "short", "hair_color": "chestnut", "beard": "trimmed", "skin": "deep", "outfit": "pine"},
+	"host": {"race": "dwarf", "class": "arcanist", "hair": "tied", "hair_color": "copper", "beard": "long", "skin": "brown", "outfit": "plum", "eyes": "wise", "eye_color": "amber", "ears": "human", "nose": "broad", "mouth": "stern"},
+	"client1": {"race": "human", "class": "guardian", "hair": "bald", "hair_color": "black", "beard": "none", "skin": "fair", "outfit": "ember", "eyes": "standard", "eye_color": "blue", "ears": "auto", "nose": "straight", "mouth": "neutral"},
+	"client2": {"race": "elf", "class": "ranger", "hair": "long", "hair_color": "silver", "beard": "none", "skin": "tan", "outfit": "slate", "eyes": "bright", "eye_color": "green", "ears": "long", "nose": "pointed", "mouth": "smile"},
+	"client3": {"race": "orc", "class": "druid", "hair": "short", "hair_color": "chestnut", "beard": "trimmed", "skin": "deep", "outfit": "pine", "eyes": "fierce", "eye_color": "crimson", "ears": "pointed", "nose": "broad", "mouth": "fangs"},
 }
 
 

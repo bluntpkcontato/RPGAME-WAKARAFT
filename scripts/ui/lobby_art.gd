@@ -104,6 +104,19 @@ class Icon:
 			"outfit":
 				draw_colored_polygon(_pts(p, [[8, 3], [10, 5], [14, 5], [16, 3], [22, 7], [19.5, 11.5], [17, 10], [17, 21], [7, 21], [7, 10], [4.5, 11.5], [2, 7]]), c)
 				draw_line(p.call(7, 15), p.call(17, 15), dark, 1.4 * s)
+			"eyes", "eye_color":
+				draw_colored_polygon(_pts(p, [[2, 12], [7, 7], [17, 7], [22, 12], [17, 17], [7, 17]]), c)
+				draw_circle(p.call(12, 12), 4.0 * s, dark)
+				draw_circle(p.call(12, 12), 2.1 * s, c if kind == "eye_color" else EMERALD)
+			"ears":
+				draw_colored_polygon(_pts(p, [[6, 19], [6, 9], [11, 5], [21, 5], [15, 13], [12, 19]]), c)
+				draw_line(p.call(9, 14), p.call(14, 9), dark, 1.4 * s)
+			"nose":
+				draw_colored_polygon(_pts(p, [[11, 4], [14, 4], [17, 16], [13, 19], [8, 17]]), c)
+			"mouth":
+				draw_line(p.call(5, 11), p.call(9, 15), c, 2.2 * s)
+				draw_line(p.call(9, 15), p.call(15, 15), c, 2.2 * s)
+				draw_line(p.call(15, 15), p.call(19, 11), c, 2.2 * s)
 			"ip":
 				for pair: Array in [[[12, 6], [5, 18]], [[12, 6], [19, 18]], [[5, 18], [19, 18]]]:
 					draw_line(p.call(pair[0][0], pair[0][1]), p.call(pair[1][0], pair[1][1]), c, 1.8 * s)

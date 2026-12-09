@@ -12,7 +12,14 @@ const FIELD_LABELS := {
 	"beard": "Barba / Beard",
 	"skin": "Pele / Skin",
 	"outfit": "Roupa / Outfit",
+	"eyes": "Olhos / Eyes",
+	"eye_color": "Cor dos olhos / Eye color",
+	"ears": "Orelhas / Ears",
+	"nose": "Nariz / Nose",
+	"mouth": "Boca / Mouth",
 }
+const BODY_FIELDS := ["race", "class", "hair", "hair_color", "beard", "skin", "outfit"]
+const FACE_FIELDS := ["eyes", "eye_color", "ears", "nose", "mouth"]
 
 @onready var _fields: GridContainer = %Fields
 @onready var _avatar: Avatar = %CharacterAvatar
@@ -22,11 +29,14 @@ const FIELD_LABELS := {
 @onready var name_slot: VBoxContainer = %NameSlot
 
 var _pickers: Dictionary = {}
+var _rows: Dictionary = {}
+var _tab_buttons: Dictionary = {}
+var _active_tab := "body"
 var _info: Label
 
 
 func _ready() -> void:
-	_camera.look_at(Vector3(0, 0.74, 0))
+	_camera.look_at(Vector3(0, 0.78, 0))
 	_rotate_left.pressed.connect(_avatar.rotate_y.bind(TAU / 8.0))
 	_rotate_right.pressed.connect(_avatar.rotate_y.bind(-TAU / 8.0))
 	_frame_preview()
@@ -34,8 +44,10 @@ func _ready() -> void:
 		var icon := LobbyArt.Icon.new("rotate_left" if button == _rotate_left else "rotate_right", 22.0)
 		button.add_child(icon)
 		icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	_build_tabs()
 	for field: String in FIELD_LABELS:
 		_add_picker(field)
+	_set_tab("body")
 	_info = Label.new()
 	_info.name = "BuildInfo"
 	_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -69,6 +81,65 @@ func _frame_preview() -> void:
 	frame.reparent(arch, false)
 
 
+func _build_tabs() -> void:
+	var tabs := HBoxContainer.new()
+	tabs.name = "AppearanceTabs"
+	tabs.add_theme_constant_override("separation", 8)
+	var specs := [
+		["body", "Corpo / Body"],
+		["face", "Rosto / Face"],
+	]
+	for spec in specs:
+		var key: String = spec[0]
+		var button := Button.new()
+		button.name = key.capitalize() + "Tab"
+		button.text = spec[1]
+		button.toggle_mode = true
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size = Vector2(0, 30)
+		button.add_theme_font_size_override("font_size", 14)
+		button.pressed.connect(_set_tab.bind(key))
+		tabs.add_child(button)
+		_tab_buttons[key] = button
+	var fields_idx := _fields.get_index()
+	$RightColumn.add_child(tabs)
+	$RightColumn.move_child(tabs, fields_idx)
+
+
+func _set_tab(tab: String) -> void:
+	_active_tab = tab
+	for key: String in _tab_buttons:
+		var btn: Button = _tab_buttons[key]
+		var active := key == tab
+		btn.set_pressed_no_signal(active)
+		btn.modulate = Color(1.0, 0.96, 0.82) if active else Color(0.62, 0.68, 0.66)
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#b88635") if active else Color("#1c3234")
+		style.border_color = Color("#f2d07b") if active else Color("#3c5b59")
+		style.set_border_width_all(2 if active else 1)
+		style.set_corner_radius_all(6)
+		btn.add_theme_stylebox_override("normal", style)
+		btn.add_theme_stylebox_override("pressed", style)
+		btn.add_theme_stylebox_override("hover", style)
+		btn.add_theme_color_override("font_color", Color("#19130b") if active else Color("#c8d6d0"))
+		btn.add_theme_color_override("font_pressed_color", Color("#19130b") if active else Color("#c8d6d0"))
+		btn.add_theme_color_override("font_hover_color", Color("#19130b") if active else Color("#e6f0ec"))
+	var visible_fields: Array = BODY_FIELDS if tab == "body" else FACE_FIELDS
+	for field: String in _pickers:
+		var show := field in visible_fields
+		(_rows[field] as Control).visible = show
+		(_pickers[field] as Control).visible = show
+	# Smoothly frame the head on the Face tab (orthogonal camera faces +Z from -Z).
+	if tab == "face":
+		_camera.position = Vector3(0.55, 1.52, -3.6)
+		_camera.size = 0.92
+		_camera.look_at(Vector3(0.0, 1.24, 0.0))
+	else:
+		_camera.position = Vector3(2.0, 2.15, -4.0)
+		_camera.size = 2.05
+		_camera.look_at(Vector3(0.0, 0.78, 0.0))
+
+
 func _add_picker(field: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -90,14 +161,16 @@ func _add_picker(field: String) -> void:
 	picker.select(0)
 	picker.item_selected.connect(_update_preview)
 	_fields.add_child(picker)
+	_rows[field] = row
 	_pickers[field] = picker
 
 
-## Colored squares next to skin, hair color and outfit options.
+## Colored squares next to skin, hair color, eye color and outfit options.
 func _refresh_swatches(profile: Dictionary) -> void:
 	var tables := {
 		"skin": Catalog.ORC_SKIN_COLORS if profile.get("race") == "orc" else Catalog.SKIN_COLORS,
 		"hair_color": Catalog.HAIR_COLORS,
+		"eye_color": Catalog.EYE_COLORS,
 		"outfit": Catalog.OUTFIT_COLORS,
 	}
 	for field: String in tables:

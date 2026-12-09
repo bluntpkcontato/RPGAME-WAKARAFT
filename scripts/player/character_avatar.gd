@@ -6,10 +6,15 @@ extends Node3D
 const Catalog = preload("res://scripts/player/character_catalog.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const GuardianVisual = preload("res://scripts/player/guardian_visual.gd")
+const ModularHeroVisual = preload("res://scripts/player/modular_hero_visual.gd")
 ## Experimental rigged Guardian (KayKit). Project Settings > ecos_do_ermo/visual/guardian_pilot,
 ## `-- --guardian-pilot` on the command line, or F6 in game to compare with the procedural avatar.
 var pilot_enabled: bool = bool(ProjectSettings.get_setting("ecos_do_ermo/visual/guardian_pilot", false)) or OS.get_cmdline_user_args().has("--guardian-pilot")
 var _pilot: Node3D
+## Modular Blender 5.2 rigged hero (all 4 races/classes + facial customization + fitted armor).
+## Toggle via Project Settings > ecos_do_ermo/visual/modular_hero, `--no-modular-hero`, or F7.
+var modular_enabled: bool = (bool(ProjectSettings.get_setting("ecos_do_ermo/visual/modular_hero", true)) or OS.get_cmdline_user_args().has("--modular-hero")) and not OS.get_cmdline_user_args().has("--no-modular-hero")
+var _modular: Node3D
 ## Horizontal speed in m/s, used by the rigged pilot to keep feet planted.
 var ground_speed := 0.0
 var _hold := 0.0
@@ -80,6 +85,7 @@ var _party_color := _material("#cc9a62")
 var _leather := _material("#54382b")
 var _boots := _material("#302c2a")
 var _hair_material := _material("#48312a")
+var _eye_material := _material("#302c2a")
 var _brass := _material("#bc9254", 0.18)
 var _steel := _material("#859ba7", 0.24)
 var _steel_dark := _material("#435460", 0.18)
@@ -111,6 +117,8 @@ func set_armor_tier(tier: int) -> void:
 	_armor_tier = clampi(tier, 0, _armor_layers.size())
 	for i in _armor_layers.size():
 		_armor_layers[i].visible = i + 1 == _armor_tier
+	if _modular != null:
+		_modular.set_armor_tier(_armor_tier)
 
 
 func _build_armor_layers() -> void:
@@ -139,16 +147,29 @@ func _build_armor_layers() -> void:
 
 func _process(delta: float) -> void:
 	var use_pilot: bool = pilot_enabled and profile.get("race") == "human" and profile.get("class") == "guardian"
+	var use_modular: bool = modular_enabled and not use_pilot
 	if use_pilot and _pilot == null:
 		_pilot = GuardianVisual.new()
 		_pilot.name = "GuardianPilot"
 		add_child(_pilot)
-	_body.visible = not use_pilot
+	if use_modular and _modular == null:
+		_modular = ModularHeroVisual.new()
+		_modular.name = "ModularHero"
+		add_child(_modular)
+		_modular.apply_profile(profile)
+		_modular.set_armor_tier(_armor_tier)
+		_modular.set_party_color(_party_color.albedo_color)
+	_body.visible = not use_pilot and not use_modular
 	if _pilot != null:
 		_pilot.visible = use_pilot
 		_pilot.ratio = _motion_ratio
 		_pilot.ground_speed = ground_speed
 		_pilot.fallen = _downed
+	if _modular != null:
+		_modular.visible = use_modular
+		_modular.ratio = _motion_ratio
+		_modular.ground_speed = ground_speed
+		_modular.fallen = _downed
 	_hold = maxf(0.0, _hold - delta)
 	if not is_visible_in_tree():
 		return
@@ -287,12 +308,17 @@ func set_profile(requested: Dictionary) -> void:
 
 func set_party_color(color: Color) -> void:
 	_party_color.albedo_color = color
+	if _modular != null:
+		_modular.set_party_color(color)
 
 
 ## Plays a short pose layered over the walk cycle. step selects combo variants.
 func play_action(action: String, step := 0, length := -1.0) -> void:
+	var resolved_len := length if length > 0.0 else float(ACTION_LENGTHS.get(action, 0.5))
 	if _pilot != null and _pilot.visible:
-		_pilot.action(action, step, length if length > 0 else float(ACTION_LENGTHS.get(action, 0.5)))
+		_pilot.action(action, step, resolved_len)
+	elif _modular != null and _modular.visible:
+		_modular.action(action, step, resolved_len)
 	if action == "mine":
 		_pick_head.albedo_color = [Color("#888f98"), Color("#bd733c"), Color("#b3c0c9")][clampi(step, 0, 2)]
 	if not ACTION_LENGTHS.has(action):
@@ -308,6 +334,8 @@ func hit_stop(seconds: float) -> void:
 	_hold = maxf(_hold, seconds)
 	if _pilot != null and _pilot.visible:
 		_pilot.hit_stop(seconds)
+	if _modular != null and _modular.visible:
+		_modular.hit_stop(seconds)
 
 
 func set_downed(value: bool) -> void:
@@ -317,14 +345,23 @@ func set_downed(value: bool) -> void:
 func flash(color := Color(1, 0.2, 0.15), strength := 1.0) -> void:
 	_flash_color = color
 	_flash = strength
+	if _modular != null and _modular.visible:
+		_modular.flash(color, strength)
 
 
 func get_action() -> String:
 	return _action
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F6:
-		pilot_enabled = not pilot_enabled
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F6:
+			pilot_enabled = not pilot_enabled
+			if not pilot_enabled:
+				modular_enabled = false
+		elif event.keycode == KEY_F7:
+			modular_enabled = not modular_enabled
+			if modular_enabled:
+				pilot_enabled = false
 
 
 # --- Poses -------------------------------------------------------------------
@@ -418,6 +455,7 @@ func _apply_profile() -> void:
 	_body.scale = _body_scale
 	_torso.scale.x = guardian_shoulders if class_id == "guardian" else 1.0
 	_skin.albedo_color = Catalog.skin_color(profile)
+	_eye_material.albedo_color = Catalog.eye_color(profile)
 	_hair_material.albedo_color = Catalog.HAIR_COLORS.get(profile.get("hair_color", "chestnut"), Color("#48312a"))
 	_cloth.albedo_color = Catalog.OUTFIT_COLORS[profile["outfit"]]
 	_cloth_dark.albedo_color = _cloth.albedo_color.darkened(0.39)
@@ -427,14 +465,17 @@ func _apply_profile() -> void:
 		_hair[option].visible = option == profile["hair"] and not (hooded and option != "long")
 	for option: String in _beard:
 		_beard[option].visible = option == profile["beard"]
+	var ear_kind := Catalog.resolved_ears(profile)
 	for option: String in _ears:
-		_ears[option].visible = option == ("pointed" if race == "elf" else "orc" if race == "orc" else "round")
-	_tusks.visible = race == "orc"
-	_orc_brow.visible = race == "orc"
+		_ears[option].visible = option == ("pointed" if ear_kind == "long" else "orc" if ear_kind == "pointed" else "round")
+	_tusks.visible = race == "orc" or profile.get("mouth") == "fangs"
+	_orc_brow.visible = race == "orc" or profile.get("eyes") == "fierce"
 	for id: String in _class_gear:
 		for node: Node3D in _class_gear[id]:
 			node.visible = id == class_id
 			node.set_meta("class_visible", id == class_id)
+	if _modular != null:
+		_modular.apply_profile(profile)
 
 
 func _class_visible(class_id: String) -> bool:
@@ -495,7 +536,7 @@ func _build_head() -> void:
 		elf_ear.scale = Vector3(1.0, 1.0, 0.45)
 		var orc_ear := LowPoly.limb(orc_ears, _skin, Vector3(side * 0.16, 0.12, 0.02), Vector3(side * 0.27, 0.22, 0.06), 0.045, 0.01, 4)
 		orc_ear.scale = Vector3(1.0, 1.0, 0.55)
-		var eye := _box(_head, _boots, Vector3(0.032, 0.023, 0.027), Vector3(side * 0.068, 0.184, -0.151))
+		var eye := _box(_head, _eye_material, Vector3(0.032, 0.023, 0.027), Vector3(side * 0.068, 0.184, -0.151))
 		eye.rotation_degrees.y = -side * 21.0
 		var brow := _box(_head, _hair_material, Vector3(0.052, 0.013, 0.02), Vector3(side * 0.069, 0.218, -0.147))
 		brow.rotation_degrees = Vector3(0, -side * 21.0, side * 8.0)

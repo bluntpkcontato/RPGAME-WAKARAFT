@@ -29,6 +29,7 @@ window/stretch/mode="canvas_items"
 [ecos_do_ermo]
 
 visual/guardian_pilot=false
+visual/modular_hero=true
 
 [input]
 
