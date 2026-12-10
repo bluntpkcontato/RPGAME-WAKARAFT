@@ -1,0 +1,28 @@
+{
+ "hero": "wolf",
+ "cell": [
+  176,
+  128
+ ],
+ "baseline": 116,
+ "height_px": 44,
+ "soft": true,
+ "actions": [
+  "attack",
+  "walk"
+ ],
+ "sequences": {
+  "walk": [
+   0,
+   1
+  ],
+  "attack": [
+   0,
+   1
+  ]
+ },
+ "rows": {
+  "attack": 2,
+  "walk": 2
+ }
+}

@@ -3,8 +3,14 @@ extends Node
 const CharacterCatalog = preload("res://scripts/player/character_catalog.gd")
 const DEFAULT_PORT: int = 7000
 const MAX_PLAYERS: int = 4
+## Each computer keeps one random id, so a world can recognize the player
+## behind a character even after a rename. Only the host ever sees it.
+const PLAYER_ID_PATH := "user://player_id.cfg"
 
 signal session_started(is_host: bool)
+## Emitted while the connection is still open, right before leaving: the host
+## saves the world here.
+signal session_ending
 signal session_ended(reason: String)
 signal connection_failed(reason: String)
 signal player_joined(peer_id: int, info: Dictionary)
@@ -16,6 +22,8 @@ var local_player_name: String = "Aventureiro"
 var _local_character: Dictionary = {}
 var current_port: int = DEFAULT_PORT
 var _is_session_active: bool = false
+var _player_uids: Dictionary = {} # host only: {peer_id: uid}
+var _local_uid := ""
 
 
 func _ready() -> void:
@@ -49,6 +57,8 @@ func host_game(
 	local_player_name = _sanitize_name(player_name, "Host")
 	_is_session_active = true
 	players.clear()
+	_player_uids.clear()
+	_player_uids[1] = local_uid()
 
 	var host_info := {
 		"name": local_player_name,
@@ -93,6 +103,8 @@ func join_game(
 
 func leave_game(reason: String = "") -> void:
 	var was_active := _is_session_active
+	if was_active:
+		session_ending.emit()
 	_is_session_active = false
 
 	if multiplayer.multiplayer_peer != null and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
@@ -100,6 +112,7 @@ func leave_game(reason: String = "") -> void:
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 
 	players.clear()
+	_player_uids.clear()
 	players_changed.emit({})
 	if was_active:
 		session_ended.emit(reason)
@@ -109,6 +122,35 @@ func get_player_info(peer_id: int) -> Dictionary:
 	return players.get(peer_id, {})
 
 
+## The computer id a peer sent when it joined (host only; "" if unknown).
+func player_uid(peer_id: int) -> String:
+	return _player_uids.get(peer_id, "")
+
+
+## This computer's id, created on first use and kept in user://.
+func local_uid() -> String:
+	if not _local_uid.is_empty():
+		return _local_uid
+	var config := ConfigFile.new()
+	if config.load(PLAYER_ID_PATH) == OK:
+		_local_uid = _clean_uid(str(config.get_value("player", "id", "")))
+	if _local_uid.is_empty():
+		_local_uid = Crypto.new().generate_random_bytes(16).hex_encode()
+		config.set_value("player", "id", _local_uid)
+		config.save(PLAYER_ID_PATH)
+	return _local_uid
+
+
+static func _clean_uid(raw: String) -> String:
+	var uid := raw.strip_edges().to_lower()
+	if uid.length() < 8 or uid.length() > 64:
+		return ""
+	for c in uid:
+		if not c in "0123456789abcdef":
+			return ""
+	return uid
+
+
 func _on_peer_disconnected(peer_id: int) -> void:
 	if not multiplayer.is_server():
 		return
@@ -116,6 +158,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if players.has(peer_id):
 		players.erase(peer_id)
 		player_left.emit(peer_id)
+		_player_uids.erase(peer_id)
 		_sync_after_disconnect.call_deferred()
 
 
@@ -132,7 +175,7 @@ func _sync_after_disconnect() -> void:
 func _on_connected_to_server() -> void:
 	_is_session_active = true
 	session_started.emit(false)
-	_register_player_on_server.rpc_id(1, local_player_name, _local_character)
+	_register_player_on_server.rpc_id(1, local_player_name, _local_character, local_uid())
 
 
 func _on_connection_failed() -> void:
@@ -147,7 +190,7 @@ func _on_server_disconnected() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _register_player_on_server(requested_name: String, requested_character: Dictionary) -> void:
+func _register_player_on_server(requested_name: String, requested_character: Dictionary, uid := "") -> void:
 	if not multiplayer.is_server():
 		return
 
@@ -166,6 +209,7 @@ func _register_player_on_server(requested_name: String, requested_character: Dic
 		"character": CharacterCatalog.normalize(requested_character),
 	}
 	players[sender_id] = info
+	_player_uids[sender_id] = _clean_uid(uid)
 	player_joined.emit(sender_id, info)
 	_sync_players.rpc(players)
 

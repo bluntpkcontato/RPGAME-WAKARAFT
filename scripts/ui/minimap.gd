@@ -6,7 +6,7 @@ class_name Minimap
 const GameData = preload("res://scripts/game/game_data.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 
-const WORLD_RADIUS := 100.0
+const WORLD_RADIUS := 225.0
 const PLAYER_COLORS: Array[Color] = [
 	Color(0.24, 0.65, 1.0, 1.0),
 	Color(0.26, 0.85, 0.52, 1.0),
@@ -16,6 +16,7 @@ const PLAYER_COLORS: Array[Color] = [
 
 var _director: Node
 var _trail_points: PackedVector3Array = PackedVector3Array()
+var _routes: Array[PackedVector3Array] = []
 var _north_label: Label
 
 
@@ -45,6 +46,10 @@ func _process(_delta: float) -> void:
 			var pts: Variant = trail.get("centerline")
 			if pts is PackedVector3Array:
 				_trail_points = pts
+	if _routes.is_empty() and get_tree().current_scene != null:
+		var frontier := get_tree().current_scene.get_node_or_null("Frontier")
+		if frontier != null:
+			_routes = frontier.call("map_routes")
 	queue_redraw()
 
 
@@ -73,14 +78,20 @@ func _draw() -> void:
 	draw_circle(center, radius * 0.78, Color(0.22, 0.34, 0.19, 0.96))
 
 	# Dirt trail silhouette.
+	var paths := _routes.duplicate()
 	if _trail_points.size() >= 2:
+		paths.append(_trail_points)
+	for path: PackedVector3Array in paths:
 		var poly := PackedVector2Array()
-		for p: Vector3 in _trail_points:
+		for p: Vector3 in path:
 			poly.append(_world_to_map(p, center, radius))
-		draw_polyline(poly, Color(0.58, 0.44, 0.28, 0.82), 5.0, true)
-	var river := PackedVector2Array([_world_to_map(Vector3(-45, 0, -69), center, radius), _world_to_map(Vector3(-45, 0, 69), center, radius)])
+		draw_polyline(poly, Color(0.64, 0.54, 0.36, 0.82), 2.1, true)
+	var bank := GameData.WORLD_HALF_EXTENTS.y
+	var river := PackedVector2Array([_world_to_map(Vector3(-45, 0, -bank), center, radius), _world_to_map(Vector3(-45, 0, bank), center, radius)])
 	draw_polyline(river, Color("#54949f"), 4.0, true)
 	for landmark: String in GameData.MAP_LANDMARKS:
+		if landmark.begins_with("Ponte"):
+			continue
 		var icon := _world_to_map(GameData.MAP_LANDMARKS[landmark], center, radius)
 		draw_circle(icon, 2.8, UiTheme.GOLD)
 		draw_string(get_theme_default_font(), icon + Vector2(-9, -5), landmark.get_slice(" / ", 0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UiTheme.TEXT)
@@ -104,6 +115,11 @@ func _draw() -> void:
 				var rp := _world_to_map(rpos, center, radius)
 				draw_circle(rp, 5.2, Color(0.68, 0.35, 1.0, 0.35))
 				draw_circle(rp, 3.0, Color(0.84, 0.55, 1.0, 0.95))
+		elif _local_perks().get("rift_sense", false):
+			# Arcanists feel where the rifts will tear open, even by day.
+			for rpos: Vector3 in _director.call("rift_positions"):
+				var rp := _world_to_map(rpos, center, radius)
+				draw_arc(rp, 4.2, 0.0, TAU, 16, Color(0.84, 0.55, 1.0, 0.55), 1.4, true)
 
 	# Camp hearth.
 	var hp := _world_to_map(GameData.HEARTH_POS, center, radius)
@@ -117,6 +133,10 @@ func _draw() -> void:
 		var ep := _world_to_map((enemy as Node3D).global_position, center, radius)
 		var is_boss := str(enemy.get("kind")) == "troll"
 		draw_circle(ep, 4.6 if is_boss else 2.6, Color(0.92, 0.26, 0.95, 1.0) if is_boss else Color(0.95, 0.26, 0.24, 0.95))
+		if _tracked(enemy as Node3D):
+			# Rangers track prey close by: a pale ring that pulses.
+			var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+			draw_arc(ep, 5.0 + pulse * 1.5, 0.0, TAU, 14, Color(0.78, 1.0, 0.62, 0.5 + pulse * 0.4), 1.3, true)
 
 	# Players (J1..J4).
 	for player: Node in get_tree().get_nodes_in_group("players"):
@@ -135,8 +155,28 @@ func _draw() -> void:
 	draw_arc(center, radius - 2.0, 0.0, TAU, 48, UiTheme.GOLD_DIM, 1.2, true)
 
 	# North badge on top rim (label child renders crisp "N" glyph).
-	var n_pos := Vector2(center.x, center.y - radius - 1.0)
+	var n_pos := center + Vector2(-1, -1).normalized() * (radius + 1.0)
 	draw_circle(n_pos, 10.0, Color(0.11, 0.16, 0.18, 0.98))
 	draw_arc(n_pos, 10.0, 0.0, TAU, 24, UiTheme.GOLD, 1.8, true)
 	if _north_label != null:
 		_north_label.position = n_pos - Vector2(10.0, 10.0)
+
+
+func _local_player() -> Node3D:
+	for player: Node in get_tree().get_nodes_in_group("players"):
+		if player.is_multiplayer_authority():
+			return player as Node3D
+	return null
+
+
+func _local_perks() -> Dictionary:
+	var me := _local_player()
+	return GameData.class_perks(str(me.get("class_id"))) if me != null else {}
+
+
+func _tracked(enemy: Node3D) -> bool:
+	var me := _local_player()
+	if me == null:
+		return false
+	var reach := float(GameData.class_perks(str(me.get("class_id"))).get("track_radius", 0.0))
+	return reach > 0.0 and enemy.global_position.distance_to(me.global_position) <= reach

@@ -1,0 +1,43 @@
+{
+ "enemy": "wolf",
+ "cell": [
+  132,
+  96
+ ],
+ "baseline": 88,
+ "height_px": 46,
+ "directions": [
+  "S",
+  "SW",
+  "W",
+  "NW",
+  "N",
+  "NE",
+  "E",
+  "SE"
+ ],
+ "actions": [
+  "bite",
+  "hit",
+  "howl",
+  "idle",
+  "run",
+  "walk",
+  "windup"
+ ],
+ "sequences": {
+  "run": [
+   0,
+   1
+  ]
+ },
+ "rows": {
+  "bite": 1,
+  "hit": 1,
+  "howl": 1,
+  "idle": 1,
+  "run": 2,
+  "walk": 1,
+  "windup": 1
+ }
+}

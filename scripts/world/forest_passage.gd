@@ -14,6 +14,9 @@ extends Node3D
 const MeshBuilder = preload("res://scripts/world/woodland_meshes.gd")
 const Woodland = preload("res://scripts/world/woodland.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
+const PassageNatureAssets = preload("res://scripts/world/nature_assets.gd")
+const Stylized = preload("res://scripts/world/stylized_nature.gd")
+const ResourceNode = preload("res://scripts/world/resource_node.gd")
 
 @export var world_seed := 7310
 
@@ -438,9 +441,14 @@ func _stretch_points(step: float) -> Array:
 
 func _build_bend_stones() -> void:
 	var builder := MeshBuilder.new()
-	var mossy := builder.build(&"MossyStone", world_seed + 11, moss_color)
-	var plain := builder.build(&"Stone", world_seed + 23, moss_color)
-	var mat := _vertex_mat("vertex_stone", Color(1, 1, 1))
+	var mossy: Mesh = builder.build(&"MossyStone", world_seed + 11, moss_color)
+	var plain: Mesh = builder.build(&"Stone", world_seed + 23, moss_color)
+	var mat: Material = _vertex_mat("vertex_stone", Color(1, 1, 1))
+	if Stylized.available():
+		# Trail-side stones: mossy Quaternius rocks, same footprint.
+		mossy = Stylized.rock(1, Vector3(1.45, 0.78, 1.15), false, Color("#b9c39a"))
+		plain = Stylized.rock(2, Vector3(1.45, 0.78, 1.15), false, Color("#c9c1ad"))
+		mat = null
 	var root := Node3D.new()
 	root.name = "BendStones"
 	add_child(root)
@@ -466,6 +474,8 @@ func _build_bend_stones() -> void:
 				stone.material_override = mat
 				stone.transform = Transform3D(Basis.from_euler(Vector3(_jitter(0.1), _rng.randf() * TAU, _jitter(0.1))).scaled(Vector3.ONE * size), Vector3(spot.x, -0.02, spot.y))
 				root.add_child(stone)
+				if not Engine.is_editor_hint():
+					ResourceNode.wrap_visual(stone, "stone", "BendRock%d_%d_%d" % [i, int(side), k], null, Vector3.ZERO, 1)
 
 
 func _build_flagstones() -> void:
@@ -558,10 +568,10 @@ func _build_vegetation() -> void:
 					var s := _rng.randf_range(0.62, 1.05)
 					shrubs.append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * s), Vector3(spot.x, 0, spot.y)))
 
-	_multimesh("GrassTufts", _tuft_mesh(), tufts, _vertex_mat("grass", Color.WHITE, true), false)
+	_multimesh("GrassTufts", PassageNatureAssets.new().get_mesh("grass_large.glb", 1.0), tufts, null, false)
 	for i in flowers.size():
 		_multimesh("Flowers%d" % i, _flower_mesh(flower_colors[i]), flowers[i], _vertex_mat("flower", Color.WHITE, true), false)
-	_multimesh("Shrubs", MeshBuilder.new().build(&"Shrub", world_seed + 3, grass_color.lerp(Color("#55703f"), 0.5)), shrubs, _vertex_mat("vertex_stone", Color.WHITE), true)
+	_multimesh("Shrubs", Stylized.mesh("Bush_Common", 0.65, false), shrubs, null, true)
 
 
 func _multimesh(node_name: String, mesh: Mesh, frames: Array, mat: Material, shadows: bool) -> void:

@@ -4,11 +4,14 @@ extends RefCounted
 ## the same shape can be reused as a blueprint.
 
 const LowPoly = preload("res://scripts/core/low_poly.gd")
+const Data = preload("res://scripts/game/game_data.gd")
 
 
 ## Returns {"shape": Shape3D or null, "offset": Vector3, "light": OmniLight3D or null}.
 static func build(kind: String, root: Node3D, data: Dictionary, ghost: bool) -> Dictionary:
 	match kind:
+		"ramp":
+			return _ramp(root)
 		"wall":
 			return _wall(root, float(data.get("length", 4.0)))
 		"torch":
@@ -29,7 +32,34 @@ static func build(kind: String, root: Node3D, data: Dictionary, ghost: bool) -> 
 			return _beacon(root, ghost)
 		"forge":
 			return _forge(root, ghost)
+		"alchemy":
+			return _alchemy(root, ghost)
 	return {"shape": null, "offset": Vector3.ZERO, "light": null}
+
+
+static func _ramp(root: Node3D) -> Dictionary:
+	var wood := LowPoly.material("#aa8054")
+	var weathered := LowPoly.material("#8d6848")
+	var beam := LowPoly.material("#5b4230")
+	var height := Data.RAMP_HEIGHT
+	var length := Data.RAMP_LENGTH
+	var angle := rad_to_deg(atan2(height, length))
+	# Local +Z is the low entrance; -Z meets the ledge. Smooth collision
+	# underneath the planks lets the controller walk up without jumping steps.
+	for i in 20:
+		var t := (float(i) + 0.5) / 20.0
+		LowPoly.box(root, weathered if i % 3 == 0 else wood, Vector3(2.4, 0.09, length / 20.0 * 1.06), Vector3(0, height * t - 0.04, length * (0.5 - t)), Vector3(angle, 0, 0))
+	for side: float in [-1.0, 1.0]:
+		LowPoly.box(root, beam, Vector3(0.14, 0.16, Vector2(length, height).length()), Vector3(side * 1.07, height * 0.5 - 0.15, 0), Vector3(angle, 0, 0))
+		for t: float in [0.33, 0.66, 1.0]:
+			LowPoly.box(root, beam, Vector3(0.15, height * t, 0.15), Vector3(side * 1.07, height * t * 0.5, length * (0.5 - t)))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = PackedVector3Array([
+		Vector3(-1.2, 0, length * 0.5), Vector3(1.2, 0, length * 0.5),
+		Vector3(-1.2, 0, -length * 0.5), Vector3(1.2, 0, -length * 0.5),
+		Vector3(-1.2, height, -length * 0.5), Vector3(1.2, height, -length * 0.5),
+	])
+	return {"shape": shape, "offset": Vector3.ZERO, "light": null}
 
 
 static func _cabin(root: Node3D, ghost: bool) -> Dictionary:
@@ -186,6 +216,51 @@ static func _workbench(root: Node3D) -> Dictionary:
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.32, 0.97, 0.96)
 	return {"shape": shape, "offset": Vector3(0, 0.47, 0), "light": null}
+
+
+## Potion bench: the Kenney workbench as the table, a bubbling cauldron on a
+## small Kenney fire pit beside it and glowing bottles (red cure, orange
+## strength, blue defense) on the top. No potion model exists in the project.
+static func _alchemy(root: Node3D, ghost: bool) -> Dictionary:
+	var bench: Node3D = preload("res://assets/third_party/kenney/survival-kit/workbench.glb").instantiate()
+	bench.scale = Vector3.ONE * 4.0
+	bench.position = Vector3(-0.28, 0, 0)
+	root.add_child(bench)
+	var glow := 0.0 if ghost else 0.9
+	var bottles := [["#e2384a", Vector3(-0.62, 0.97, 0.08), 0.11], ["#ff8a2a", Vector3(-0.36, 0.97, -0.14), 0.13], ["#3f8cff", Vector3(-0.1, 0.97, 0.1), 0.1]]
+	var cork := LowPoly.material("#a27a4c")
+	for spec: Array in bottles:
+		var bottle := LowPoly.loft(root, LowPoly.material(spec[0], 0.0, glow), [
+			Vector4(0.0, 0.03, 0.03, 0), Vector4(0.02, spec[2], spec[2], 0), Vector4(spec[2] * 1.6, spec[2] * 1.05, spec[2] * 1.05, 0),
+			Vector4(spec[2] * 2.3, 0.04, 0.04, 0), Vector4(spec[2] * 2.9, 0.035, 0.035, 0)], 8)
+		bottle.position = spec[1]
+		LowPoly.box(root, cork, Vector3(0.06, 0.06, 0.06), spec[1] + Vector3(0, spec[2] * 3.0, 0))
+	var pit: Node3D = preload("res://assets/third_party/kenney/survival-kit/campfire-pit.glb").instantiate()
+	pit.scale = Vector3.ONE * 1.6
+	pit.position = Vector3(0.62, 0, 0.05)
+	root.add_child(pit)
+	var iron := LowPoly.material("#3b3d42", 0.6)
+	var pot := LowPoly.loft(root, iron, [
+		Vector4(0.12, 0.14, 0.14, 0), Vector4(0.2, 0.3, 0.3, 0), Vector4(0.42, 0.34, 0.34, 0),
+		Vector4(0.62, 0.29, 0.29, 0), Vector4(0.66, 0.31, 0.31, 0)], 10)
+	pot.position = Vector3(0.62, 0, 0.05)
+	var brew := LowPoly.material("#7be04a", 0.0, glow * 1.4)
+	LowPoly.loft(root, brew, [Vector4(0.6, 0.27, 0.27, 0), Vector4(0.61, 0.0, 0.0, 0)], 10).position = Vector3(0.62, 0, 0.05)
+	for leg: float in [-1.0, 1.0]:
+		LowPoly.limb(root, iron, Vector3(0.62 + leg * 0.36, 0, 0.05), Vector3(0.62 + leg * 0.36, 0.9, 0.05), 0.025, 0.025, 4)
+	LowPoly.limb(root, iron, Vector3(0.24, 0.9, 0.05), Vector3(1.0, 0.9, 0.05), 0.02, 0.02, 4)
+	var light: OmniLight3D
+	if not ghost:
+		_embers(root, Vector3(0.62, 0.66, 0.05), 10, 0.18)
+		light = OmniLight3D.new()
+		light.position = Vector3(0.62, 0.95, 0.05)
+		light.light_color = Color("#9cff6a")
+		light.omni_range = 3.2
+		light.light_energy = 0.7
+		root.add_child(light)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.8, 0.97, 0.96)
+	return {"shape": shape, "offset": Vector3(0, 0.47, 0), "light": light}
 
 
 ## Adventurer tent: reuses the sculpted camp shelter (canvas A-frame + lantern).

@@ -3,7 +3,7 @@ extends Control
 ## what can be raised and its cost, and a translucent projection follows the
 ## cursor (or stands in front of the adventurer on keyboard/gamepad). It turns
 ## red with the reason when the spot is blocked or the stash is short.
-##   Click / J / X  build      R / RB  rotate 45°      1-9, wheel, Tab, LB  choose
+##   Click / J / X  build      R / RB / middle click / Shift+wheel  rotate 45° (Shift+R back)      1-9, wheel, Tab, LB  choose
 ##   B, Esc, right click  leave
 ## The host validates and pays (GameDirector.request_place); nothing is drawn on
 ## the map outside this mode.
@@ -12,6 +12,8 @@ const GameData = preload("res://scripts/game/game_data.gd")
 const Models = preload("res://scripts/world/structure_models.gd")
 const BuildSite = preload("res://scripts/world/build_site.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
+const Kit = preload("res://scripts/ui/ui_kit.gd")
+const ItemIcons = preload("res://scripts/ui/item_icons.gd")
 
 const GRID := 0.5
 const ROTATE_STEP := 45.0
@@ -20,11 +22,6 @@ const MOUSE_IDLE := 2.0
 const WALL_SNAP := 0.9
 const OK_COLOR := Color(0.45, 1.0, 0.6, 0.38)
 const BAD_COLOR := Color(1.0, 0.35, 0.3, 0.38)
-const RESOURCE_INFO := [
-	["wood", "Madeira", Color(0.72, 0.5, 0.3)],
-	["stone", "Pedra", Color(0.68, 0.7, 0.75)],
-	["essence", "Essência", Color(0.7, 0.45, 1.0)],
-]
 
 var active := false
 var selected := 0
@@ -38,11 +35,14 @@ var _ghost: Node3D
 var _ghost_kind := ""
 var _ghost_mat: StandardMaterial3D
 var _footprint: MeshInstance3D
+var _rings: Node3D
+var _rings_sig := ""
 var _mouse_time := -100.0
 var _cooldown := 0.0
 var _cards: Array[PanelContainer] = []
-var _card_costs: Array[Label] = []
-var _stash_labels := {}
+var _card_costs: Array[VBoxContainer] = []
+var _chips: HBoxContainer
+var _stash_sig := ""
 var _status: Label
 
 
@@ -54,72 +54,75 @@ func _ready() -> void:
 
 
 func _build_bar() -> void:
-	# Right-aligned so it clears the player frame on the left.
+	# Right-aligned so it clears the player frame; the ability bar hides meanwhile.
 	anchor_left = 1.0
 	anchor_right = 1.0
 	anchor_top = 1.0
 	anchor_bottom = 1.0
-	offset_left = -762
+	offset_left = -880
 	offset_right = -12
-	offset_top = -240
+	offset_top = -14
 	offset_bottom = -14
-	var panel := PanelContainer.new()
+	grow_vertical = Control.GROW_DIRECTION_BEGIN
+	var win: Dictionary = Kit.window("Construção", "")
+	var panel: PanelContainer = win["root"]
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	panel.add_child(box)
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 10)
-	box.add_child(header)
-	header.add_child(_text("Construção / Build", 18, UiTheme.GOLD, true))
+	var box: VBoxContainer = win["body"]
+	var header := (win["title"] as Label).get_parent() as HBoxContainer
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(spacer)
-	for info: Array in RESOURCE_INFO:
-		var chip := HBoxContainer.new()
-		chip.add_theme_constant_override("separation", 4)
-		var swatch := ColorRect.new()
-		swatch.color = info[2]
-		swatch.custom_minimum_size = Vector2(12, 12)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		chip.add_child(swatch)
-		var label := _text("0", 15)
-		chip.add_child(label)
-		_stash_labels[info[0]] = label
-		header.add_child(chip)
+	_chips = HBoxContainer.new()
+	_chips.add_theme_constant_override("separation", UiTheme.SPACE_M)
+	_chips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(_chips)
 	var row := GridContainer.new()
 	row.columns = 5
-	row.add_theme_constant_override("h_separation", 8)
-	row.add_theme_constant_override("v_separation", 6)
+	row.add_theme_constant_override("h_separation", UiTheme.SPACE_S - 2)
+	row.add_theme_constant_override("v_separation", UiTheme.SPACE_S - 2)
 	box.add_child(row)
 	for i in GameData.BUILD_ORDER.size():
 		var kind: String = GameData.BUILD_ORDER[i]
 		var data: Dictionary = GameData.BUILDABLES[kind]
-		var card := PanelContainer.new()
-		card.custom_minimum_size = Vector2(110, 66)
+		var card := Kit.card("normal", Vector2(128, 0))
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var with_icon := HBoxContainer.new()
+		with_icon.add_theme_constant_override("separation", 6)
+		card.add_child(with_icon)
+		var picture := TextureRect.new()
+		picture.texture = ItemIcons.texture_for(kind)
+		picture.custom_minimum_size = Vector2(40, 40)
+		picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		picture.texture_filter = ItemIcons.filter_for(kind)
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		with_icon.add_child(picture)
 		var inner := VBoxContainer.new()
-		inner.add_theme_constant_override("separation", 1)
-		card.add_child(inner)
+		inner.add_theme_constant_override("separation", 2)
+		inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		with_icon.add_child(inner)
 		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 5)
 		inner.add_child(top)
-		top.add_child(_text("%d" % (i + 1), 13, UiTheme.GOLD))
-		var title := _text(str(data["name"]).split(" / ")[0], 14, UiTheme.TEXT, true)
-		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		top.add_child(Kit.label("%d" % (i + 1) if i < 9 else "↻", UiTheme.FONT_CAPTION + 1, UiTheme.GOLD))
+		var title := Kit.label(str(data["name"]).split(" / ")[0], UiTheme.FONT_SMALL, UiTheme.TEXT, true)
+		title.clip_text = true
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(title)
-		var cost := _text(BuildSite.cost_string(data["cost"]), 12, UiTheme.TEXT_DIM)
-		cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var cost := VBoxContainer.new()
 		inner.add_child(cost)
-		var info := _text(str(data["info"]).split(" / ")[0], 11, UiTheme.TEXT_DIM)
-		info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var info := Kit.label(str(data["info"]).split(" / ")[0], UiTheme.FONT_CAPTION, UiTheme.TEXT_MUTED)
+		info.clip_text = true
 		inner.add_child(info)
 		row.add_child(card)
 		_cards.append(card)
 		_card_costs.append(cost)
-	_status = _text("", 14)
+	_status = Kit.label("", UiTheme.FONT_SMALL)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_status)
 
@@ -151,12 +154,18 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_active(false)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("build_rotate"):
-		yaw = fposmod(yaw + ROTATE_STEP, 360.0)
+		yaw = fposmod(yaw + (-ROTATE_STEP if Input.is_key_pressed(KEY_SHIFT) else ROTATE_STEP), 360.0)
+	elif event is InputEventMouseButton and event.pressed and (event.button_index == MOUSE_BUTTON_MIDDLE \
+			or (event.shift_pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN])):
+		# Middle click or Shift + wheel turns the piece; plain wheel still picks.
+		var step := -ROTATE_STEP if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else ROTATE_STEP
+		yaw = fposmod(yaw + step, 360.0)
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("build_next"):
 		select((selected + 1) % GameData.BUILD_ORDER.size())
 	elif event.is_action_pressed("build_prev"):
 		select((selected - 1 + GameData.BUILD_ORDER.size()) % GameData.BUILD_ORDER.size())
-	elif event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode < KEY_1 + GameData.BUILD_ORDER.size():
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode >= KEY_1 and event.keycode <= KEY_9:
 		select(event.keycode - KEY_1)
 	elif event.is_action_pressed("attack"):
 		confirm()
@@ -169,9 +178,12 @@ func select(index: int) -> void:
 
 func set_active(value: bool) -> void:
 	active = value and _can_build()
+	_stash_sig = ""
 	visible = active
 	if _player != null:
 		_player.set("building", active)
+	if not active:
+		_clear_rings()
 	if not active and _ghost != null:
 		_ghost.queue_free()
 		_ghost = null
@@ -204,7 +216,7 @@ func _can_build() -> bool:
 	if _director == null:
 		_director = get_tree().get_first_node_in_group("director")
 	_player = _local_player()
-	return _director != null and bool(_director.call("is_running")) and _player != null and not bool(_player.get("downed"))
+	return _director != null and bool(_director.call("is_running")) and _player != null and not bool(_player.get("downed")) and not bool(_player.get("inventory_open"))
 
 
 func _local_player() -> Node3D:
@@ -245,7 +257,8 @@ func _update_placement() -> void:
 func _front_point() -> Vector3:
 	var facing := -(_player.get("visual_root") as Node3D).global_basis.z
 	facing.y = 0.0
-	return _player.global_position + facing.normalized() * FRONT_DISTANCE
+	var distance := 4.2 if selected_kind() == "ramp" else FRONT_DISTANCE
+	return _player.global_position + facing.normalized() * distance
 
 
 ## Ground point under the cursor, only while the mouse is in use and in reach.
@@ -315,6 +328,50 @@ func _update_ghost() -> void:
 	_ghost_mat.albedo_color = OK_COLOR if problem.is_empty() and affordable else BAD_COLOR
 	_ghost.global_position = place_position
 	_ghost.rotation_degrees.y = yaw
+	_update_rings(int(GameData.BUILDABLES[kind].get("tier", 0)))
+
+
+## Golden rings on the ground around the stations that allow the selected
+## building (STATION_RADIUS), only while it needs one.
+func _update_rings(tier: int) -> void:
+	var spots: Array[Vector3] = []
+	if tier > 0:
+		spots.assign(_director.call("stations_for_tier", tier))
+	var sig := str(spots)
+	if sig == _rings_sig and is_instance_valid(_rings):
+		return
+	_rings_sig = sig
+	_clear_rings()
+	if spots.is_empty():
+		return
+	_rings = Node3D.new()
+	_rings.name = "StationRings"
+	get_tree().current_scene.add_child(_rings)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(UiTheme.GOLD, 0.7)
+	mat.no_depth_test = true
+	var torus := TorusMesh.new()
+	torus.inner_radius = GameData.STATION_RADIUS - 0.35
+	torus.outer_radius = GameData.STATION_RADIUS
+	torus.rings = 96
+	torus.ring_segments = 4
+	for spot in spots:
+		var ring := MeshInstance3D.new()
+		ring.mesh = torus
+		ring.material_override = mat
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.scale = Vector3(1, 0.25, 1)
+		_rings.add_child(ring)
+		ring.global_position = Vector3(spot.x, 0.05, spot.z)
+
+
+func _clear_rings() -> void:
+	if is_instance_valid(_rings):
+		_rings.queue_free()
+	_rings = null
+	_rings_sig = ""
 
 
 func _apply_ghost(node: Node) -> void:
@@ -342,24 +399,28 @@ func _on_ghost_child(child: Node) -> void:
 
 func _update_bar() -> void:
 	var stash: Dictionary = _director.get("stash")
-	for res: String in _stash_labels:
-		var cap := "" if res == "essence" else "/%d" % int(_director.call("stash_cap"))
-		(_stash_labels[res] as Label).text = str(int(stash.get(res, 0))) + cap
+	var cap := int(_director.call("stash_cap"))
+	var sig := str(stash) + str(cap)
+	if sig != _stash_sig:
+		_stash_sig = sig
+		for child in _chips.get_children():
+			child.queue_free()
+		for res: String in ["wood", "stone", "plank", "block", "essence"]:
+			_chips.add_child(Kit.resource_chip(res, int(stash.get(res, 0)), -1 if res == "essence" else cap))
+		for i in _cards.size():
+			var cost_box: VBoxContainer = _card_costs[i]
+			for child in cost_box.get_children():
+				child.queue_free()
+			cost_box.add_child(Kit.cost_line(GameData.BUILDABLES[GameData.BUILD_ORDER[i]]["cost"], stash, true))
 	for i in _cards.size():
-		var data: Dictionary = GameData.BUILDABLES[GameData.BUILD_ORDER[i]]
-		var affordable := bool(_director.call("can_afford", data["cost"]))
-		var style := UiTheme.panel(UiTheme.TEAL_LIGHT if i == selected else UiTheme.TEAL, UiTheme.GOLD if i == selected else UiTheme.GOLD_DIM, 6, 2 if i == selected else 1)
-		style.set_content_margin_all(6)
-		style.shadow_size = 0
-		_cards[i].add_theme_stylebox_override("panel", style)
-		_card_costs[i].add_theme_color_override("font_color", UiTheme.TEXT_DIM if affordable else Color(1.0, 0.5, 0.42))
+		_cards[i].add_theme_stylebox_override("panel", Kit.card_style("selected" if i == selected else "normal"))
 	var data: Dictionary = GameData.BUILDABLES[selected_kind()]
 	if not problem.is_empty():
 		_status.text = problem.split(" / ")[0]
-		_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
+		_status.add_theme_color_override("font_color", UiTheme.DANGER)
 	elif not bool(_director.call("can_afford", data["cost"])):
 		_status.text = "Faltam recursos: %s" % BuildSite.cost_string(data["cost"])
-		_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
+		_status.add_theme_color_override("font_color", UiTheme.DANGER)
 	else:
-		_status.text = "Clique/J erguer · R girar · 1-9/roda trocar · B/Esc sair"
-		_status.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		_status.text = "Clique/J erguer · R ou Shift+roda girar (%d°) · 1-9/roda trocar · B/Esc sair" % roundi(yaw)
+		_status.add_theme_color_override("font_color", UiTheme.TEXT_MUTED)

@@ -13,6 +13,7 @@ const CLIPS := {
 	"dodge_dash": "Dodge_Forward", "dodge_roll": "Dodge_Forward",
 	"chop": "1H_Melee_Attack_Chop", "mine": "1H_Melee_Attack_Chop",
 	"build": "Interact", "revive": "Interact", "death": "Death_A_Pose",
+	"jump": "Jump_Full_Short", "land": "Jump_Land",
 }
 const LOOPING := ["idle", "walk", "run", "block"]
 

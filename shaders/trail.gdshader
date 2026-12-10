@@ -6,9 +6,9 @@ render_mode diffuse_lambert, specular_disabled, cull_disabled;
 // matte and receives shadows). The trail mesh stores 1 in COLOR.a along the
 // middle and 0 at the outer edge. Every color here is Inspector-tunable on the
 // DirtTrail material in scenes/world/starter_clearing.tscn.
-uniform vec4 dirt_light : source_color = vec4(0.71, 0.55, 0.36, 1.0);
-uniform vec4 dirt_mid : source_color = vec4(0.60, 0.44, 0.28, 1.0);
-uniform vec4 dirt_dark : source_color = vec4(0.45, 0.32, 0.21, 1.0);
+uniform vec4 dirt_light : source_color = vec4(0.62, 0.49, 0.33, 1.0);
+uniform vec4 dirt_mid : source_color = vec4(0.54, 0.42, 0.30, 1.0);
+uniform vec4 dirt_dark : source_color = vec4(0.47, 0.37, 0.26, 1.0);
 uniform vec4 rim_color : source_color = vec4(0.36, 0.30, 0.18, 1.0);
 uniform vec4 pebble_color : source_color = vec4(0.62, 0.60, 0.55, 1.0);
 uniform float pattern_scale = 0.55;
@@ -40,21 +40,21 @@ void fragment() {
 	float shape = body + (wobble - 0.5) * edge_noise;
 
 	float n = noise(p * pattern_scale) * 0.65 + noise(p * pattern_scale * 3.1 + 7.0) * 0.35;
-	n = floor(n * 3.0 + 0.5) / 3.0;
+	n = mix(n, floor(n * 5.0 + 0.5) / 5.0, 0.48);
 	vec3 col = mix(dirt_dark.rgb, dirt_mid.rgb, smoothstep(0.2, 0.5, n));
 	col = mix(col, dirt_light.rgb, smoothstep(0.55, 0.8, n));
 
 	// Worn darker band just inside the edge.
 	float rim = 1.0 - smoothstep(0.55, 0.78, shape);
-	col = mix(col, rim_color.rgb, rim * 0.75);
+	col = mix(col, rim_color.rgb, rim * 0.60);
 
 	// Pebbles: sparse cells with a hard round dot.
 	vec2 cell = floor(p * 2.2);
 	vec2 local = fract(p * 2.2) - 0.5;
 	vec2 jitter = vec2(hash(cell + 3.1), hash(cell + 9.7)) - 0.5;
 	float pick = step(1.0 - pebble_amount * 0.35, hash(cell));
-	float dot_mask = 1.0 - step(0.11 + 0.06 * hash(cell + 1.7), length(local - jitter * 0.5));
-	col = mix(col, pebble_color.rgb, pick * dot_mask * (1.0 - rim));
+	float dot_mask = 1.0 - smoothstep(0.08, 0.145 + 0.035 * hash(cell + 1.7), length((local - jitter * 0.5) * vec2(1.0, 1.3)));
+	col = mix(col, pebble_color.rgb, pick * dot_mask * (1.0 - rim) * 0.53);
 
 	ALBEDO = col;
 	ROUGHNESS = 1.0;

@@ -1,0 +1,36 @@
+{
+ "enemy": "goblin",
+ "cell": [
+  132,
+  96
+ ],
+ "baseline": 88,
+ "height_px": 44,
+ "directions": [
+  "S",
+  "SW",
+  "W",
+  "NW",
+  "N",
+  "NE",
+  "E",
+  "SE"
+ ],
+ "actions": [
+  "attack",
+  "hit",
+  "idle",
+  "run",
+  "walk",
+  "windup"
+ ],
+ "sequences": {},
+ "rows": {
+  "attack": 1,
+  "hit": 1,
+  "idle": 1,
+  "run": 1,
+  "walk": 1,
+  "windup": 1
+ }
+}

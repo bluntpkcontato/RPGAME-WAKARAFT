@@ -10,6 +10,73 @@ const TEXT_DIM := Color(0.76, 0.8, 0.74)
 const GREEN := Color(0.33, 0.56, 0.22)
 const AMBER := Color(0.78, 0.55, 0.16)
 
+# --- Design tokens (Ermo UI) -------------------------------------------------
+# One vocabulary for the lobby, the HUD, the menus and the floating texts. New
+# screens use these names (and the components in ui_kit.gd), never raw colors.
+# Sheet with every token and component: tests/ui_sheet.gd -> docs/ui/.
+
+## Surfaces, from the deepest (fields, bar tracks) to raised cards.
+const SURFACE_DEEP := Color(0.04, 0.09, 0.09, 0.95)
+const SURFACE_HUD := Color(0.07, 0.15, 0.15, 0.88) # always-on HUD frames, lighter
+const SURFACE := TEAL # menu windows
+const SURFACE_RAISED := TEAL_LIGHT # cards and hovered rows
+const WOOD := Color(0.35, 0.23, 0.14) # title plaques only
+const WOOD_DARK := Color(0.19, 0.12, 0.07)
+
+## Lines: gold marks what matters, soft gold separates, faint gold groups.
+const LINE := GOLD
+const LINE_SOFT := GOLD_DIM
+const LINE_FAINT := Color(0.55, 0.45, 0.26, 0.45)
+
+## Text.
+const TEXT_MUTED := Color(0.58, 0.62, 0.58)
+const TEXT_ON_FILL := Color(0.99, 0.96, 0.88) # on green/amber buttons
+
+## States. Red and violet belong to the enemies in the world (telegraphs,
+## rifts); in the UI red only means "missing / danger".
+const OK := Color(0.47, 0.78, 0.38)
+const WARN := Color(0.95, 0.72, 0.3)
+const DANGER := Color(0.95, 0.42, 0.34)
+const INFO := Color(0.55, 0.78, 0.95)
+const ESSENCE := Color(0.72, 0.52, 1.0)
+
+## Meters.
+const HEALTH := Color(0.47, 0.68, 0.33)
+const HEALTH_LOW := Color(0.86, 0.38, 0.28)
+const HUNGER := Color(0.84, 0.67, 0.4)
+const BOSS := Color(0.78, 0.26, 0.24)
+const PROGRESS := GOLD
+
+## Class identity: each class owns one hue, used by its abilities, its slot
+## highlight and its tree. Nobody else uses it.
+const CLASS_COLORS := {
+	"guardian": Color(0.93, 0.74, 0.34), # gold
+	"arcanist": Color(0.55, 0.8, 1.0), # ice blue
+	"ranger": Color(0.62, 0.9, 0.45), # light green
+	"druid": Color(0.56, 0.68, 0.32), # earth green
+}
+## Party slots J1..J4 (minimap, frames, name tags).
+const PARTY_COLORS: Array[Color] = [
+	Color(0.24, 0.65, 1.0), Color(0.26, 0.85, 0.52), Color(0.98, 0.64, 0.22), Color(0.88, 0.38, 0.78),
+]
+
+## Type scale (px). Title font for headings and names, body font for the rest.
+const FONT_CAPTION := 12
+const FONT_SMALL := 14
+const FONT_BODY := 16
+const FONT_HEADING := 20
+const FONT_TITLE := 28
+const FONT_DISPLAY := 40
+
+## Spacing scale and shape.
+const SPACE_XS := 4
+const SPACE_S := 8
+const SPACE_M := 12
+const SPACE_L := 16
+const SPACE_XL := 24
+const RADIUS_S := 4 # cards, slots, fields, bars
+const RADIUS_M := 8 # windows and HUD frames
+
 
 static func title_font() -> Font:
 	var font := SystemFont.new()

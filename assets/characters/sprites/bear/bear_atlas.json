@@ -1,0 +1,28 @@
+{
+ "hero": "bear",
+ "cell": [
+  208,
+  144
+ ],
+ "baseline": 132,
+ "height_px": 60,
+ "soft": true,
+ "actions": [
+  "attack",
+  "walk"
+ ],
+ "sequences": {
+  "walk": [
+   0,
+   1
+  ],
+  "attack": [
+   0,
+   1
+  ]
+ },
+ "rows": {
+  "attack": 2,
+  "walk": 2
+ }
+}

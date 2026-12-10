@@ -14,6 +14,8 @@ static func build(kind: String, root: Node3D) -> Dictionary:
 			return _spider(root)
 		"troll":
 			return _troll(root)
+		"waystone_sentinel":
+			return _waystone_sentinel(root)
 		_:
 			return _wolf(root)
 
@@ -23,6 +25,40 @@ static func _mats(colors: Dictionary) -> Dictionary:
 	for key: String in colors:
 		out[key] = LowPoly.material(colors[key])
 	return out
+
+
+static func _waystone_sentinel(root: Node3D) -> Dictionary:
+	var m := _mats({"basalt": "#485455", "edge": "#7e8270", "joint": "#272d2b", "moss": "#697858", "bronze": "#a77d50"})
+	var heart := LowPoly.material("#ffb760", 0.18, 1.1)
+	var body := LowPoly.group("Body", root, Vector3.UP * 1.16)
+	LowPoly.loft(body, m["joint"], [Vector4(-0.18, 0.56, 0.36, 0), Vector4(0.36, 0.62, 0.40, 0), Vector4(0.68, 0.75, 0.43, 0)], 6, PI / 6)
+	LowPoly.loft(body, m["basalt"], [Vector4(0.28, 0.50, 0.36, 0), Vector4(0.58, 0.83, 0.53, 0), Vector4(1.25, 0.96, 0.55, 0.04), Vector4(1.43, 0.59, 0.38, 0.03)], 7, PI / 7)
+	var seal := LowPoly.group("Core", body, Vector3(0, 0.97, -0.54))
+	LowPoly.box(seal, m["bronze"], Vector3(0.50, 0.50, 0.13), Vector3.ZERO, Vector3(0, 0, 45))
+	LowPoly.box(seal, m["joint"], Vector3(0.38, 0.38, 0.13), Vector3(0, 0, -0.04), Vector3(0, 0, 45))
+	LowPoly.box(seal, heart, Vector3(0.24, 0.24, 0.13), Vector3(0, 0, -0.10), Vector3(0, 0, 45))
+	for side: float in [-1.0, 1.0]:
+		LowPoly.box(body, m["bronze"], Vector3(0.11, 0.64, 0.16), Vector3(side * 0.26, 1.03, 0.52), Vector3(0, 0, side * 27.0))
+		LowPoly.box(body, heart, Vector3(0.043, 0.48, 0.17), Vector3(side * 0.26, 1.03, 0.57), Vector3(0, 0, side * 27.0))
+	var head := LowPoly.group("Head", body, Vector3(0, 1.38, -0.14))
+	LowPoly.loft(head, m["edge"], [Vector4(0, 0.27, 0.28, -0.07), Vector4(0.23, 0.40, 0.32, 0), Vector4(0.63, 0.39, 0.37, 0.02), Vector4(0.72, 0.24, 0.31, 0.045)], 6, PI / 6)
+	LowPoly.box(head, m["joint"], Vector3(0.55, 0.14, 0.09), Vector3(0, 0.37, -0.31))
+	var arms: Array = []
+	var legs: Array = []
+	for side: float in [-1.0, 1.0]:
+		LowPoly.box(head, heart, Vector3(0.16, 0.044, 0.085), Vector3(side * 0.13, 0.37, -0.373), Vector3(0, 0, side * 9.0))
+		var arm := LowPoly.group("Arm", body, Vector3(side * 0.94, 1.17, 0.04))
+		LowPoly.loft(arm, m["edge"], [Vector4(-0.55, 0.21, 0.25, 0.03), Vector4(-0.12, 0.48, 0.47, 0), Vector4(0.26, 0.51, 0.49, 0.04), Vector4(0.52, 0.34, 0.35, 0.08)], 6, PI / 12)
+		LowPoly.limb(arm, m["joint"], Vector3(0, -0.46, 0), Vector3(side * 0.15, -0.84, 0.05), 0.22, 0.27, 6)
+		LowPoly.loft(arm, m["basalt"], [Vector4(-1.55, 0.25, 0.33, -0.10), Vector4(-1.34, 0.42, 0.42, -0.06), Vector4(-0.85, 0.38, 0.37, 0.0), Vector4(-0.69, 0.24, 0.29, 0.0)], 6, PI / 9)
+		LowPoly.box(arm, heart, Vector3(0.27, 0.052, 0.065), Vector3(0, -1.18, -0.398), Vector3(0, 0, side * 26))
+		LowPoly.box(arm, m["moss"], Vector3(0.36, 0.12, 0.48), Vector3(side * 0.04, 0.42, 0.075), Vector3(12, side * 18, side * 12))
+		arms.append(arm)
+		var leg := LowPoly.group("Leg", body, Vector3(side * 0.39, 0.0, 0.03))
+		LowPoly.limb(leg, m["joint"], Vector3.ZERO, Vector3(side * 0.09, -0.62, 0), 0.25, 0.23, 5)
+		LowPoly.loft(leg, m["basalt"], [Vector4(-1.15, 0.31, 0.43, -0.14), Vector4(-0.99, 0.35, 0.46, -0.16), Vector4(-0.51, 0.31, 0.29, -0.02), Vector4(-0.37, 0.23, 0.25, 0.03)], 6, PI / 6)
+		legs.append([leg, PI if side > 0 else 0.0])
+	return {"body": body, "head": head, "arms": arms, "legs": legs, "materials": m.values(), "heart": heart, "bar": 3.54}
 
 
 static func _eyes(parent: Node3D, color: Color, points: Array, size: float) -> void:

@@ -1,5 +1,5 @@
 extends Node3D
-## Harvestable tree or boulder. Players hold Interact next to it; the server
+## Harvestable tree, stone, mineral vein or plant. Players hold Interact; the host
 ## counts the swings, pays the group stash and syncs the state to every peer.
 ## Depleted nodes come back at dawn.
 
@@ -11,11 +11,28 @@ var resource := "wood"
 var max_hits := 4
 var hits_left := 4
 var depleted := false
+var harvest_yield := 1
+var interaction_label := ""
 
 var _visual: Node3D
 var _stump: Node3D
 var _collider: CollisionShape3D
 var _director: Node
+var _mesh: Mesh
+var _material: Material
+var fallen := false
+
+
+static func wrap_visual(visual: Node3D, kind: String, node_name: String, shape: Shape3D, offset: Vector3, hits: int, is_fallen := false) -> Node3D:
+	var node := (load("res://scripts/world/resource_node.gd") as GDScript).new() as Node3D
+	node.name = node_name
+	node.transform = visual.transform
+	visual.get_parent().add_child(node)
+	node.set("fallen", is_fallen)
+	node.call("setup", kind, null, null, shape, offset, hits)
+	visual.reparent(node.get_node("Visual"), false)
+	visual.transform = Transform3D.IDENTITY
+	return node
 
 
 ## mesh: the tree/rock mesh; collider_shape positioned at offset.
@@ -23,33 +40,42 @@ func setup(kind_resource: String, mesh: Mesh, material: Material, collider_shape
 	resource = kind_resource
 	max_hits = hits
 	hits_left = hits
-	add_to_group("interactable")
 	add_to_group("resource_nodes")
+	_mesh = mesh
+	_material = material
 	_visual = LowPoly.group("Visual", self)
 	if mesh != null:
 		var mesh_instance := MeshInstance3D.new()
 		mesh_instance.mesh = mesh
 		mesh_instance.material_override = material
 		_visual.add_child(mesh_instance)
-	var body := StaticBody3D.new()
-	body.collision_layer = 1
-	body.collision_mask = 0
-	_collider = CollisionShape3D.new()
-	_collider.shape = collider_shape
-	_collider.position = offset
-	body.add_child(_collider)
-	add_child(body)
+	if collider_shape != null:
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		_collider = CollisionShape3D.new()
+		_collider.shape = collider_shape
+		_collider.position = offset
+		body.add_child(_collider)
+		add_child(body)
+
+
+func _build_remains() -> void:
 	_stump = LowPoly.group("Remains", self)
-	if resource == "wood":
+	if resource == "wood" and not fallen:
 		var bark := LowPoly.material("#5e422e")
 		var ring := LowPoly.material("#c9a77a")
 		LowPoly.loft(_stump, bark, [Vector4(0.0, 0.26, 0.26, 0), Vector4(0.28, 0.22, 0.22, 0)], 7)
 		LowPoly.loft(_stump, ring, [Vector4(0.28, 0.2, 0.2, 0), Vector4(0.3, 0.19, 0.19, 0)], 7)
-	elif resource != "fiber":
+	elif resource == "fruit" and _mesh != null:
+		var bare_bush := MeshInstance3D.new()
+		bare_bush.mesh = _mesh
+		bare_bush.material_override = _material
+		_stump.add_child(bare_bush)
+	elif resource in ["stone", "copper", "iron", "crystal"] and scale.x >= 0.48:
 		var gravel := LowPoly.material("#7d8187")
 		for i in 4:
 			LowPoly.box(_stump, gravel, Vector3(0.22, 0.12, 0.2), Vector3(cos(i * 1.7) * 0.3, 0.05, sin(i * 1.7) * 0.3), Vector3(0, i * 37.0, 8.0))
-	_stump.visible = false
 
 
 func _get_director() -> Node:
@@ -59,36 +85,47 @@ func _get_director() -> Node:
 
 
 func interaction_radius() -> float:
+	if resource == "stone" and scale.x < 0.46:
+		return 1.05
 	return 1.5 if resource == "wood" else 1.8
 
 
 func distance_to(point: Vector3) -> float:
-	var a := point
-	a.y = 0.0
-	var b := global_position
-	b.y = 0.0
-	return a.distance_to(b)
+	return point.distance_to(global_position)
 
 
 func interaction_info(player: Node) -> Dictionary:
 	if depleted or _get_director() == null or not _director.call("is_running"):
 		return {}
 	var label := "Cortar árvore / Chop tree" if resource == "wood" else "Quebrar rocha / Mine rock"
-	if resource == "fiber":
-		label = "Recolher fibra de junco / Gather reed fiber"
-	var tool: String = GameData.RESOURCES[resource].get("tool", "")
+	match resource:
+		"wood":
+			if fallen:
+				label = "Recolher madeira do tronco / Gather wood from log"
+		"fiber":
+			label = "Recolher fibra de junco / Gather reed fiber"
+		"mushroom":
+			return {"kind": "harvest", "priority": 1, "hold": 0.4, "text": "Colher cogumelos / Pick mushrooms", "ok": true}
+		"honey":
+			return {"kind": "harvest", "priority": 1, "hold": 0.6, "text": "Tirar favo de mel / Take honeycomb", "ok": true}
+		"fruit":
+			return {"kind": "harvest", "priority": 1, "hold": 0.42, "text": "Colher frutas / Pick fruit", "ok": true}
+	var tool: String = GameData.RESOURCES.get(resource, {}).get("tool", "")
 	if not tool.is_empty():
 		var ore_name: String = GameData.RESOURCES[resource]["name"]
 		if not _has_tool(player):
 			var tool_name: String = GameData.RECIPES[tool]["name"]
 			return {"kind": "harvest", "priority": 0, "hold": 0.55, "text": "%s · requer %s / %s · requires %s" % [ore_name.get_slice(" / ", 0), tool_name.get_slice(" / ", 0), ore_name.get_slice(" / ", 1), tool_name.get_slice(" / ", 1)], "ok": false}
 		label = "Extrair %s / Mine %s" % [ore_name.get_slice(" / ", 0), ore_name.get_slice(" / ", 1)]
-	return {"kind": "harvest", "priority": 0, "hold": 0.55, "text": label, "ok": true}
+	return {"kind": "harvest", "priority": 0, "hold": 0.55, "text": label if interaction_label.is_empty() else interaction_label, "ok": true}
 
 
 func _has_tool(player: Node) -> bool:
-	var tool: String = GameData.RESOURCES[resource].get("tool", "")
-	return tool.is_empty() or (player != null and _director.call("has_gear", player.call("peer_id"), tool))
+	var tool: String = GameData.RESOURCES.get(resource, {}).get("tool", "")
+	if tool.is_empty():
+		return true
+	# The pick worn in the equipment slot must be at least the tool's tier.
+	return player != null and int(_director.call("equipped_tier", player.call("peer_id"), "pick")) >= int(GameData.RECIPES[tool].get("tier", 1))
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -100,8 +137,16 @@ func request_harvest() -> void:
 	if player == null or not player.call("is_alive") or distance_to(player.global_position) > interaction_radius() + 1.0 or not _has_tool(player):
 		return
 	hits_left -= 1
-	var amount := 1 + int(_director.call("harvest_bonus", player, resource))
-	if hits_left <= 0:
+	if resource == "fruit":
+		var survival := _director.get_node("Survival")
+		var away := global_position - player.global_position
+		away.y = 0.0
+		var picked := 3 + int(GameData.class_perks(str(player.get("class_id"))).get("fruit_bonus", 0))
+		survival.call("drop_fruit", global_position + away.normalized() * 0.34, picked)
+		_sync.rpc(0, true, true)
+		return
+	var amount := harvest_yield + int(_director.call("harvest_bonus", player, resource))
+	if hits_left <= 0 and max_hits > 1:
 		amount += 2
 	_director.call("add_resource", resource, amount, global_position + Vector3(0, 1.6, 0))
 	_sync.rpc(hits_left, hits_left <= 0, true)
@@ -113,16 +158,20 @@ func _sync(hits: int, now_depleted: bool, with_fx: bool) -> void:
 	hits_left = hits
 	depleted = now_depleted
 	_visual.visible = not depleted
-	_stump.visible = depleted
-	_collider.set_deferred("disabled", depleted and resource != "wood")
+	if depleted and _stump == null:
+		_build_remains()
+	if _stump != null:
+		_stump.visible = depleted
+	if _collider != null:
+		_collider.set_deferred("disabled", depleted)
 	if with_fx:
 		# Pixel chips at the strike; trees also shed leaves from the canopy.
 		var PixelFx = preload("res://scripts/combat/pixel_fx.gd")
-		var fx_kind := "wood" if resource in ["wood", "fiber"] else "ore" if resource in ["copper", "iron", "crystal"] else "stone"
+		var fx_kind := "food" if resource in ["fruit", "mushroom", "honey"] else "wood" if resource in ["wood", "fiber"] else "ore" if resource in ["copper", "iron", "crystal"] else "stone"
 		PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), fx_kind)
 		if resource == "wood" and not depleted:
 			PixelFx.emit(get_parent(), global_position + Vector3(0, 2.2, 0), "wood")
-		var chip: Color = GameData.RESOURCES[resource]["color"]
+		var chip: Color = GameData.RESOURCES.get(resource, {}).get("color", Color("#da654e"))
 		if not depleted:
 			var tween := create_tween()
 			var dir := randf_range(-1.0, 1.0)

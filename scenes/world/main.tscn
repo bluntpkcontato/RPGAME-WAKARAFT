@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/world_manager.gd" id="1_world"]
 [ext_resource type="Script" path="res://scripts/camera/isometric_camera.gd" id="2_camera"]
@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://scripts/ui/game_hud.gd" id="7_gamehud"]
 [ext_resource type="Shader" path="res://shaders/ground.gdshader" id="8_ground"]
 [ext_resource type="Script" path="res://scripts/world/frontier.gd" id="9_frontier"]
+[ext_resource type="Script" path="res://scripts/game/survival.gd" id="10_survival"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -17,7 +18,7 @@ ambient_light_source = 2
 ambient_light_color = Color(0.69, 0.77, 0.72, 1)
 ambient_light_energy = 0.85
 tonemap_mode = 2
-tonemap_white = 1.7
+tonemap_white = 1.9
 glow_enabled = true
 glow_intensity = 0.55
 glow_bloom = 0.04
@@ -28,22 +29,23 @@ fog_density = 0.005
 fog_sky_affect = 0.0
 adjustment_enabled = true
 adjustment_saturation = 1.14
+adjustment_contrast = 1.04
 
 [sub_resource type="ShaderMaterial" id="Material_ground"]
 shader = ExtResource("8_ground")
 
 [sub_resource type="BoxMesh" id="BoxMesh_ground"]
 material = SubResource("Material_ground")
-size = Vector3(156, 0.2, 156)
+size = Vector3(424, 0.2, 324)
 
 [sub_resource type="BoxShape3D" id="BoxShape_ground"]
-size = Vector3(140, 0.2, 140)
+size = Vector3(400, 0.2, 300)
 
 [sub_resource type="BoxShape3D" id="BoxShape_wall_ns"]
-size = Vector3(142, 4, 1)
+size = Vector3(402, 5, 1)
 
 [sub_resource type="BoxShape3D" id="BoxShape_wall_ew"]
-size = Vector3(1, 4, 140)
+size = Vector3(1, 5, 300)
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_world")
@@ -56,26 +58,26 @@ rotation_degrees = Vector3(-47, -30, 0)
 light_color = Color(1, 0.91, 0.74, 1)
 light_energy = 1.0
 shadow_enabled = true
-shadow_opacity = 0.82
-shadow_blur = 1.5
-directional_shadow_max_distance = 42.0
+shadow_opacity = 0.73
+shadow_blur = 1.85
+directional_shadow_max_distance = 57.0
 
 [node name="Ground" type="StaticBody3D" parent="."]
 collision_layer = 1
 collision_mask = 1
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Ground"]
-position = Vector3(0, -0.1, 0)
+position = Vector3(-40, -0.1, 0)
 mesh = SubResource("BoxMesh_ground")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
-position = Vector3(0, -0.1, 0)
+position = Vector3(-40, -0.1, 0)
 shape = SubResource("BoxShape_ground")
 
 [node name="WorldBounds" type="Node3D" parent="."]
 
 [node name="WallNorth" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(0, 0, -70.5)
+position = Vector3(-40, 0, -150.5)
 collision_layer = 1
 collision_mask = 1
 
@@ -84,7 +86,7 @@ position = Vector3(0, 1.2, 0)
 shape = SubResource("BoxShape_wall_ns")
 
 [node name="WallSouth" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(0, 0, 70.5)
+position = Vector3(-40, 0, 150.5)
 collision_layer = 1
 collision_mask = 1
 
@@ -93,7 +95,7 @@ position = Vector3(0, 1.2, 0)
 shape = SubResource("BoxShape_wall_ns")
 
 [node name="WallEast" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(70.5, 0, 0)
+position = Vector3(160.5, 0, 0)
 collision_layer = 1
 collision_mask = 1
 
@@ -102,7 +104,7 @@ position = Vector3(0, 1.2, 0)
 shape = SubResource("BoxShape_wall_ew")
 
 [node name="WallWest" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(-70.5, 0, 0)
+position = Vector3(-240.5, 0, 0)
 collision_layer = 1
 collision_mask = 1
 
@@ -124,6 +126,9 @@ script = ExtResource("5_director")
 spawn_path = NodePath("../Enemies")
 
 [node name="CampStructures" type="Node3D" parent="GameDirector"]
+
+[node name="Survival" type="Node3D" parent="GameDirector"]
+script = ExtResource("10_survival")
 
 [node name="DayNight" type="Node" parent="."]
 script = ExtResource("6_daynight")
@@ -152,15 +157,15 @@ spawn_path = NodePath("../Players")
 
 [node name="CameraRig" type="Node3D" parent="."]
 script = ExtResource("2_camera")
-bounds_min = Vector2(-68, -68)
-bounds_max = Vector2(68, 68)
+bounds_min = Vector2(-237, -147)
+bounds_max = Vector2(157, 147)
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig"]
 current = true
 projection = 1
 size = 14.0
 near = 0.2
-far = 150.0
+far = 205.0
 
 [node name="Interface" type="CanvasLayer" parent="."]
 

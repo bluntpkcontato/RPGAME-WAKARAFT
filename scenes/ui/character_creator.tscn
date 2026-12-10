@@ -1,133 +1,132 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/character_creator.gd" id="1_creator"]
 [ext_resource type="PackedScene" path="res://scenes/player/character_avatar.tscn" id="2_avatar"]
 
-[sub_resource type="Environment" id="Environment_preview"]
-background_mode = 0
+[sub_resource type="Gradient" id="Gradient_backdrop"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(0.205, 0.225, 0.215, 1, 0.12, 0.137, 0.13, 1, 0.05, 0.063, 0.06, 1)
+
+[sub_resource type="GradientTexture2D" id="Texture_backdrop"]
+gradient = SubResource("Gradient_backdrop")
+width = 512
+height = 512
+fill = 1
+fill_from = Vector2(0.5, 0.42)
+fill_to = Vector2(1.08, 1.12)
+
+[sub_resource type="Environment" id="Environment_studio"]
+background_mode = 1
+background_color = Color(0, 0, 0, 0)
 ambient_light_source = 2
-ambient_light_color = Color(0.78, 0.86, 1, 1)
-ambient_light_energy = 0.55
+ambient_light_color = Color(0.66, 0.69, 0.72, 1)
+ambient_light_energy = 0.42
 tonemap_mode = 2
-tonemap_white = 1.6
+tonemap_white = 2.4
 
-[sub_resource type="StandardMaterial3D" id="Material_pedestal"]
-albedo_color = Color(0.4, 0.41, 0.39, 1)
-roughness = 1.0
+[sub_resource type="Gradient" id="Gradient_shadow"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(0, 0, 0, 0.5, 0, 0, 0, 0.22, 0, 0, 0, 0)
 
-[sub_resource type="CylinderMesh" id="Mesh_pedestal"]
-material = SubResource("Material_pedestal")
-top_radius = 0.74
-bottom_radius = 0.86
-height = 0.2
-radial_segments = 8
-rings = 1
+[sub_resource type="GradientTexture2D" id="Texture_shadow"]
+gradient = SubResource("Gradient_shadow")
+width = 128
+height = 128
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
 
-[sub_resource type="StandardMaterial3D" id="Material_moss"]
-albedo_color = Color(0.2, 0.3, 0.15, 1)
-roughness = 1.0
+[sub_resource type="StandardMaterial3D" id="Material_shadow"]
+transparency = 1
+shading_mode = 0
+albedo_texture = SubResource("Texture_shadow")
+disable_receive_shadows = true
 
-[sub_resource type="CylinderMesh" id="Mesh_moss"]
-material = SubResource("Material_moss")
-top_radius = 0.6
-bottom_radius = 0.75
-height = 0.04
-radial_segments = 8
-rings = 1
+[sub_resource type="QuadMesh" id="Mesh_shadow"]
+material = SubResource("Material_shadow")
+size = Vector2(1.5, 1.5)
 
-[sub_resource type="StandardMaterial3D" id="Material_rune"]
-albedo_color = Color(0.95, 0.75, 0.35, 1)
-emission_enabled = true
-emission = Color(0.95, 0.7, 0.3, 1)
-emission_energy_multiplier = 1.4
-
-[sub_resource type="TorusMesh" id="Mesh_rune"]
-material = SubResource("Material_rune")
-inner_radius = 0.66
-outer_radius = 0.71
-rings = 24
-ring_segments = 4
-
-[node name="CharacterCreator" type="HBoxContainer"]
-theme_override_constants/separation = 22
+[node name="CharacterCreator" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
 script = ExtResource("1_creator")
 
-[node name="PreviewColumn" type="VBoxContainer" parent="."]
-theme_override_constants/separation = 4
+[node name="Viewer" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchor_right = 0.55
+anchor_bottom = 1.0
+clip_contents = true
 
-[node name="PreviewFrame" type="SubViewportContainer" parent="PreviewColumn"]
-custom_minimum_size = Vector2(226, 252)
+[node name="Backdrop" type="TextureRect" parent="Viewer"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
 mouse_filter = 2
+texture = SubResource("Texture_backdrop")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="ViewportFrame" type="SubViewportContainer" parent="Viewer"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
 stretch = true
 
-[node name="Preview" type="SubViewport" parent="PreviewColumn/PreviewFrame"]
+[node name="Preview" type="SubViewport" parent="Viewer/ViewportFrame"]
 own_world_3d = true
 transparent_bg = true
-size = Vector2i(226, 252)
-render_target_update_mode = 3
+handle_input_locally = false
+msaa_3d = 2
+size = Vector2i(704, 720)
+render_target_update_mode = 4
 
-[node name="Environment" type="WorldEnvironment" parent="PreviewColumn/PreviewFrame/Preview"]
-environment = SubResource("Environment_preview")
+[node name="Environment" type="WorldEnvironment" parent="Viewer/ViewportFrame/Preview"]
+environment = SubResource("Environment_studio")
 
-[node name="KeyLight" type="DirectionalLight3D" parent="PreviewColumn/PreviewFrame/Preview"]
-rotation_degrees = Vector3(-48, 150, 0)
-light_color = Color(1, 0.88, 0.74, 1)
-light_energy = 1.2
+[node name="KeyLight" type="DirectionalLight3D" parent="Viewer/ViewportFrame/Preview"]
+transform = Transform3D(-0.906308, 0.271654, -0.323744, 0, 0.766044, 0.642788, 0.422618, 0.582563, -0.694272, 0, 3, 0)
+light_color = Color(1, 0.93, 0.84, 1)
+light_energy = 1.05
 shadow_enabled = true
+shadow_bias = 0.06
+shadow_normal_bias = 1.6
 
-[node name="RimLight" type="DirectionalLight3D" parent="PreviewColumn/PreviewFrame/Preview"]
-rotation_degrees = Vector3(-30, -35, 0)
-light_color = Color(0.56, 0.79, 0.9, 1)
-light_energy = 0.8
+[node name="FillLight" type="DirectionalLight3D" parent="Viewer/ViewportFrame/Preview"]
+transform = Transform3D(-0.642788, -0.0868241, 0.761062, 0, 0.993572, 0.113348, -0.766044, 0.0728547, -0.638601, 0, 2, 0)
+light_color = Color(0.72, 0.8, 0.92, 1)
+light_energy = 0.32
 
-[node name="Pedestal" type="MeshInstance3D" parent="PreviewColumn/PreviewFrame/Preview"]
-position = Vector3(0, -0.1, 0)
-mesh = SubResource("Mesh_pedestal")
+[node name="RimLight" type="DirectionalLight3D" parent="Viewer/ViewportFrame/Preview"]
+transform = Transform3D(0.866025, 0.211309, -0.453154, 0, 0.906308, 0.422618, 0.5, -0.365998, 0.784886, 0, 2, 0)
+light_color = Color(1, 0.95, 0.86, 1)
+light_energy = 0.85
 
-[node name="Moss" type="MeshInstance3D" parent="PreviewColumn/PreviewFrame/Preview"]
-position = Vector3(0.05, 0.0, 0.03)
-mesh = SubResource("Mesh_moss")
+[node name="GroundShadow" type="MeshInstance3D" parent="Viewer/ViewportFrame/Preview"]
+transform = Transform3D(1, 0, 0, 0, -4.37114e-08, 1, 0, -1, -4.37114e-08, 0, 0.005, 0)
+mesh = SubResource("Mesh_shadow")
 
-[node name="RuneRing" type="MeshInstance3D" parent="PreviewColumn/PreviewFrame/Preview"]
-position = Vector3(0, 0.005, 0)
-mesh = SubResource("Mesh_rune")
-
-[node name="CharacterAvatar" parent="PreviewColumn/PreviewFrame/Preview" instance=ExtResource("2_avatar")]
+[node name="CharacterAvatar" parent="Viewer/ViewportFrame/Preview" instance=ExtResource("2_avatar")]
 unique_name_in_owner = true
-position = Vector3(0, 0.02, 0)
 
-[node name="PreviewCamera" type="Camera3D" parent="PreviewColumn/PreviewFrame/Preview"]
+[node name="PreviewCamera" type="Camera3D" parent="Viewer/ViewportFrame/Preview"]
 unique_name_in_owner = true
-position = Vector3(2, 2.15, -4)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.9, -4.2)
 current = true
-projection = 1
-size = 2.05
+fov = 30.0
+near = 0.05
+far = 40.0
 
-[node name="Rotation" type="HBoxContainer" parent="PreviewColumn"]
-alignment = 1
-theme_override_constants/separation = 10
-
-[node name="RotateLeft" type="Button" parent="PreviewColumn/Rotation"]
+[node name="ControlsPanel" type="PanelContainer" parent="."]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(44, 34)
-tooltip_text = "Girar à esquerda / Rotate left"
-
-[node name="RotateRight" type="Button" parent="PreviewColumn/Rotation"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(44, 34)
-tooltip_text = "Girar à direita / Rotate right"
-
-[node name="RightColumn" type="VBoxContainer" parent="."]
-size_flags_horizontal = 3
-theme_override_constants/separation = 6
-
-[node name="NameSlot" type="VBoxContainer" parent="RightColumn"]
-unique_name_in_owner = true
-theme_override_constants/separation = 4
-
-[node name="Fields" type="GridContainer" parent="RightColumn"]
-unique_name_in_owner = true
-size_flags_horizontal = 3
-theme_override_constants/h_separation = 12
-theme_override_constants/v_separation = 4
-columns = 2
+layout_mode = 1
+anchor_left = 0.55
+anchor_right = 1.0
+anchor_bottom = 1.0

@@ -1,0 +1,11 @@
+{
+ "cell": [
+  50,
+  40
+ ],
+ "baseline": 38,
+ "height_px": 36,
+ "directions": 8,
+ "frames": 4,
+ "order": "S,SE,E,NE,N,NW,W,SW"
+}

@@ -6,6 +6,7 @@ extends SceneTree
 
 const MAIN_SCENE := "res://scenes/world/main.tscn"
 const Telegraph = preload("res://scripts/combat/telegraph.gd")
+const GameData = preload("res://scripts/game/game_data.gd")
 const PROFILE := {"race": "human", "class": "guardian", "hair": "short", "hair_color": "chestnut", "outfit": "pine"}
 const STAND := Vector3(0.6, 0.05, -8.3)
 const FOREST_SPOTS := {"forest_west": Vector3(-10.2, 0.05, -6.6), "forest_south": Vector3(-3.0, 0.05, 10.6)}
@@ -35,14 +36,13 @@ func _run() -> bool:
 	hud.name_input.text = "Aventureiro"
 	await _frames(4)
 	await _shot("lobby")
-	var outfit := creator.find_child("OutfitPicker", true, false) as OptionButton
-	outfit.show_popup()
-	await _frames(4)
-	await _shot("lobby_dropdown")
-	outfit.get_popup().hide()
-	await _frames(2)
+	# The creator is step 2 of the front-end; capture it with the face close-up.
+	hud.call("_go_to", 2)
+	creator.call("_set_tab", "face")
+	await create_timer(1.0).timeout
+	await _shot("lobby_face_closeup")
 	hud.port_input.text = "57455"
-	hud.host_button.pressed.emit()
+	hud.start_host()
 	var players_root := current_scene.get_node("Players")
 	var deadline := Time.get_ticks_msec() + 10000
 	while players_root.get_child_count() == 0:
@@ -63,9 +63,9 @@ func _run() -> bool:
 	director.call("handle_site_request", "hearth", "build", 1)
 	player.global_position = Vector3(-4.5, 0.1, -2.5)
 	await _frames(2)
-	for entry: Array in [["tent", Vector3(-6.5, 0, -4.0), 340.0], ["wall", Vector3(-6.6, 0, -0.6), 90.0],
-			["wall", Vector3(-6.6, 0, 1.8), 90.0], ["torch", Vector3(-1.0, 0, -2.5), 0.0],
-			["workbench", Vector3(-2.4, 0, -4.6), 0.0]]:
+	# The workbench first: the tent and the chest need one nearby.
+	for entry: Array in [["workbench", Vector3(-2.4, 0, -4.6), 0.0], ["tent", Vector3(-6.5, 0, -4.0), 340.0],
+			["wall", Vector3(-6.6, 0, -0.6), 90.0], ["wall", Vector3(-6.6, 0, 1.8), 90.0], ["torch", Vector3(-1.0, 0, -2.5), 0.0]]:
 		director.rpc_id(1, "request_place", entry[0], entry[1], entry[2])
 	# The chest goes on the first free spot beside the tent.
 	for spot: Vector3 in [Vector3(-5.0, 0, -1.6), Vector3(-4.4, 0, -2.4), Vector3(-8.6, 0, -2.6), Vector3(-4.0, 0, 3.0)]:
@@ -91,6 +91,7 @@ func _run() -> bool:
 	var build: Control = current_scene.find_child("BuildMode", true, false)
 	player.get_node("VisualRoot").rotation.y = deg_to_rad(150.0)
 	build.call("set_active", true)
+	build.call("select", GameData.BUILD_ORDER.find("cabin"))
 	await create_timer(0.5).timeout
 	await _shot("build_mode")
 	build.call("set_active", false)
@@ -109,7 +110,17 @@ func _run() -> bool:
 	craft.call("craft", 0)
 	await create_timer(0.5).timeout
 	await _shot("craft_menu")
+	director.get("stash")["hide"] = 5
+	craft.call("craft", GameData.RECIPE_ORDER.find("planks"))
+	await create_timer(0.4).timeout
+	await _shot("craft_materials")
 	craft.call("set_open", false)
+	var bag: Control = game_hud.get_node("Inventory") if game_hud != null else null
+	if bag != null:
+		bag.call("open_for", player, director)
+		await create_timer(0.3).timeout
+		await _shot("backpack")
+		bag.call("close_inventory")
 
 	director.call("_enter_phase", "dusk")
 	await create_timer(0.5).timeout

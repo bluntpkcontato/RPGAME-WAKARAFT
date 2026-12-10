@@ -43,6 +43,11 @@ func setup(structure_id: String, structure: Dictionary, director: Node) -> void:
 	add_to_group("interactable")
 	add_to_group("camp_structures")
 	var kind: String = structure["kind"]
+	# Decorative wild plants and rocks under the footprint step aside.
+	var footprint: Vector2 = GameData.BUILDABLES.get(kind, {}).get("footprint", Vector2(2, 2))
+	var wilds: Node = director.get_tree().get_first_node_in_group("wilds") if director != null and director.is_inside_tree() else null
+	if wilds != null:
+		wilds.call("clear_area", position, footprint.length() * 0.5 + 0.6)
 
 	_built_root = LowPoly.group("Built", self)
 	var info := Models.build(kind, _built_root, data, false)
@@ -165,7 +170,7 @@ func interaction_radius() -> float:
 			return 2.0
 		"cabin":
 			return 2.8
-		"workbench", "forge", "chest":
+		"workbench", "forge", "chest", "alchemy":
 			return 1.6
 		"hearth":
 			return 2.2
@@ -191,8 +196,9 @@ func interaction_info(player: Node) -> Dictionary:
 	if built and hp < max_hp - 0.5:
 		var label := "Reforçar" if guardian else "Reparar"
 		return {"kind": "repair", "priority": 1, "hold": 0.45 if guardian else 0.6, "text": "%s %s (1 madeira) / Repair" % [label, str(data["name"]).split(" / ")[0]], "ok": _director.call("can_afford", {"wood": 1})}
-	if built and data["kind"] in ["workbench", "forge"]:
-		return {"kind": "craft", "priority": 1, "hold": 0.25, "text": "Fabricar / Craft", "ok": true}
+	if built and data["kind"] in ["workbench", "forge", "alchemy"]:
+		var verb := "Preparar poções / Brew potions" if data["kind"] == "alchemy" else "Fabricar / Craft"
+		return {"kind": "craft", "priority": 1, "hold": 0.25, "text": verb, "ok": true}
 	if built and data["kind"] == "beacon" and _director.call("can_start_raid"):
 		return {"kind": "call_night", "priority": 1, "hold": 1.6, "text": "Invocar incursão / Summon raid", "ok": true}
 	return {}

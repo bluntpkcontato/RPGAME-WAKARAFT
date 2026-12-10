@@ -29,8 +29,9 @@ func _setup(shape: String, origin: Vector3, yaw: float, params: Dictionary, dura
 	_material.shader = SHADER
 	_material.set_shader_parameter("shape", SHAPES.get(shape, 0))
 	if friendly:
-		_material.set_shader_parameter("edge_color", Color(0.45, 0.95, 1.0, 0.9))
-		_material.set_shader_parameter("fill_color", Color(0.3, 0.8, 1.0, 0.28))
+		var tint: Color = params.get("color", Color(0.45, 0.95, 1.0))
+		_material.set_shader_parameter("edge_color", Color(tint, 0.9))
+		_material.set_shader_parameter("fill_color", Color(tint.darkened(0.15), 0.28))
 	var plane := PlaneMesh.new()
 	_mesh = MeshInstance3D.new()
 	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

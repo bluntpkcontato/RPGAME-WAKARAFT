@@ -20,6 +20,8 @@ const RUINS := [
 	[Vector2(12.6, 5.2), "shrine", -110.0],
 ]
 const CAMP_CLEAR := Vector3(-2.85, 0, -0.65)
+const GROUND_FOLIAGE = preload("res://shaders/ground_foliage.gdshader")
+const NatureAssets = preload("res://scripts/world/nature_assets.gd")
 
 @export_group("Forest / Floresta")
 ## Where the dressing starts (distance from the map centre, square ring).
@@ -238,7 +240,12 @@ func _build_logs() -> void:
 		_cylinder(trunk, cut, 0.2, 0.02, Vector3(length * 0.5 + 0.005, 0.22, 0), Vector3(0, 0, 90))
 		_cylinder(trunk, cut, 0.2, 0.02, Vector3(-length * 0.5 - 0.005, 0.22, 0), Vector3(0, 0, 90))
 		_block(trunk, moss, Vector3(length * 0.6, 0.06, 0.3), Vector3(_jitter(0.2), 0.45, 0))
-		_collider(Vector3(length, 0.45, 0.5), Vector3(p.x, 0.22, p.y), deg_to_rad(yaw))
+		if Engine.is_editor_hint():
+			_collider(Vector3(length, 0.45, 0.5), Vector3(p.x, 0.22, p.y), deg_to_rad(yaw))
+		else:
+			var shape := BoxShape3D.new()
+			shape.size = Vector3(length, 0.45, 0.5)
+			ResourceNode.wrap_visual(trunk, "wood", "Log%d" % placed, shape, Vector3(0, 0.22, 0), 3, true)
 		_blockers.append([p, p, length * 0.5])
 		placed += 1
 
@@ -253,7 +260,7 @@ func _scatter() -> void:
 	var flowers: Array = []
 	for i in flower_colors.size():
 		flowers.append([] as Array[Transform3D])
-	var step := 0.78
+	var step := 1.25
 	var x := -outer_edge
 	while x <= outer_edge:
 		var z := -outer_edge
@@ -286,20 +293,53 @@ func _scatter() -> void:
 				_cluster(shrubs, p, 1, 0.25, 0.62, 1.08)
 		x += step
 
-	var veg := _vertex_mat("grass", Color.WHITE, true)
-	_multimesh("ForestGrass", _tuft_mesh(), tufts, veg, false)
-	_multimesh("Ferns", _fern_mesh(), ferns, veg, false)
-	for i in flowers.size():
-		_multimesh("ForestFlowers%d" % i, _flower_mesh(flower_colors[i]), flowers[i], veg, false)
-	_multimesh("Mushrooms", _mushroom_mesh(mushroom_cap, Color("#e8dcc4")), caps, _vertex_mat("vertex_stone", Color.WHITE), false)
+	var use_kenney := NatureAssets.has_pack()
+	var nature := NatureAssets.new()
+	if use_kenney:
+		_multimesh("ForestGrass", nature.get_mesh("grass_large.glb", 0.92, "ground", 0.068, 0.44), tufts, null, false)
+		_multimesh("Ferns", nature.get_mesh("grass_leafsLarge.glb", 1.12, "ground", 0.072, 0.46), ferns, null, false)
+		var flower_files := ["flower_yellowA.glb", "flower_purpleA.glb", "flower_redA.glb"]
+		for i in flowers.size():
+			_multimesh("ForestFlowers%d" % i, nature.get_mesh(flower_files[i % flower_files.size()], 1.35, "ground", 0.065, 0.42), flowers[i], null, false)
+		_multimesh("Mushrooms", nature.get_mesh("mushroom_redGroup.glb", 1.25, "ground", 0.015, 0.12), caps, null, false)
+	else:
+		var veg := ShaderMaterial.new()
+		veg.shader = GROUND_FOLIAGE
+		veg.set_shader_parameter("wind_strength", 0.068)
+		veg.set_shader_parameter("bend_strength", 0.44)
+		_multimesh("ForestGrass", _tuft_mesh(), tufts, veg, false)
+		_multimesh("Ferns", _fern_mesh(), ferns, veg, false)
+		for i in flowers.size():
+			_multimesh("ForestFlowers%d" % i, _flower_mesh(flower_colors[i]), flowers[i], veg, false)
+		_multimesh("Mushrooms", _mushroom_mesh(mushroom_cap, Color("#e8dcc4")), caps, _vertex_mat("vertex_stone", Color.WHITE), false)
 	var glow := _vertex_mat("glow_mushroom", Color.WHITE)
 	glow.emission_enabled = true
 	glow.emission = glow_mushroom
 	_mushroom_glow = glow
 	_multimesh("GlowMushrooms", _mushroom_mesh(glow_mushroom, glow_mushroom.lightened(0.3)), glows, glow, false)
 	var builder := MeshBuilder.new()
-	_multimesh("ForestShrubs", builder.build(&"Shrub", world_seed + 77, grass_color.lerp(Color("#55703f"), 0.4)), shrubs, _vertex_mat("vertex_stone", Color.WHITE), true)
-	_multimesh("ForestStones", builder.build(&"MossyStone", world_seed + 78, moss_color), stones, _vertex_mat("vertex_stone", Color.WHITE), true)
+	if use_kenney:
+		_multimesh("ForestShrubs", nature.get_mesh("plant_bushDetailed.glb", 2.0, "ground", 0.045, 0.30), shrubs, null, true)
+	else:
+		var shrub_sway := ShaderMaterial.new()
+		shrub_sway.shader = GROUND_FOLIAGE
+		shrub_sway.set_shader_parameter("wind_strength", 0.045)
+		shrub_sway.set_shader_parameter("bend_strength", 0.30)
+		_multimesh("ForestShrubs", builder.build(&"Shrub", world_seed + 77, grass_color.lerp(Color("#55703f"), 0.4)), shrubs, shrub_sway, true)
+	var stone_mesh: Mesh = builder.build(&"MossyStone", world_seed + 78, moss_color)
+	var stone_mat: Material = _vertex_mat("vertex_stone", Color.WHITE)
+	if Stylized.available():
+		stone_mesh = Stylized.rock(1, Vector3(1.45, 0.78, 1.15), false, Color("#b9c39a"))
+		stone_mat = null
+	if Engine.is_editor_hint():
+		_multimesh("ForestStones", stone_mesh, stones, stone_mat, true)
+	else:
+		for i in stones.size():
+			var rock := ResourceNode.new()
+			rock.name = "ForestStone%d" % i
+			rock.transform = stones[i]
+			add_child(rock)
+			rock.setup("stone", stone_mesh, stone_mat, null, Vector3.ZERO, 1)
 
 
 func _cluster(into: Array, center: Vector2, count: int, spread: float, min_size: float, max_size: float) -> void:

@@ -1,0 +1,42 @@
+{
+ "hero": "runa",
+ "cell": [
+  132,
+  96
+ ],
+ "baseline": 88,
+ "height_px": 68,
+ "soft": false,
+ "actions": [
+  "attack",
+  "build",
+  "craft",
+  "dodge_blink",
+  "eat",
+  "idle",
+  "jump",
+  "run",
+  "sit",
+  "walk"
+ ],
+ "sequences": {
+  "run": [
+   0,
+   2,
+   1,
+   2
+  ]
+ },
+ "rows": {
+  "attack": 1,
+  "build": 1,
+  "craft": 1,
+  "dodge_blink": 1,
+  "eat": 1,
+  "idle": 1,
+  "jump": 1,
+  "run": 3,
+  "sit": 1,
+  "walk": 1
+ }
+}

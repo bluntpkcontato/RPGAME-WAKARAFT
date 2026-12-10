@@ -7,6 +7,7 @@ const Catalog = preload("res://scripts/player/character_catalog.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const GuardianVisual = preload("res://scripts/player/guardian_visual.gd")
 const ModularHeroVisual = preload("res://scripts/player/modular_hero_visual.gd")
+const SpriteHeroVisual = preload("res://scripts/player/sprite_hero_visual.gd")
 ## Experimental rigged Guardian (KayKit). Project Settings > ecos_do_ermo/visual/guardian_pilot,
 ## `-- --guardian-pilot` on the command line, or F6 in game to compare with the procedural avatar.
 var pilot_enabled: bool = bool(ProjectSettings.get_setting("ecos_do_ermo/visual/guardian_pilot", false)) or OS.get_cmdline_user_args().has("--guardian-pilot")
@@ -15,8 +16,16 @@ var _pilot: Node3D
 ## Toggle via Project Settings > ecos_do_ermo/visual/modular_hero, `--no-modular-hero`, or F7.
 var modular_enabled: bool = (bool(ProjectSettings.get_setting("ecos_do_ermo/visual/modular_hero", true)) or OS.get_cmdline_user_args().has("--modular-hero")) and not OS.get_cmdline_user_args().has("--no-modular-hero")
 var _modular: Node3D
+## 2D sprite preview (Runa for the Arcanist, Haldor for the Guardian). Only heroes in
+## the world allow it (the player sets sprite_allowed); it is on by default for classes
+## that have a hero sprite and F8 toggles it for any class.
+var sprite_allowed := false
+var sprite_override := -1 # -1 auto (classes with a hero), 0 off, 1 on
+var _sprite_hero: Node3D
 ## Horizontal speed in m/s, used by the rigged pilot to keep feet planted.
 var ground_speed := 0.0
+var airborne := false
+var turn_lean := 0.0
 var _hold := 0.0
 
 const ROLL_PIVOT := Vector3(0, 0.55, 0)
@@ -24,6 +33,7 @@ const ACTION_LENGTHS := {
 	"attack": 0.42, "shoot": 0.36, "cast": 0.42, "special": 0.6, "chop": 0.52, "mine": 0.52,
 	"build": 0.6, "hit": 0.28, "dodge_roll": 0.32, "dodge_dash": 0.26, "dodge_blink": 0.2,
 	"revive": 0.6, "cheer": 0.9,
+	"jump": 0.60, "land": 0.20,
 }
 
 @export_group("Proportions / Proporções")
@@ -48,6 +58,8 @@ var _class_gear: Dictionary = {}   # class id -> Array[Node3D] shown for that cl
 var _torso_gear: Array[Node3D] = [] # groups that follow the torso lean
 var _armor_layers: Array[Node3D] = []
 var _armor_tier := 0
+var _class_gear_enabled := true
+var _equipment_overrides: Dictionary = {}
 var _hair: Dictionary = {}
 var _beard: Dictionary = {}
 var _ears: Dictionary = {}
@@ -63,6 +75,9 @@ var _staff: Node3D
 var _right_weapons: Array[Node3D] = []
 var _body_scale := Vector3.ONE
 var _motion_ratio := 0.0
+## Movement relative to facing: +1 forward / -1 backwards; side +1 = right.
+var move_forward := 1.0
+var move_side := 0.0
 var _gait_ratio := 0.0
 var _step_phase := 0.0
 var _idle_phase := 0.0
@@ -113,6 +128,18 @@ func _ready() -> void:
 	set_armor_tier(0)
 
 
+func set_equipment(equipment: Dictionary) -> void:
+	_equipment_overrides.merge(equipment, true)
+	if _modular != null:
+		_modular.set_equipment(equipment)
+
+
+func set_class_gear_enabled(enabled: bool) -> void:
+	_class_gear_enabled = enabled
+	if _modular != null:
+		_modular.set_class_gear_enabled(enabled)
+
+
 func set_armor_tier(tier: int) -> void:
 	_armor_tier = clampi(tier, 0, _armor_layers.size())
 	for i in _armor_layers.size():
@@ -147,7 +174,22 @@ func _build_armor_layers() -> void:
 
 func _process(delta: float) -> void:
 	var use_pilot: bool = pilot_enabled and profile.get("race") == "human" and profile.get("class") == "guardian"
-	var use_modular: bool = modular_enabled and not use_pilot
+	var use_sprite := _sprite_active()
+	if use_sprite:
+		use_pilot = false
+	var use_modular: bool = modular_enabled and not use_pilot and not use_sprite
+	if use_sprite and _sprite_hero == null:
+		_sprite_hero = SpriteHeroVisual.new()
+		_sprite_hero.name = "SpriteHero"
+		add_child(_sprite_hero)
+	if _sprite_hero != null:
+		_sprite_hero.visible = use_sprite
+		if use_sprite:
+			_sprite_hero.set_hero(SpriteHeroVisual.hero_for_class(str(profile.get("class", ""))))
+		_sprite_hero.ratio = _motion_ratio
+		_sprite_hero.ground_speed = ground_speed
+		_sprite_hero.airborne = airborne
+		_sprite_hero.fallen = _downed
 	if use_pilot and _pilot == null:
 		_pilot = GuardianVisual.new()
 		_pilot.name = "GuardianPilot"
@@ -156,10 +198,13 @@ func _process(delta: float) -> void:
 		_modular = ModularHeroVisual.new()
 		_modular.name = "ModularHero"
 		add_child(_modular)
+		_modular.set_class_gear_enabled(_class_gear_enabled)
 		_modular.apply_profile(profile)
+		if not _equipment_overrides.is_empty():
+			_modular.set_equipment(_equipment_overrides)
 		_modular.set_armor_tier(_armor_tier)
 		_modular.set_party_color(_party_color.albedo_color)
-	_body.visible = not use_pilot and not use_modular
+	_body.visible = not use_pilot and not use_modular and not use_sprite
 	if _pilot != null:
 		_pilot.visible = use_pilot
 		_pilot.ratio = _motion_ratio
@@ -169,6 +214,10 @@ func _process(delta: float) -> void:
 		_modular.visible = use_modular
 		_modular.ratio = _motion_ratio
 		_modular.ground_speed = ground_speed
+		_modular.move_forward = move_forward
+		_modular.move_side = move_side
+		_modular.airborne = airborne
+		_modular.turn_lean = turn_lean
 		_modular.fallen = _downed
 	_hold = maxf(0.0, _hold - delta)
 	if not is_visible_in_tree():
@@ -243,6 +292,12 @@ func _process(delta: float) -> void:
 			"dodge_blink":
 				var s := absf(cos(t * PI))
 				squash = Vector3(lerpf(1.6, 1.0, s), lerpf(0.05, 1.0, s), lerpf(1.6, 1.0, s))
+			"jump", "land":
+				var pose := sin(t * PI)
+				for side in 2:
+					_knees[side].rotation.x = -0.85 * pose
+					_arms[side].rotation.x = 0.75 * pose
+				bob -= pose * (0.06 if _action == "jump" else 0.12)
 			"revive":
 				_torso.rotation.x = -0.5
 				_arms[0].rotation.x = 1.0 + sin(t * TAU * 2.0) * 0.2
@@ -315,6 +370,8 @@ func set_party_color(color: Color) -> void:
 ## Plays a short pose layered over the walk cycle. step selects combo variants.
 func play_action(action: String, step := 0, length := -1.0) -> void:
 	var resolved_len := length if length > 0.0 else float(ACTION_LENGTHS.get(action, 0.5))
+	if _sprite_hero != null and _sprite_hero.visible:
+		_sprite_hero.action(action, step, resolved_len)
 	if _pilot != null and _pilot.visible:
 		_pilot.action(action, step, resolved_len)
 	elif _modular != null and _modular.visible:
@@ -336,6 +393,8 @@ func hit_stop(seconds: float) -> void:
 		_pilot.hit_stop(seconds)
 	if _modular != null and _modular.visible:
 		_modular.hit_stop(seconds)
+	if _sprite_hero != null and _sprite_hero.visible:
+		_sprite_hero.hit_stop(seconds)
 
 
 func set_downed(value: bool) -> void:
@@ -347,6 +406,8 @@ func flash(color := Color(1, 0.2, 0.15), strength := 1.0) -> void:
 	_flash = strength
 	if _modular != null and _modular.visible:
 		_modular.flash(color, strength)
+	if _sprite_hero != null and _sprite_hero.visible:
+		_sprite_hero.flash(color, strength)
 
 
 func get_action() -> String:
@@ -358,10 +419,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			pilot_enabled = not pilot_enabled
 			if not pilot_enabled:
 				modular_enabled = false
+		elif event.keycode == KEY_F8 and sprite_allowed:
+			sprite_override = 0 if _sprite_active() else 1
 		elif event.keycode == KEY_F7:
 			modular_enabled = not modular_enabled
 			if modular_enabled:
 				pilot_enabled = false
+
+
+func _sprite_active() -> bool:
+	if not sprite_allowed:
+		return false
+	if sprite_override >= 0:
+		return sprite_override == 1
+	return SpriteHeroVisual.CLASS_HERO.has(str(profile.get("class", ""))) or OS.get_cmdline_user_args().has("--sprite-hero")
 
 
 # --- Poses -------------------------------------------------------------------
@@ -452,8 +523,18 @@ func _apply_profile() -> void:
 			_body_scale = orc_proportions
 		_:
 			_body_scale = Vector3.ONE
+	var morphs: Dictionary = profile.get("morphs", {})
+	var h_scale := float(morphs.get("height_scale", 1.0))
+	var heavy := float(morphs.get("body_heavy", 0.0))
+	var muscular := float(morphs.get("body_muscular", 0.2))
+	var shoulders := float(morphs.get("shoulders_wide", 0.0))
+	_body_scale = Vector3(
+		_body_scale.x * (1.0 + heavy * 0.14 + muscular * 0.06),
+		_body_scale.y * h_scale,
+		_body_scale.z * (1.0 + heavy * 0.14)
+	)
 	_body.scale = _body_scale
-	_torso.scale.x = guardian_shoulders if class_id == "guardian" else 1.0
+	_torso.scale.x = (guardian_shoulders if class_id == "guardian" else 1.0) * (1.0 + shoulders * 0.18)
 	_skin.albedo_color = Catalog.skin_color(profile)
 	_eye_material.albedo_color = Catalog.eye_color(profile)
 	_hair_material.albedo_color = Catalog.HAIR_COLORS.get(profile.get("hair_color", "chestnut"), Color("#48312a"))

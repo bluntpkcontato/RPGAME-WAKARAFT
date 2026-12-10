@@ -1,0 +1,34 @@
+{
+ "hero": "sigrid",
+ "cell": [
+  132,
+  96
+ ],
+ "baseline": 88,
+ "height_px": 68,
+ "soft": false,
+ "actions": [
+  "attack",
+  "idle",
+  "jump",
+  "run",
+  "walk"
+ ],
+ "sequences": {
+  "walk": [
+   0,
+   1
+  ],
+  "attack": [
+   0,
+   1
+  ]
+ },
+ "rows": {
+  "attack": 1,
+  "idle": 1,
+  "jump": 1,
+  "run": 1,
+  "walk": 2
+ }
+}

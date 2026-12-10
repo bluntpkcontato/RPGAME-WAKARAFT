@@ -1,4 +1,4 @@
-[gd_scene load_steps=27 format=3]
+[gd_scene load_steps=28 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/dirt_trail.gd" id="trail_script"]
 [ext_resource type="Script" path="res://scripts/world/woodland.gd" id="woodland"]
@@ -12,11 +12,12 @@
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/nature-kit/stump_round.glb" id="stump"]
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/campfire-pit.glb" id="fire_pit"]
 [ext_resource type="PackedScene" path="res://assets/third_party/kenney/survival-kit/tree-log.glb" id="logs"]
+[ext_resource type="Script" path="res://scripts/world/starter_resources.gd" id="starter_resources"]
 [sub_resource type="ShaderMaterial" id="TrailMaterial"]
 shader = ExtResource("trail_shader")
-shader_parameter/dirt_light = Color(0.71, 0.55, 0.36, 1)
-shader_parameter/dirt_mid = Color(0.6, 0.44, 0.28, 1)
-shader_parameter/dirt_dark = Color(0.45, 0.32, 0.21, 1)
+shader_parameter/dirt_light = Color(0.62, 0.49, 0.33, 1)
+shader_parameter/dirt_mid = Color(0.54, 0.42, 0.3, 1)
+shader_parameter/dirt_dark = Color(0.47, 0.37, 0.26, 1)
 shader_parameter/rim_color = Color(0.36, 0.3, 0.18, 1)
 shader_parameter/pebble_color = Color(0.62, 0.6, 0.55, 1)
 shader_parameter/pattern_scale = 0.55
@@ -56,6 +57,7 @@ radial_segments = 5
 rings = 0
 
 [node name="StarterClearing" type="Node3D"]
+script = ExtResource("starter_resources")
 
 [node name="DirtTrail" type="MeshInstance3D" parent="."]
 material_override = SubResource("TrailMaterial")

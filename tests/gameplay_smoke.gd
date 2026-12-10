@@ -49,7 +49,7 @@ func _run() -> bool:
 	hud.port_input.text = "57411"
 	var director: Node = current_scene.get_node("GameDirector")
 	director.set("expedition", false)
-	hud.host_button.pressed.emit()
+	hud.start_host()
 	var players_root := current_scene.get_node("Players")
 	if not await _wait_for(func() -> bool: return players_root.get_child_count() == 1):
 		_check(false, "host player spawned")
@@ -64,7 +64,7 @@ func _run() -> bool:
 	var tree: Node3D = null
 	var best := INF
 	for node: Node in current_scene.get_tree().get_nodes_in_group("resource_nodes"):
-		if node.get("resource") == "wood":
+		if node.get("resource") == "wood" and not node.get("fallen"):
 			var d := (node as Node3D).global_position.distance_to(player.global_position)
 			if d < best:
 				best = d
@@ -122,15 +122,32 @@ func _run() -> bool:
 				joined = joined or a.distance_to(b) < 0.05
 	_check(walls.size() == 2 and joined, "second palisade snaps end to end")
 	# Blocked spot: on top of a tree.
-	var blocked := str(director.call("placement_problem", "tent", tree.global_position, 0.0, tree.global_position))
+	tree.call("apply_state", [tree.get("max_hits"), false])
+	await _frames(3)
+	var blocked := str(director.call("placement_problem", "workbench", tree.global_position, 0.0, tree.global_position))
 	_check(not blocked.is_empty(), "trees block placement (%s)" % blocked)
 	build.call("set_active", false)
 	await _frames(2)
 	_check(current_scene.get_node_or_null("BuildGhost") == null and not player.get("building"), "leaving build mode clears the projection")
 
-	# Tent, tower and the hearth upgrade.
+	# Tent, tower and the hearth upgrade. They need a workbench within reach.
 	player.global_position = Vector3(-6.5, 0.1, 3.0)
 	await _frames(2)
+	var no_bench := str(director.call("placement_problem", "tent", Vector3(-7.0, 0, 5.5), 0.0, player.global_position))
+	_check(no_bench.begins_with("Precisa de uma bancada"), "tier-1 buildings need a workbench nearby (%s)" % no_bench)
+	_check(str(director.call("placement_problem", "torch", Vector3(-7.0, 0, 5.5), 0.0, player.global_position)).is_empty(), "hand-built pieces go up anywhere")
+	director.get("stash")["wood"] = 30
+	director.get("stash")["stone"] = 20
+	var first_bench := _free_spot(director, "workbench", Vector3(-3.5, 0, 3.0))
+	player.global_position = first_bench + Vector3(0, 0.1, 1.5)
+	await _frames(2)
+	director.rpc_id(1, "request_place", "workbench", first_bench, 0.0)
+	await _frames(4)
+	player.global_position = Vector3(-6.5, 0.1, 3.0)
+	await _frames(2)
+	director.get("stash")["plank"] = 4
+	director.get("stash")["block"] = 4
+	director.get("stash")["essence"] = 3
 	var tent_problem := str(director.call("placement_problem", "tent", Vector3(-7.0, 0, 5.5), 0.0, player.global_position))
 	var tower_spot := Vector3(-9.5, 0, 1.5)
 	var tower_problem := str(director.call("placement_problem", "tower", tower_spot, 20.0, player.global_position))
@@ -146,7 +163,7 @@ func _run() -> bool:
 	await _frames(2)
 	director.call("handle_site_request", "hearth", "build", 1)
 	await _frames(6)
-	_check(int(director.call("count_built", "tower")) == 1 and int(director.call("count_built", "tent")) == 1, "tent and tower can be placed anywhere [%s|%s]" % [tent_problem, tower_problem])
+	_check(int(director.call("count_built", "tower")) == 1 and int(director.call("count_built", "tent")) == 1, "tent and tower go up near the workbench [%s|%s]" % [tent_problem, tower_problem])
 	_check(bool(director.get("structures")["hearth"]["built"]), "hearth upgrades in place")
 	var list: Array = director.call("evaluate_objectives")
 	_check(list[3]["done"], "palisade objective counts walls built anywhere (%s)" % list[3]["progress"])
@@ -172,30 +189,37 @@ func _run() -> bool:
 	director.get("stash")["wood"] = 60
 	director.get("stash")["stone"] = 30
 	director.get("stash")["essence"] = 10
-	director.get("stash")["hide"] = 4
+	director.get("stash")["leather"] = 2
 	director.get("stash")["fiber"] = 3
 	director.rpc_id(1, "request_place", "workbench", bench_spot, 0.0)
 	await _frames(4)
-	_check(int(director.call("count_built", "workbench")) == 1, "workbench placed")
+	_check(int(director.call("count_built", "workbench")) == 2, "workbench placed")
 	player.global_position = bench_spot + Vector3(0, 0.1, 1.3)
 	player.reset_physics_interpolation()
 	await _frames(3)
-	var wood_bonus_before := int(director.call("harvest_bonus", player, "wood"))
 	var health_before: float = player.get("max_health")
 	Input.action_press("interact")
 	var menu: Control = current_scene.find_child("CraftMenu", true, false)
 	var opened := await _wait_for(func() -> bool: return bool(menu.get("active")), 2.0)
 	Input.action_release("interact")
 	_check(opened and player.get("building"), "holding E at the workbench opens the craft menu")
-	_check(menu.call("craft", 0), "sharp axe crafted")
+	_check(menu.call("craft", GameData.RECIPE_ORDER.find("stone_axe")), "stone axe crafted")
 	await _frames(4)
 	await _shot("04b_craft_menu")
-	_check(int(director.call("harvest_bonus", player, "wood")) == wood_bonus_before + 1, "sharp axe adds +1 wood per swing")
-	menu.call("craft", 3)
+	_check(int(director.call("gear_stat", player, "wood_bonus", 0.0)) == 1, "stone axe adds +1 wood per swing")
+	menu.call("craft", GameData.RECIPE_ORDER.find("leather_armor"))
 	var armored := await _wait_for(func() -> bool: return float(player.get("max_health")) >= health_before + 24.0, 1.0)
 	_check(armored, "leather armor raises max health (%.0f -> %.0f)" % [health_before, float(player.get("max_health"))])
 	_check(not menu.call("craft", 0), "the same gear cannot be crafted twice")
 	_check(int(director.call("crafted_count")) == 2, "crafted gear is recorded for the group objective")
+	# Processed materials: planks go to the group stash, any number of times.
+	var planks_before := int(director.get("stash").get("plank", 0))
+	var wood_now := int(director.get("stash")["wood"])
+	_check(menu.call("craft", GameData.RECIPE_ORDER.find("planks")), "planks are processed at the workbench")
+	var planked := await _wait_for(func() -> bool: return int(director.get("stash").get("plank", 0)) == planks_before + 2, 1.0)
+	_check(planked and int(director.get("stash")["wood"]) == wood_now - 4, "4 wood become 2 planks in the stash")
+	_check(menu.get("station") == "materials", "processing shows the Materials tab")
+	_check(int(director.call("crafted_count")) == 2, "processing is not personal gear")
 	menu.call("set_open", false)
 	await _frames(2)
 	_check(not player.get("building"), "closing the craft menu frees the player")
@@ -257,6 +281,22 @@ func _run() -> bool:
 	# Buffered like the special: consumed on the next physics tick.
 	var dodged := await _wait_for(func() -> bool: return player.get("_invulnerable") > 0.0, 0.5)
 	_check(dodged, "dodge grants invulnerability")
+	# Two charges that come back one at a time.
+	var full_charges: int = player.get("dodge_charges_max")
+	var recharge: float = player.get("dodge_cooldown_max")
+	await _wait_for(func() -> bool: return int(player.get("dodge_charges")) == full_charges, recharge * full_charges + 1.0)
+	var spent := 0
+	for i in full_charges:
+		await _wait_for(func() -> bool: return float(player.get("_dodge_time")) <= 0.0, 1.0)
+		if player.call("_try_dodge", Vector3.FORWARD):
+			spent += 1
+	await _wait_for(func() -> bool: return float(player.get("_dodge_time")) <= 0.0, 1.0)
+	_check(spent == full_charges and full_charges == 2, "dodge has %d charges back to back" % spent)
+	_check(not player.call("_try_dodge", Vector3.FORWARD) and float(player.get("dodge_cooldown")) > 0.0, "no dodge left until a charge returns")
+	var one_back := await _wait_for(func() -> bool: return int(player.get("dodge_charges")) == 1, recharge + 0.5)
+	_check(one_back and int(player.get("dodge_charges")) == 1 and float(player.get("dodge_cooldown")) == 0.0, "charges return one at a time")
+	var both_back := await _wait_for(func() -> bool: return int(player.get("dodge_charges")) == full_charges, recharge + 0.5)
+	_check(both_back, "both charges back after two recharges")
 	await create_timer(0.6).timeout
 	Input.action_press("special")
 	await _frames(2)

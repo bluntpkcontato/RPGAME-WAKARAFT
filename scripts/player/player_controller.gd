@@ -6,6 +6,7 @@ class_name PlayerController
 
 const Avatar = preload("res://scripts/player/character_avatar.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
+const Talents = preload("res://scripts/game/talents.gd")
 const Fx = preload("res://scripts/combat/fx.gd")
 const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
@@ -18,6 +19,11 @@ const SLOT_COLORS: Array[Color] = [
 const DOWN_TIME := 12.0
 const REVIVE_TIME := 1.6
 const INPUT_BUFFER_TIME := 0.14
+const COYOTE_TIME := 0.10
+const JUMP_RISE_GRAVITY := 17.0
+const JUMP_FALL_GRAVITY := 25.0
+const TARGET_RANGE := 18.0
+const TARGET_BREAK_RANGE := 23.0
 
 signal action_used(kind: String)
 
@@ -25,6 +31,7 @@ signal action_used(kind: String)
 @export_range(1.0, 12.0, 0.1) var move_speed: float = 5.0
 @export_range(1.0, 40.0, 0.5) var acceleration: float = 22.0
 @export_range(1.0, 30.0, 0.5) var turn_speed: float = 14.0
+@export_range(0.4, 2.5, 0.05) var jump_height := 1.42
 
 @export_category("Multiplayer")
 @export var player_slot: int = 0:
@@ -41,6 +48,7 @@ signal action_used(kind: String)
 @export var health := 100.0
 @export var max_health := 100.0
 @export var downed := false
+@export var airborne := false
 
 var character_profile: Dictionary = {}
 var class_id := "guardian"
@@ -50,10 +58,28 @@ var perks: Dictionary = {}
 
 # Cooldowns and timers read by the HUD (owner only).
 var attack_cooldown := 0.0
+## Dodge charges: each dodge spends one; they come back one at a time.
+## dodge_cooldown is the wait until the next dodge is possible (0 while a charge
+## is left); dodge_recharge is the time until the next charge returns.
 var dodge_cooldown := 0.0
 var dodge_cooldown_max := 1.0
+var dodge_charges := 2
+var dodge_charges_max := 2
+var dodge_recharge := 0.0
 var special_cooldown := 0.0
 var special_cooldown_max := 10.0
+var _base_special_cooldown := 10.0
+# Class/race values before powers (talents.gd), reapplied by _refresh_powers.
+var _base_speed := 5.0
+var _base_dodge_charges := 2
+var _base_dodge_recharge := 2.0
+var _dodge_distance_mult := 1.0
+var _damage_taken_mult := 1.0
+var _powers_timer := 0.0
+var _bear := 0.0
+var technique_cooldown := 0.0
+var technique_window := 0.0
+var inventory_open := false
 var down_timer := 0.0
 var interaction: Dictionary = {}
 ## True while this player has build mode (B) open: movement only, no combat.
@@ -68,7 +94,11 @@ var interaction_hold := 1.0
 @onready var avatar: Avatar = $VisualRoot/CharacterAvatar
 @onready var name_label: Label3D = %NameLabel
 
-var _gravity: float = 9.8
+var camera_ground_height := 0.0
+var _jump_buffer := 0.0
+var _coyote := 0.0
+var _jump_active := false
+var _air_dash_used := false
 var _combo_step := 0
 var _combo_timer := 0.0
 var _attack_lock := 0.0
@@ -77,7 +107,15 @@ var _dodge_duration := 0.26
 var _dodge_style := "roll"
 var _dodge_trail_sent := false
 var _dodge_dir := Vector3.ZERO
-var _dodge_speed := 0.0
+## Mouse look: once the mouse moves (or clicks) the hero turns to face the cursor
+## on the ground, walking with WASD while looking at it; touching a gamepad hands
+## the facing back to the movement direction.
+var mouse_look := false
+const MOUSE_LOOK_MIN := 0.45
+const MOUSE_TURN_SPEED := 22.0
+## Speed multiplier when walking straight away from where the hero looks.
+const BACKPEDAL_SPEED := 0.72
+var _dodge_distance := 0.0
 var _invulnerable := 0.0
 var _guard := 0.0
 var _knock := Vector3.ZERO
@@ -94,6 +132,10 @@ var _bar: ShaderMaterial
 var _ground_ring: MeshInstance3D
 var _ring_mat: StandardMaterial3D
 var _last_health := -1.0
+var _previous_visual_yaw := 0.0
+var locked_target: Node3D
+var _target_ring: Node3D
+var _target_ring_time := 0.0
 var _visual_armor := -1
 var _director: Node
 
@@ -104,10 +146,11 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	avatar.sprite_allowed = true
 	add_to_group("players")
 	collision_layer = 2
 	collision_mask = 1
-	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	camera_ground_height = global_position.y
 	avatar.set_profile(character_profile)
 	var normalized: Dictionary = avatar.profile
 	class_id = normalized.get("class", "guardian")
@@ -115,11 +158,17 @@ func _ready() -> void:
 	kit = GameData.class_kit(class_id)
 	perks = GameData.race_perks(race_id)
 	move_speed = float(kit["speed"]) * float(perks.get("speed_mult", 1.0))
+	_base_speed = move_speed
 	max_health = float(kit["max_health"]) + float(perks.get("health_bonus", 0.0))
 	_base_max_health = max_health
 	health = max_health
-	dodge_cooldown_max = float(kit["dodge"]["cooldown"])
+	dodge_cooldown_max = float(kit["dodge"].get("recharge", kit["dodge"].get("cooldown", 1.0)))
+	dodge_charges_max = int(kit["dodge"].get("charges", 1))
+	dodge_charges = dodge_charges_max
+	_base_dodge_charges = dodge_charges_max
+	_base_dodge_recharge = dodge_cooldown_max
 	special_cooldown_max = float(kit["special"]["cooldown"]) * float(perks.get("special_cooldown", 1.0))
+	_base_special_cooldown = special_cooldown_max
 	_bar = LowPoly.health_bar(self, 2.55, SLOT_COLORS[player_slot].lightened(0.2), 0.8)
 	_bar.set_shader_parameter("visible_alpha", 0.0 if is_multiplayer_authority() else 1.0)
 	_build_ground_ring()
@@ -151,7 +200,23 @@ func _process(delta: float) -> void:
 	# MultiplayerSynchronizer already reproduces velocity on remote avatars.
 	var ground := Vector2(velocity.x, velocity.z).length() if _dodge_time <= 0.0 else 0.0
 	avatar.set_movement_ratio(ground / move_speed)
+	# Movement relative to where the hero looks (+1 forward, -1 backwards;
+	# side +1 = to the hero's right) for backpedal / strafe animations.
+	var flat_vel := Vector3(velocity.x, 0.0, velocity.z)
+	if ground > 0.3:
+		var fwd := _facing()
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		avatar.move_forward = flat_vel.normalized().dot(fwd)
+		avatar.move_side = flat_vel.normalized().dot(fwd.cross(Vector3.UP))
+	else:
+		avatar.move_forward = 1.0
+		avatar.move_side = 0.0
 	avatar.ground_speed = ground
+	avatar.airborne = airborne
+	var yaw := visual_root.rotation.y
+	avatar.turn_lean = clampf(angle_difference(_previous_visual_yaw, yaw) / maxf(delta * 8.0, 0.001), -1.0, 1.0)
+	_previous_visual_yaw = yaw
 	avatar.set_downed(downed)
 	_bar.set_shader_parameter("ratio", clampf(health / maxf(max_health, 1.0), 0.0, 1.0))
 	if _last_health >= 0.0 and health < _last_health - 0.5 and not is_multiplayer_authority():
@@ -160,11 +225,41 @@ func _process(delta: float) -> void:
 	name_label.modulate.a = 0.55 if downed else 1.0
 	if is_multiplayer_authority():
 		_apply_gear()
-	if is_multiplayer_authority() and not downed and not _is_ui_text_focused():
+		_update_target_lock(delta)
+	if is_multiplayer_authority() and not downed and not inventory_open and not _is_ui_text_focused():
 		if Input.is_action_just_pressed("dodge") and not building:
 			_dodge_buffer = INPUT_BUFFER_TIME
 		if Input.is_action_just_pressed("special") and not building:
 			_special_buffer = INPUT_BUFFER_TIME
+		if Input.is_action_just_pressed("jump") and not building:
+			_jump_buffer = INPUT_BUFFER_TIME
+
+
+func _input(event: InputEvent) -> void:
+	if not is_multiplayer_authority():
+		return
+	if event is InputEventMouseMotion or event is InputEventMouseButton:
+		mouse_look = true
+	elif event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf((event as InputEventJoypadMotion).axis_value) > 0.4):
+		mouse_look = false
+	if downed or inventory_open or building or _is_ui_text_focused():
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_R or event.keycode == KEY_X:
+			cycle_target()
+			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_C and is_instance_valid(locked_target):
+			clear_target()
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
+			cycle_target()
+			get_viewport().set_input_as_handled()
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				target_enemy_in_crosshair()
+			else:
+				target_enemy_under_cursor()
 
 
 func _physics_process(delta: float) -> void:
@@ -174,9 +269,34 @@ func _physics_process(delta: float) -> void:
 
 	var input_vector := Vector2.ZERO
 	var typing := _is_ui_text_focused()
-	if not typing and not downed:
+	if not typing and not downed and not inventory_open:
 		input_vector = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var move_direction := _get_camera_relative_direction(input_vector)
+	# Hold Alt: walk to the mouse cursor (picks up fruit drops on the way).
+	if move_direction == Vector3.ZERO and not typing and not downed and not inventory_open and Input.is_physical_key_pressed(KEY_ALT):
+		move_direction = _cursor_direction(0.8)
+		if move_direction != Vector3.ZERO:
+			mouse_look = true
+	var can_act := not typing and not downed and not building and not inventory_open
+	var grounded := is_on_floor()
+	if can_act:
+		_update_jump_input(grounded)
+		if (_dodge_buffer > 0.0 or Input.is_action_just_pressed("dodge")) and _try_dodge(move_direction):
+			_dodge_buffer = 0.0
+		if Input.is_action_just_pressed("eat"):
+			var director := _get_director()
+			if director != null:
+				director.get_node("Survival").rpc_id(1, "request_eat")
+		if Input.is_action_just_pressed("aid"):
+			var director := _get_director()
+			if director != null:
+				director.get_node("Survival").rpc_id(1, "request_aid", "")
+		if Input.is_action_just_pressed("potion"):
+			var director := _get_director()
+			if director != null:
+				director.get_node("Survival").rpc_id(1, "request_potion")
+	else:
+		_jump_buffer = 0.0
 
 	if downed:
 		down_timer -= delta
@@ -186,70 +306,141 @@ func _physics_process(delta: float) -> void:
 		if down_timer <= 0.0:
 			_respawn_at_hearth()
 	elif _dodge_time > 0.0:
-		var progress := 1.0 - clampf(_dodge_time / maxf(_dodge_duration, 0.01), 0.0, 1.0)
-		# Snappy burst out of the gate that eases smoothly into run momentum (no jerky dead-stop).
-		var curve_mult := lerpf(1.62, 0.42, progress * progress)
-		if _dodge_style == "blink":
-			curve_mult = 2.1 if progress < 0.48 else 0.25
-		var speed_now := _dodge_speed * curve_mult
-		velocity.x = _dodge_dir.x * speed_now
-		velocity.z = _dodge_dir.z * speed_now
-		if not _dodge_trail_sent and progress >= 0.45:
-			_dodge_trail_sent = true
-			_rpc_dodge_pulse.rpc(_dodge_style, _dodge_dir)
-		if _dodge_time - delta <= 0.0:
-			# Carry residual momentum smoothly into walking/running.
-			var exit_dir := move_direction if move_direction.length_squared() > 0.01 else _dodge_dir
-			_walk = exit_dir.normalized() * move_speed * (0.88 if move_direction.length_squared() > 0.01 else 0.42)
-		else:
-			_walk = _dodge_dir * minf(speed_now, move_speed)
+		_advance_dodge(delta, move_direction)
 	else:
+		var look := Vector3.ZERO
+		if not inventory_open and not downed and interaction_progress <= 0.0:
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				look = _topdown_view_forward()
+			elif mouse_look:
+				look = _cursor_direction()
 		var speed := move_speed * (0.35 if _attack_lock > 0.0 else 1.0)
 		if interaction_progress > 0.0:
-			speed *= 0.0
-		_walk.x = move_toward(_walk.x, move_direction.x * speed, acceleration * delta)
-		_walk.z = move_toward(_walk.z, move_direction.z * speed, acceleration * delta)
+			speed = 0.0
+		# Twin-stick feel: the hero keeps looking at the cursor, so walking
+		# away from it is a slower backpedal and sideways a slight strafe.
+		if look != Vector3.ZERO and move_direction.length_squared() > 0.001:
+			var along := move_direction.normalized().dot(look)
+			speed *= lerpf(BACKPEDAL_SPEED, 1.0, clampf((along + 1.0) * 0.5, 0.0, 1.0) ** 0.6)
+		var target := move_direction * speed
+		var turning := _walk.length_squared() > 0.1 and _walk.dot(target) < 0.0
+		var traction := 1.65 if turning or target.length_squared() < _walk.length_squared() else 1.12
+		_walk = _walk.move_toward(target, acceleration * traction * delta * (1.0 if grounded else 0.66))
 		velocity.x = _walk.x + _knock.x
 		velocity.z = _walk.z + _knock.z
-		if move_direction.length_squared() > 0.001 and _attack_lock <= 0.0:
+		# Top-down mode: the hero always faces where the mouse aims, even while
+		# walking — the view direction when the mouse is captured, the cursor
+		# while Alt frees it. Without a mouse (gamepad) or in the 3rd-person
+		# camera the hero faces the run direction.
+		if _attack_lock > 0.0:
+			pass
+		elif look != Vector3.ZERO:
+			visual_root.rotation.y = lerp_angle(visual_root.rotation.y, atan2(-look.x, -look.z), 1.0 - exp(-MOUSE_TURN_SPEED * delta))
+		elif move_direction.length_squared() > 0.001:
 			_face(move_direction, delta)
 
-	if is_on_floor():
+	if grounded:
 		if velocity.y < 0.0:
 			velocity.y = 0.0
 	else:
-		velocity.y -= _gravity * delta
+		if _jump_active and velocity.y > 0.0 and not Input.is_action_pressed("jump"):
+			velocity.y = minf(velocity.y, 2.6)
+		velocity.y -= (JUMP_RISE_GRAVITY if velocity.y > 0.0 else JUMP_FALL_GRAVITY) * delta
 
+	var vertical_speed := velocity.y
 	move_and_slide()
+	airborne = not is_on_floor()
+	if is_on_floor():
+		camera_ground_height = global_position.y
+		_air_dash_used = false
+		_coyote = COYOTE_TIME
+		if not grounded and vertical_speed < -3.4 and not downed:
+			_rpc_action.rpc("land", 0)
+		if velocity.y <= 0.0:
+			_jump_active = false
+	if _dodge_time > 0.0:
+		for i in get_slide_collision_count():
+			if get_slide_collision(i).get_normal().dot(_dodge_dir) < -0.60:
+				_dodge_time = 0.0
+				_walk = Vector3.ZERO
+				_invulnerable = minf(_invulnerable, 0.045)
+				break
 
-	if typing or downed or building:
+	if not can_act or _dodge_time > 0.0 or not is_on_floor():
+		_update_interaction(delta, false)
+	if not can_act:
 		_dodge_buffer = 0.0
 		_special_buffer = 0.0
-		_update_interaction(delta, false)
 		return
-	if _dodge_buffer > 0.0 or Input.is_action_just_pressed("dodge"):
-		if _try_dodge(move_direction):
-			_dodge_buffer = 0.0
-	elif Input.is_action_pressed("attack"):
+	var left_click_attack := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if _dodge_time <= 0.0 and (Input.is_action_pressed("attack") or left_click_attack):
 		_try_attack()
 	if _special_buffer > 0.0 or Input.is_action_just_pressed("special"):
 		if _try_special():
 			_special_buffer = 0.0
-	_update_interaction(delta, Input.is_action_pressed("interact"))
+	if Input.is_action_just_pressed("technique"):
+		_try_technique()
+	if _dodge_time <= 0.0 and is_on_floor():
+		_update_interaction(delta, Input.is_action_pressed("interact"))
 	_hearth_regen(delta)
+
+
+func _update_jump_input(grounded: bool) -> void:
+	if Input.is_action_just_pressed("jump"):
+		_jump_buffer = INPUT_BUFFER_TIME
+	if _jump_buffer <= 0.0 or _jump_active or (not grounded and _coyote <= 0.0):
+		return
+	_jump_buffer = 0.0
+	_coyote = 0.0
+	_jump_active = true
+	velocity.y = sqrt(2.0 * JUMP_RISE_GRAVITY * jump_height)
+	interaction_progress = 0.0
+	_rpc_action.rpc("jump", 0)
+	action_used.emit("jump")
+
+
+func _advance_dodge(delta: float, direction: Vector3) -> void:
+	var start := 1.0 - _dodge_time / _dodge_duration
+	_dodge_time = maxf(_dodge_time - delta, 0.0)
+	var end := 1.0 - _dodge_time / _dodge_duration
+	var displacement := (_dodge_curve(end) - _dodge_curve(start)) * _dodge_distance
+	var burst := _dodge_dir * (displacement / delta)
+	velocity.x = burst.x
+	velocity.z = burst.z
+	if not _dodge_trail_sent and end >= 0.45:
+		_dodge_trail_sent = true
+		_rpc_dodge_pulse.rpc(_dodge_style, _dodge_dir)
+	_walk = direction * move_speed * 0.72 if _dodge_time <= 0.0 else Vector3.ZERO
+
+
+func _dodge_curve(t: float) -> float:
+	if _dodge_style == "blink":
+		return 0.20 * t + 0.80 * (1.0 - pow(1.0 - t, 3.0))
+	if _dodge_style == "roll":
+		return lerpf(t, smoothstep(0.0, 1.0, t), 0.47)
+	return t + 0.75 * t * (1.0 - t)
 
 
 func _tick_timers(delta: float) -> void:
 	attack_cooldown = maxf(0.0, attack_cooldown - delta)
-	dodge_cooldown = maxf(0.0, dodge_cooldown - delta)
+	if dodge_charges < dodge_charges_max:
+		dodge_recharge = maxf(0.0, dodge_recharge - delta)
+		if dodge_recharge <= 0.0:
+			dodge_charges += 1
+			dodge_recharge = dodge_cooldown_max if dodge_charges < dodge_charges_max else 0.0
+	dodge_cooldown = 0.0 if dodge_charges > 0 else dodge_recharge
 	special_cooldown = maxf(0.0, special_cooldown - delta)
+	technique_cooldown = maxf(0.0, technique_cooldown - delta)
+	technique_window = maxf(0.0, technique_window - delta)
 	_dodge_buffer = maxf(0.0, _dodge_buffer - delta)
 	_special_buffer = maxf(0.0, _special_buffer - delta)
 	_combo_timer = maxf(0.0, _combo_timer - delta)
 	_attack_lock = maxf(0.0, _attack_lock - delta)
-	_dodge_time = maxf(0.0, _dodge_time - delta)
+	_jump_buffer = maxf(0.0, _jump_buffer - delta)
+	_coyote = maxf(0.0, _coyote - delta)
 	_invulnerable = maxf(0.0, _invulnerable - delta)
 	_guard = maxf(0.0, _guard - delta)
+	_bear = maxf(0.0, _bear - delta)
 	_knock = _knock.move_toward(Vector3.ZERO, delta * 18.0)
 
 
@@ -258,30 +449,206 @@ func _face(direction: Vector3, delta: float, instant := false) -> void:
 	visual_root.rotation.y = target_yaw if instant else lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
 
 
+## Where the top-down view points while the mouse is captured; ZERO in the
+## 3rd-person camera or without a camera rig.
+func _topdown_view_forward() -> Vector3:
+	var rig := get_tree().get_first_node_in_group("game_camera")
+	if rig == null or not rig.has_method("is_topdown_captured") or not bool(rig.call("is_topdown_captured")):
+		return Vector3.ZERO
+	return rig.call("view_forward")
+
+
 func _facing() -> Vector3:
 	return -visual_root.global_basis.z.normalized()
 
 
-## Mouse aims at the cursor on the ground; keyboard/gamepad use the facing.
+## Flat direction from the hero to the mouse cursor on the hero's ground plane,
+## or ZERO when the cursor sits on the hero (no stable direction).
+func _cursor_direction(min_distance := MOUSE_LOOK_MIN) -> Vector3:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return Vector3.ZERO
+	var mouse := get_viewport().get_mouse_position()
+	var from := camera.project_ray_origin(mouse)
+	var dir := camera.project_ray_normal(mouse)
+	if absf(dir.y) < 0.001:
+		return Vector3.ZERO
+	var point := from + dir * ((global_position.y - from.y) / dir.y)
+	var flat := point - global_position
+	flat.y = 0.0
+	return flat.normalized() if flat.length() > min_distance else Vector3.ZERO
+
+
+## Locked target takes priority (Tab-Target); in captured 3rd-person Action
+## mode (Black Desert / Aion 2), aim follows the center camera reticle;
+## in isometric mode mouse aims at cursor on the ground.
 func _aim_direction() -> Vector3:
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		var camera := get_viewport().get_camera_3d()
-		if camera != null:
-			var mouse := get_viewport().get_mouse_position()
-			var from := camera.project_ray_origin(mouse)
-			var dir := camera.project_ray_normal(mouse)
-			if absf(dir.y) > 0.001:
-				var t := -from.y / dir.y
-				var point := from + dir * t
-				var flat := point - global_position
-				flat.y = 0.0
-				if flat.length() > 0.2:
-					return flat.normalized()
+	if is_instance_valid(locked_target) and locked_target.call("is_alive"):
+		var to_target := locked_target.global_position - global_position
+		to_target.y = 0.0
+		if to_target.length_squared() > 0.01:
+			return to_target.normalized()
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var cam := get_viewport().get_camera_3d()
+		if cam != null:
+			var cam_fwd := -cam.global_transform.basis.z
+			cam_fwd.y = 0.0
+			if cam_fwd.length_squared() > 0.001:
+				return cam_fwd.normalized()
+	if mouse_look or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		var at_cursor := _cursor_direction(0.2)
+		if at_cursor != Vector3.ZERO:
+			return at_cursor
 	var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var moving := _get_camera_relative_direction(input_vector)
 	if moving.length_squared() > 0.01:
 		return moving.normalized()
 	return _facing()
+
+
+## Locks the enemy closest to the center camera aim line (Action 3rd-person).
+func target_enemy_in_crosshair() -> Node3D:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return cycle_target()
+	var cam_fwd := -cam.global_transform.basis.z
+	cam_fwd.y = 0.0
+	cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() > 0.001 else _facing()
+	var best: Node3D = null
+	var best_score := -INF
+	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
+		if not (enemy is Node3D) or not enemy.call("is_alive"):
+			continue
+		var e3 := enemy as Node3D
+		var delta := e3.global_position - global_position
+		delta.y = 0.0
+		var dist := delta.length()
+		if dist > TARGET_RANGE or dist < 0.05:
+			continue
+		var align := delta.normalized().dot(cam_fwd)
+		if align < 0.35:
+			continue
+		var score := align * 12.0 - dist * 0.35
+		if score > best_score:
+			best_score = score
+			best = e3
+	if best != null:
+		locked_target = best
+		_ensure_target_ring()
+	else:
+		clear_target()
+	return best
+
+
+func cycle_target() -> Node3D:
+	var candidates: Array[Node3D] = []
+	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
+		if not (enemy is Node3D) or not enemy.call("is_alive"):
+			continue
+		var e3 := enemy as Node3D
+		if global_position.distance_to(e3.global_position) <= TARGET_RANGE:
+			candidates.append(e3)
+	if candidates.is_empty():
+		clear_target()
+		return null
+	candidates.sort_custom(func(a: Node3D, b: Node3D) -> bool:
+		return global_position.distance_squared_to(a.global_position) < global_position.distance_squared_to(b.global_position)
+	)
+	var idx := candidates.find(locked_target)
+	locked_target = candidates[(idx + 1) % candidates.size()]
+	_ensure_target_ring()
+	return locked_target
+
+
+func target_enemy_under_cursor() -> Node3D:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return null
+	var mouse := get_viewport().get_mouse_position()
+	var from := camera.project_ray_origin(mouse)
+	var dir := camera.project_ray_normal(mouse)
+	if absf(dir.y) < 0.001:
+		return null
+	var ground_hit := from + dir * ((global_position.y - from.y) / dir.y)
+	var best: Node3D = null
+	var best_dist := 2.4
+	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
+		if not (enemy is Node3D) or not enemy.call("is_alive"):
+			continue
+		var e3 := enemy as Node3D
+		if global_position.distance_to(e3.global_position) > TARGET_RANGE:
+			continue
+		var d := Vector2(e3.global_position.x - ground_hit.x, e3.global_position.z - ground_hit.z).length()
+		if d < best_dist:
+			best_dist = d
+			best = e3
+	if best != null:
+		locked_target = best
+		_ensure_target_ring()
+	else:
+		clear_target()
+	return best
+
+
+func clear_target() -> void:
+	locked_target = null
+	if is_instance_valid(_target_ring):
+		_target_ring.visible = false
+
+
+func _ensure_target_ring() -> void:
+	if is_instance_valid(_target_ring):
+		_target_ring.visible = true
+		return
+	var ring_root := Node3D.new()
+	ring_root.name = "TargetLockRing"
+	ring_root.top_level = true
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#f4c254")
+	mat.emission_enabled = true
+	mat.emission = Color("#f27938")
+	mat.emission_energy_multiplier = 1.6
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.72
+	torus.outer_radius = 0.84
+	torus.rings = 24
+	torus.ring_segments = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = torus
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring_root.add_child(mi)
+	for i in 4:
+		var ang := float(i) * PI * 0.5
+		var pip := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.14, 0.05, 0.24)
+		pip.mesh = box
+		pip.material_override = mat
+		pip.position = Vector3(sin(ang) * 0.96, 0.02, cos(ang) * 0.96)
+		pip.rotation.y = ang
+		pip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring_root.add_child(pip)
+	add_child(ring_root)
+	_target_ring = ring_root
+
+
+func _update_target_lock(delta: float) -> void:
+	if locked_target != null:
+		if not is_instance_valid(locked_target) or not locked_target.call("is_alive") \
+				or global_position.distance_to(locked_target.global_position) > TARGET_BREAK_RANGE:
+			clear_target()
+			return
+		_ensure_target_ring()
+		_target_ring_time += delta
+		var radius := maxf(float(locked_target.get("radius")), 0.55) * 1.45
+		var pulse := 1.0 + sin(_target_ring_time * 5.0) * 0.05
+		_target_ring.global_position = Vector3(locked_target.global_position.x, locked_target.global_position.y + 0.07, locked_target.global_position.z)
+		_target_ring.rotation.y += delta * 1.4
+		_target_ring.scale = Vector3(radius * pulse, 1.0, radius * pulse)
+	elif is_instance_valid(_target_ring):
+		_target_ring.visible = false
 
 
 # --- Combat ---------------------------------------------------------------------
@@ -302,6 +669,9 @@ func _try_attack() -> void:
 	var action := "attack"
 	if basic["type"] == "projectile":
 		action = "shoot" if class_id == "ranger" else "cast"
+	else:
+		# Action RPG step-in lunge on melee swings for crisp impact feel.
+		_walk = aim * (move_speed * 0.65)
 	_rpc_action.rpc(action, _combo_step)
 	_server_attack.rpc_id(1, _combo_step, global_position, aim)
 	action_used.emit("attack")
@@ -309,7 +679,7 @@ func _try_attack() -> void:
 
 
 func _try_dodge(move_direction: Vector3) -> bool:
-	if dodge_cooldown > 0.0 or _dodge_time > 0.0:
+	if dodge_charges <= 0 or _dodge_time > 0.0 or _air_dash_used:
 		return false
 	var dodge: Dictionary = kit["dodge"]
 	var dir := move_direction if move_direction.length_squared() > 0.01 else _facing()
@@ -319,10 +689,13 @@ func _try_dodge(move_direction: Vector3) -> bool:
 	_dodge_time = _dodge_duration
 	_dodge_style = str(dodge["style"])
 	_dodge_trail_sent = false
-	# Divided by 1.22 (integral of ease-out curve 1.62 - 1.2*p^2) so total travel matches dodge.distance.
-	_dodge_speed = (float(dodge["distance"]) / _dodge_duration) / 1.22
-	_invulnerable = _dodge_duration + 0.14
-	dodge_cooldown = dodge_cooldown_max
+	_dodge_distance = float(dodge["distance"]) * _dodge_distance_mult * (0.88 if not is_on_floor() else 1.0)
+	_air_dash_used = not is_on_floor() or _jump_active
+	_invulnerable = minf(_dodge_duration * 0.83, 0.225)
+	dodge_charges -= 1
+	if dodge_recharge <= 0.0:
+		dodge_recharge = dodge_cooldown_max
+	dodge_cooldown = 0.0 if dodge_charges > 0 else dodge_recharge
 	# Dodge-cancel: dodging immediately frees the player from attack recovery.
 	_attack_lock = 0.0
 	attack_cooldown = minf(attack_cooldown, 0.08)
@@ -334,7 +707,10 @@ func _try_dodge(move_direction: Vector3) -> bool:
 		action = "dodge_dash"
 	elif _dodge_style == "blink":
 		action = "dodge_blink"
+	if class_id in ["ranger", "arcanist"]:
+		technique_window = 2.0
 	_rpc_action.rpc(action, 0)
+	get_tree().call_group("game_camera", "punch_zoom", 0.55)
 	action_used.emit("dodge")
 	return true
 
@@ -342,6 +718,10 @@ func _try_dodge(move_direction: Vector3) -> bool:
 func _try_special() -> bool:
 	if special_cooldown > 0.0 or _dodge_time > 0.0:
 		return false
+	# Powers (Caçador) shorten the recharge; read when used so it is always current.
+	var director := _get_director()
+	var faster: float = director.call("talent_stat", peer_id(), "special_cd_pct") if director != null else 0.0
+	special_cooldown_max = _base_special_cooldown * (1.0 - faster)
 	special_cooldown = special_cooldown_max
 	var aim := _aim_direction()
 	_face(aim, 0.0, true)
@@ -350,6 +730,30 @@ func _try_special() -> bool:
 	_server_special.rpc_id(1, global_position, aim)
 	action_used.emit("special")
 	return true
+
+
+func _try_technique() -> void:
+	var director := _get_director()
+	if director == null or technique_cooldown > 0.0 or _dodge_time > 0.05:
+		return
+	if not director.get_node("Survival").call("status", peer_id())["technique"]:
+		return
+	if class_id in ["ranger", "arcanist"] and technique_window <= 0.0:
+		return
+	var aim := _aim_direction()
+	_face(aim, 0.0, true)
+	director.rpc_id(1, "request_technique", aim)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _technique_started(cooldown: float) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority():
+		return
+	technique_cooldown = cooldown
+	technique_window = 0.0
+	_attack_lock = 0.21
+	_rpc_action.rpc("technique", 0)
+	action_used.emit("technique")
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -373,15 +777,30 @@ func _server_special(origin: Vector3, aim: Vector3) -> void:
 ## Animation and small local FX for an action, played on every peer.
 @rpc("authority", "call_local", "reliable")
 func _rpc_action(action: String, step: int) -> void:
-	avatar.play_action(action, step)
+	var duration := float(kit["dodge"]["time"]) if action.begins_with("dodge_") else -1.0
+	if action == "jump" and avatar.modular_enabled and not avatar.pilot_enabled:
+		duration = 0.17
+	if action == "technique":
+		var clip := "shoot" if class_id == "ranger" else "special"
+		avatar.play_action(clip, 0, 0.32)
+	else:
+		avatar.play_action(action, step, duration)
+	if multiplayer.is_server() and action.begins_with("dodge_"):
+		var director := _get_director()
+		if director != null:
+			director.call("note_evade", self, action)
 	var parent := get_parent()
 	match action:
+		"jump", "land":
+			PixelFx.emit(parent, global_position + Vector3(0, 0.08, 0), "jump_dust" if action == "jump" else "land_dust")
 		"dodge_roll", "dodge_dash":
 			PixelFx.emit(parent, global_position + Vector3(0, 0.15, 0), "dodge")
-			PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), "dash_trail", -_facing())
+			# Each class leaves its own trail (design section 5).
+			var trail := {"guardian": "shield_dash", "ranger": "ranger_roll", "druid": "leaf_roll"}.get(class_id, "dash_trail") as String
+			PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), trail, -_facing())
 		"dodge_blink":
 			PixelFx.emit(parent, global_position + Vector3(0, 0.35, 0), "blink")
-			avatar.flash(Color(0.68, 0.52, 1.0), 0.75)
+			avatar.flash(Color(0.6, 0.88, 1.0), 0.75)
 		"build":
 			PixelFx.emit(parent, global_position + _facing() * 0.6 + Vector3(0, 0.65, 0), "build", _facing())
 		"special":
@@ -395,8 +814,9 @@ func _rpc_action(action: String, step: int) -> void:
 					get_tree().call_group("game_camera", "shake", 0.35)
 			elif class_id == "druid":
 				PixelFx.emit(parent, global_position + Vector3(0, 0.25, 0), "grove")
+				PixelFx.emit(parent, global_position + Vector3(0, 0.1, 0), "roots")
 			else:
-				Fx.burst(parent, global_position + Vector3(0, 1.0, 0), SLOT_COLORS[player_slot].lightened(0.3), 14, 3.0, 0.08, 0.0)
+				PixelFx.emit(parent, global_position + _facing() * 0.5 + Vector3(0, 0.6, 0), "ranger_mark", _facing())
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -412,8 +832,12 @@ func _rpc_dodge_pulse(style: String, dir: Vector3) -> void:
 # --- Damage, healing and buffs ---------------------------------------------------------
 
 ## Server: forwards an enemy hit to the owner, who decides about i-frames.
-func deal_damage_from_server(amount: float, from: Vector3) -> void:
-	_receive_hit.rpc_id(get_multiplayer_authority(), amount, from)
+func deal_damage_from_server(amount: float, from: Vector3, poison := 0.0) -> void:
+	_receive_hit.rpc_id(get_multiplayer_authority(), amount, from, poison)
+
+
+func poison_from_server(amount: float) -> void:
+	_receive_poison.rpc_id(get_multiplayer_authority(), amount)
 
 
 func heal_from_server(amount: float) -> void:
@@ -425,7 +849,7 @@ func buff_from_server(buff: String, seconds: float) -> void:
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _receive_hit(amount: float, from: Vector3) -> void:
+func _receive_hit(amount: float, from: Vector3, poison := 0.0) -> void:
 	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority() or downed:
 		return
 	if _invulnerable > 0.0:
@@ -434,6 +858,7 @@ func _receive_hit(amount: float, from: Vector3) -> void:
 	if _guard > 0.0:
 		amount *= 0.5
 		_rpc_feedback.rpc("blocked", 0.0)
+	amount *= _damage_taken_mult * (1.0 - Talents.BEAR_TAKEN if _bear > 0.0 else 1.0)
 	health = maxf(0.0, health - amount)
 	var away := global_position - from
 	away.y = 0.0
@@ -442,6 +867,21 @@ func _receive_hit(amount: float, from: Vector3) -> void:
 	_rpc_feedback.rpc("hurt", amount)
 	if health <= 0.0:
 		_go_down()
+	elif poison > 0.0:
+		var director := _get_director()
+		if director != null:
+			director.rpc_id(1, "report_poison", poison)
+
+
+## Venom ticks hurt but never down: they stop at 1 health.
+@rpc("any_peer", "call_local", "reliable")
+func _receive_poison(amount: float) -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority() or downed:
+		return
+	amount = minf(maxf(health - 1.0, 0.0), amount)
+	health -= amount
+	if amount > 0.0:
+		_rpc_feedback.rpc("poison", amount)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -455,11 +895,24 @@ func _receive_heal(amount: float) -> void:
 
 
 @rpc("any_peer", "call_local", "reliable")
+func _receive_starvation() -> void:
+	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority() or downed:
+		return
+	var amount := minf(maxf(health - 1.0, 0.0), 3.0)
+	health -= amount
+	if amount > 0.0:
+		_rpc_feedback.rpc("hungry", amount)
+
+
+@rpc("any_peer", "call_local", "reliable")
 func _receive_buff(buff: String, seconds: float) -> void:
 	if multiplayer.get_remote_sender_id() != 1 or not is_multiplayer_authority():
 		return
 	if buff == "guard":
-		_guard = seconds
+		_guard = maxf(_guard, seconds)
+	elif buff == "bear":
+		_bear = maxf(_bear, seconds)
+		_rpc_feedback.rpc("bear", seconds)
 
 
 @rpc("authority", "call_local", "unreliable")
@@ -481,6 +934,11 @@ func _rpc_feedback(kind: String, amount: float) -> void:
 			avatar.flash(Color(0.4, 1.0, 0.45), 0.7)
 			PixelFx.emit(get_parent(), global_position + Vector3(0, 0.4, 0), "grove")
 			Fx.floating_text(get_parent(), at, "+%d" % int(round(amount)), Fx.COLORS["heal"], 36)
+		"hungry":
+			Fx.floating_text(get_parent(), at, "Fome / Hunger", Color("#ecab6a"), 32)
+		"poison":
+			avatar.flash(Color(0.55, 1.0, 0.3), 0.5)
+			Fx.floating_text(get_parent(), at, "-%d" % int(round(amount)), Color("#9be05a"), 30)
 		"dodged":
 			PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), "perfect_dodge")
 			avatar.flash(Color(0.55, 0.95, 1.0), 0.75)
@@ -490,10 +948,19 @@ func _rpc_feedback(kind: String, amount: float) -> void:
 			Fx.floating_text(get_parent(), at, "Caído! / Down!", Fx.COLORS["hurt"], 40)
 		"revived":
 			Fx.ring(get_parent(), global_position, 1.8, Color(0.6, 1.0, 0.6, 0.9))
+		"bear":
+			# Bear form reads at a glance: a bigger, heavier silhouette.
+			PixelFx.emit(get_parent(), global_position + Vector3(0, 0.6, 0), "bear")
+			var grow := create_tween()
+			grow.tween_property(avatar, "scale", Vector3.ONE * 1.22, 0.25).set_trans(Tween.TRANS_BACK)
+			grow.tween_interval(maxf(amount - 0.5, 0.1))
+			grow.tween_property(avatar, "scale", Vector3.ONE, 0.25)
 
 
 func _go_down() -> void:
 	downed = true
+	_dodge_time = 0.0
+	_jump_active = false
 	down_timer = DOWN_TIME
 	interaction_progress = 0.0
 	_rpc_feedback.rpc("down", 0.0)
@@ -512,6 +979,10 @@ func _respawn_at_hearth() -> void:
 	var home: Vector3 = director.call("respawn_point", global_position) if director != null else GameData.HEARTH_POS
 	var offset := Vector3(cos(peer_id() * 1.7), 0, sin(peer_id() * 1.7)) * (0.7 if home != GameData.HEARTH_POS else 1.8)
 	global_position = home + offset + Vector3(0, 0.1, 0)
+	velocity = Vector3.ZERO
+	camera_ground_height = global_position.y
+	_air_dash_used = false
+	airborne = false
 	reset_physics_interpolation()
 	_rpc_feedback.rpc("revived", 0.0)
 
@@ -532,13 +1003,13 @@ func _apply_gear() -> void:
 	var director := _get_director()
 	if director == null:
 		return
+	_refresh_powers(director)
 	var bonus: float = director.call("gear_stat", self, "health_bonus", 0.0)
 	if is_equal_approx(bonus, _gear_health):
 		return
-	var gained := bonus - _gear_health
 	_gear_health = bonus
 	max_health = _base_max_health + bonus
-	health = clampf(health + maxf(gained, 0.0), 0.0, max_health)
+	health = clampf(health, 0.0, max_health)
 
 
 func _hearth_regen(delta: float) -> void:
@@ -550,6 +1021,9 @@ func _hearth_regen(delta: float) -> void:
 		return
 	var director := _get_director()
 	if director == null or not director.call("is_running"):
+		return
+	var needs: Dictionary = director.get_node("Survival").call("status", peer_id())
+	if float(needs["hunger"]) < GameData.HUNGER_LOW:
 		return
 	var rate: float = director.call("shelter_healing", global_position)
 	health = minf(max_health, health + rate)
@@ -578,7 +1052,11 @@ func _update_interaction(delta: float, holding: bool) -> void:
 	interaction = {}
 	var best_priority := -1
 	var best_dist := INF
-	for node: Node in get_tree().get_nodes_in_group("interactable"):
+	var candidates := get_tree().get_nodes_in_group("interactable")
+	var director := _get_director()
+	if director != null:
+		candidates.append_array(director.call("nearby_resources", global_position))
+	for node: Node in candidates:
 		var dist := float(node.call("distance_to", global_position))
 		if dist > float(node.call("interaction_radius")):
 			continue
@@ -629,7 +1107,7 @@ func _run_interaction(delta: float) -> void:
 				var resource: String = _interact_target.get("resource")
 				if resource == "wood":
 					_rpc_action.rpc("chop", 0)
-				elif resource != "fiber":
+				elif resource not in ["fiber", "fruit"]:
 					var director := _get_director()
 					var tier: int = director.call("pick_visual_tier", peer_id()) if director != null else 0
 					_rpc_action.rpc("mine", tier)
@@ -638,16 +1116,26 @@ func _run_interaction(delta: float) -> void:
 			interaction_progress += delta
 			if interaction_progress >= interaction_hold:
 				interaction_progress = 0.0
-				get_tree().call_group("craft_menu", "open_for", self)
+				get_tree().call_group("craft_menu", "open_for", self, str(interaction.get("station", "")))
+		"fish":
+			interaction_progress += delta
+			if interaction_progress >= interaction_hold:
+				interaction_progress = 0.0
+				_interact_target.call("start_fishing", self)
+		"waystone":
+			interaction_progress += delta
+			if interaction_progress >= interaction_hold:
+				interaction_progress = 0.0
+				_interact_target.rpc_id(1, "request_use")
 		"repair":
-			_harvest_timer -= delta
+			_harvest_timer -= delta * float(GameData.class_perks(class_id).get("repair_speed", 1.0))
 			interaction_progress = 1.0 - clampf(_harvest_timer / interaction_hold, 0.0, 1.0)
 			if _harvest_timer <= 0.0:
 				_harvest_timer = interaction_hold
 				_rpc_action.rpc("build", 0)
 				_interact_target.rpc_id(1, "request", "repair")
 		_:
-			var speed := float(perks.get("build_speed", 1.0)) if kind == "build" else 1.0
+			var speed := float(perks.get("build_speed", 1.0)) * float(GameData.class_perks(class_id).get("build_speed", 1.0)) if kind == "build" else 1.0
 			if interaction_progress <= 0.0:
 				_rpc_action.rpc("revive" if kind == "revive" else "build", 0)
 			interaction_progress += delta * speed
@@ -732,3 +1220,27 @@ func _apply_visual_identity() -> void:
 func _is_ui_text_focused() -> bool:
 	var focus_owner := get_viewport().gui_get_focus_owner()
 	return focus_owner is LineEdit or focus_owner is TextEdit
+
+
+## Powers that act on this player's own movement and defense (talents.gd).
+## Read twice a second from the synced progress, so they follow respecs too.
+func _refresh_powers(director: Node) -> void:
+	_powers_timer -= get_physics_process_delta_time()
+	if _powers_timer > 0.0:
+		return
+	_powers_timer = 0.5
+	var me := peer_id()
+	var speed_aura := 0.0
+	for other: Node in get_tree().get_nodes_in_group("players"):
+		if (other as Node3D).global_position.distance_to(global_position) <= Talents.AURA_RADIUS:
+			speed_aura = maxf(speed_aura, float(director.call("talent_stat", int(other.call("peer_id")), "ally_speed_pct")))
+	move_speed = _base_speed * (1.0 + float(director.call("talent_stat", me, "speed_pct")) + speed_aura)
+	_dodge_distance_mult = 1.0 + float(director.call("talent_stat", me, "dodge_distance_pct"))
+	dodge_cooldown_max = _base_dodge_recharge * (1.0 - minf(float(director.call("talent_stat", me, "dodge_cd_pct")), 0.6))
+	var charges := _base_dodge_charges + int(director.call("talent_stat", me, "dodge_charges"))
+	if charges != dodge_charges_max:
+		dodge_charges = clampi(dodge_charges + charges - dodge_charges_max, 0, charges)
+		dodge_charges_max = charges
+	_damage_taken_mult = 1.0 - minf(float(director.call("talent_stat", me, "damage_taken_pct")), 0.6)
+	if float(director.call("buff_left", me, "defense")) > 0.0:
+		_damage_taken_mult *= GameData.DEFENSE_TAKEN

@@ -28,14 +28,14 @@ func _run() -> void:
 	director.set("save_path", save)
 	hud.name_input.text = "Explorador"
 	hud.port_input.text = "57423"
-	hud.host_button.pressed.emit()
+	hud.start_host()
 	await _settle()
 	var players := current_scene.get_node("Players")
 	var player := players.get_node_or_null("1") as PlayerController
 	_check(player != null, "Host creates the expedition")
 	if player == null:
 		return
-	_check(_routes_reachable(player), "World collisions leave paths to the grove, far riverbank and cave interior")
+	_check(_routes_reachable(player), "World collisions leave paths to the cave, orchard, lookout, pond and distant ruins")
 	_check(director.call("armor_tier", 1) == 0, "The character starts in clothing")
 	var old_edge := Vector3(13, 0.05, 25)
 	player.global_position = old_edge
@@ -48,7 +48,13 @@ func _run() -> void:
 	stash["wood"] = 95
 	stash["stone"] = 35
 	stash["hide"] = 6
+	stash["leather"] = 3
+	stash["plank"] = 6
+	stash["block"] = 3
 	stash["essence"] = 12
+	player.global_position = BENCH + Vector3(0, 0.05, 2)
+	await _settle()
+	director.rpc_id(1, "request_place", "workbench", BENCH, 0.0)
 	player.global_position = CABIN + Vector3(0, 0.05, 3)
 	await _settle()
 	director.rpc_id(1, "request_place", "cabin", CABIN, 0.0)
@@ -59,11 +65,8 @@ func _run() -> void:
 	await create_timer(0.95).timeout
 	Input.action_release("interact")
 	await _settle()
-	var cabin: Dictionary = director.get("structures").get("cabin_1", {})
+	var cabin: Dictionary = _first_of(director, "cabin")
 	_check(cabin.get("door_closed", false), "Holding interact closes the cabin door once")
-	player.global_position = BENCH + Vector3(0, 0.05, 2)
-	await _settle()
-	director.rpc_id(1, "request_place", "workbench", BENCH, 0.0)
 	player.global_position = FORGE + Vector3(0, 0.05, 1.65)
 	await _settle()
 	director.rpc_id(1, "request_place", "forge", FORGE, 0.0)
@@ -151,13 +154,13 @@ func _run() -> void:
 	director.set("save_path", save)
 	hud = current_scene.find_child("MultiplayerHud", true, false)
 	hud.port_input.text = "57423"
-	hud.resume_button.pressed.emit()
+	hud.start_resume()
 	await _settle()
 	player = current_scene.get_node_or_null("Players/1") as PlayerController
 	_check(player != null and player.display_name == "Explorador", "Continue falls back to the backup and restores the host identity")
 	_check(player != null and player.global_position.distance_to(saved_pos) < 0.5, "Continue restores the host position")
 	_check(director.call("count_built", "cabin") == 1 and director.call("armor_tier", 1) == 3 and int(director.get("stash")["crystal"]) == saved_crystal, "Continue restores structures, crafted equipment and resources")
-	_check(director.get("structures").get("cabin_1", {}).get("door_closed", false), "Continue restores the cabin door position")
+	_check(_first_of(director, "cabin").get("door_closed", false), "Continue restores the cabin door position")
 	_check(current_scene.get_node("Frontier/Crystal_00").get("depleted"), "Depleted veins are restored with the save")
 	hud.leave_button.pressed.emit()
 	DirAccess.remove_absolute(save)
@@ -172,7 +175,8 @@ func _mine(player: Node3D, node: Node3D) -> void:
 
 ## Sample traversable cells using the actual collision world, including bridges.
 func _routes_reachable(player: Node3D) -> bool:
-	var targets := {Vector2i(6, 17): true, Vector2i(-28, 2): true, Vector2i(19, -15): true}
+	var targets := {Vector2i(6, 17): true, Vector2i(-51, 2): true, Vector2i(19, -15): true,
+		Vector2i(49, -46): true, Vector2i(47, 28): true, Vector2i(14, 53): true}
 	var walkable := player.get_world_3d().direct_space_state
 	var shape := SphereShape3D.new()
 	shape.radius = 0.43
@@ -189,7 +193,7 @@ func _routes_reachable(player: Node3D) -> bool:
 		targets.erase(cell)
 		for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
 			var adjacent := cell + step
-			if visited.has(adjacent) or absi(adjacent.x) > 33 or absi(adjacent.y) > 33:
+			if visited.has(adjacent) or absi(adjacent.x) > 78 or absi(adjacent.y) > 73:
 				continue
 			var from := Vector3(cell.x * 2.0, 0.74, cell.y * 2.0)
 			var to := Vector3(adjacent.x * 2.0, 0.74, adjacent.y * 2.0)
@@ -211,3 +215,11 @@ func _check(condition: bool, detail: String) -> void:
 	print("  OK  " if condition else "  FAIL  ", detail)
 	if not condition:
 		_failures += 1
+
+
+func _first_of(director: Node, kind: String) -> Dictionary:
+	var structures: Dictionary = director.get("structures")
+	for id: String in structures:
+		if structures[id]["kind"] == kind:
+			return structures[id]
+	return {}

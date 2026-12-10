@@ -1,0 +1,33 @@
+{
+ "hero": "druid",
+ "cell": [
+  132,
+  112
+ ],
+ "baseline": 104,
+ "height_px": 74,
+ "soft": false,
+ "actions": [
+  "attack",
+  "build",
+  "chop",
+  "dodge_roll",
+  "idle",
+  "jump",
+  "mine",
+  "run",
+  "walk"
+ ],
+ "sequences": {},
+ "rows": {
+  "attack": 1,
+  "build": 1,
+  "chop": 1,
+  "dodge_roll": 1,
+  "idle": 1,
+  "jump": 1,
+  "mine": 1,
+  "run": 1,
+  "walk": 1
+ }
+}

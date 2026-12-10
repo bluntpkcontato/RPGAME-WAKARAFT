@@ -8,10 +8,13 @@ const Telegraph = preload("res://scripts/combat/telegraph.gd")
 const Fx = preload("res://scripts/combat/fx.gd")
 const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
+const SpriteVisual = preload("res://scripts/enemies/sprite_enemy_visual.gd")
 
 @export var kind := "wolf"
 var roam_origin := Vector3.ZERO
 var raid_target := ""
+var encounter := ""
+const WAYSTONE_LEASH := 14.5
 # Replicated by the MultiplayerSynchronizer.
 @export var health := 1.0
 @export var max_health := 1.0
@@ -22,6 +25,7 @@ var radius := 0.5
 
 var _model: Dictionary
 var _model_root: Node3D
+var _sprite_visual: Node3D
 var _bar: ShaderMaterial
 var _walk_phase := 0.0
 var _last_position := Vector3.ZERO
@@ -29,6 +33,7 @@ var _speed_visual := 0.0
 var _last_health := -1.0
 var _flash := 0.0
 var _bar_timer := 0.0
+var _visual_attack_shape := ""
 
 # Server-only AI state.
 var _director: Node
@@ -36,6 +41,9 @@ var _target_pos := Vector3.ZERO
 var _target_player: Node3D
 var _target_structure := ""
 var _retarget := 0.0
+## A player who vanished (Assassin smoke) is ignored for a moment.
+var _ignore_player: Node3D = null
+var _ignore_time := 0.0
 var _state_time := 0.0
 var _attack_index := 0
 var _attack: Dictionary
@@ -49,6 +57,7 @@ var _taunt_time := 0.0
 var _knock := Vector3.ZERO
 var _blocked_structure := ""
 var _blocked_time := 0.0
+var _lunge_hits: Dictionary = {}
 
 
 func _ready() -> void:
@@ -66,14 +75,29 @@ func _ready() -> void:
 	add_child(collider)
 
 	_model_root = LowPoly.group("Model", self)
-	_model = Models.build(kind, _model_root)
-	_bar = LowPoly.health_bar(self, float(_model.get("bar", 1.5)), Color(0.9, 0.25, 0.2), 1.6 if data.get("boss", false) else 0.85)
+	var bar_y := 1.5
+	if SpriteVisual.has_sprites(kind):
+		var sv := SpriteVisual.new()
+		sv.enemy_kind = kind
+		_model_root.add_child(sv)
+		_sprite_visual = sv
+		bar_y = sv.bar_height()
+	else:
+		_model = Models.build(kind, _model_root)
+		bar_y = float(_model.get("bar", 1.5))
+	_bar = LowPoly.health_bar(self, bar_y, Color(0.9, 0.25, 0.2), 1.6 if data.get("boss", false) else 0.85)
 	_bar.set_shader_parameter("visible_alpha", 0.0)
 	_last_position = global_position
 	_director = get_tree().get_first_node_in_group("director")
 
 	if multiplayer.is_server():
-		var players := get_tree().get_nodes_in_group("players").size()
+		var roster := get_tree().get_nodes_in_group("players")
+		var players := roster.size()
+		if encounter == "waystone":
+			players = 0
+			for player: Node3D in roster:
+				if player.call("is_alive") and player.global_position.distance_to(roam_origin) < 24.0:
+					players += 1
 		var scale_hp := 1.0 + 0.45 * maxf(players - 1, 0) if data.get("boss", false) else 1.0 + 0.25 * maxf(players - 1, 0)
 		max_health = float(data["health"]) * scale_hp
 		health = max_health
@@ -95,6 +119,18 @@ func _process(delta: float) -> void:
 	_last_position = global_position
 	_speed_visual = lerpf(_speed_visual, moved.length() / maxf(delta, 0.0001), 1.0 - exp(-delta * 10.0))
 	var stride := clampf(_speed_visual / float(data["speed"]), 0.0, 1.3)
+	if _sprite_visual != null:
+		_sprite_visual.set("stride", stride)
+		_sprite_visual.set("ai_state", state)
+		if _last_health >= 0.0 and health < _last_health - 0.01:
+			_sprite_visual.call("trigger_hit")
+			_bar_timer = 3.0
+		_last_health = health
+		_bar_timer = maxf(0.0, _bar_timer - delta)
+		var show_sprite_bar := 1.0 if data.get("boss", false) or _bar_timer > 0.0 or health < max_health * 0.999 else 0.0
+		_bar.set_shader_parameter("visible_alpha", 0.0 if encounter == "waystone" else show_sprite_bar)
+		_bar.set_shader_parameter("ratio", clampf(health / maxf(max_health, 1.0), 0.0, 1.0))
+		return
 	_walk_phase = fposmod(_walk_phase + delta * (5.0 + _speed_visual * 2.2), TAU)
 	var spider: bool = _model.get("spider", false)
 	for entry: Array in _model["legs"]:
@@ -121,8 +157,17 @@ func _process(delta: float) -> void:
 			arm_raise = 0.6
 	body.rotation.x = lerpf(body.rotation.x, lean, 1.0 - exp(-delta * 14.0))
 	body.position.y = base_y + bob
+	var arm_index := 0
 	for arm: Node3D in _model["arms"]:
-		arm.rotation.x = lerpf(arm.rotation.x, arm_raise, 1.0 - exp(-delta * 12.0))
+		var pose := Vector3(arm_raise, 0.0, 0.0)
+		if encounter == "waystone":
+			pose = _sentinel_arm_pose(arm_index, pose)
+		arm.rotation = arm.rotation.lerp(pose, 1.0 - exp(-delta * 12.0))
+		arm_index += 1
+	if _model.has("heart"):
+		var heart: StandardMaterial3D = _model["heart"]
+		var enraged := health <= max_health * 0.45
+		heart.emission_energy_multiplier = (2.30 if enraged else 1.10) + (0.42 if state == "windup" else 0.10) * sin(_walk_phase * 1.5)
 
 	if _last_health >= 0.0 and health < _last_health - 0.01:
 		_flash = 1.0
@@ -136,19 +181,42 @@ func _process(delta: float) -> void:
 			mat.emission_energy_multiplier = _flash * 1.4
 	_bar_timer = maxf(0.0, _bar_timer - delta)
 	var show_bar := 1.0 if data.get("boss", false) or _bar_timer > 0.0 or health < max_health * 0.999 else 0.0
-	_bar.set_shader_parameter("visible_alpha", show_bar)
+	_bar.set_shader_parameter("visible_alpha", 0.0 if encounter == "waystone" else show_bar)
 	_bar.set_shader_parameter("ratio", clampf(health / maxf(max_health, 1.0), 0.0, 1.0))
+
+
+func _sentinel_arm_pose(index: int, pose: Vector3) -> Vector3:
+	var side := -1.0 if index == 0 else 1.0
+	if state == "windup":
+		match _visual_attack_shape:
+			"line":
+				return Vector3(pose.x if index == 1 else -0.38, 0.0, -side * 0.24)
+			"cone":
+				return Vector3(0.65 if index == 1 else 0.12, side * 0.26, -side * (0.86 if index == 1 else 0.16))
+	elif state == "strike" and _visual_attack_shape == "cone":
+		return Vector3(1.2 if index == 1 else 0.28, -side * 0.31, side * 0.36)
+	pose.z = -side * 0.16
+	return pose
 
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_telegraph(shape: String, origin: Vector3, yaw: float, params: Dictionary, duration: float) -> void:
+	_visual_attack_shape = shape
 	var parent := get_parent().get_parent()
 	Telegraph.spawn(parent, shape, origin, yaw, params, duration)
 
 
 @rpc("authority", "call_local", "unreliable")
-func _rpc_strike_fx(origin: Vector3, big: bool) -> void:
+func _rpc_strike_fx(origin: Vector3, big: bool, impact_radius: float) -> void:
 	var parent := get_parent().get_parent()
+	if encounter == "waystone":
+		PixelFx.emit(parent, origin + Vector3.UP * 0.15, "sentinel_rupture" if impact_radius > 0.0 else "impact_big")
+		if impact_radius > 0.0:
+			Fx.ring(parent, origin, impact_radius, Color("#ffbc7070"), 0.44)
+			var player: Node3D = _director.call("player_for_peer", multiplayer.get_unique_id())
+			if player != null and player.global_position.distance_to(origin) < impact_radius + 5.0:
+				get_tree().call_group("game_camera", "shake", 0.33)
+		return
 	PixelFx.emit(parent, origin + Vector3(0, 0.15, 0), "boss_slam" if big else "enemy_slam")
 	if big:
 		Fx.ring(parent, origin, 3.0, Color(0.9, 0.6, 1.0, 0.8))
@@ -164,6 +232,7 @@ func _physics_process(delta: float) -> void:
 	_attack_cd = maxf(0.0, _attack_cd - delta)
 	_slow = maxf(0.0, _slow - delta)
 	_rooted = maxf(0.0, _rooted - delta)
+	_ignore_time = maxf(0.0, _ignore_time - delta)
 	_taunt_time = maxf(0.0, _taunt_time - delta)
 	_blocked_time = maxf(0.0, _blocked_time - delta)
 	_knock = _knock.move_toward(Vector3.ZERO, delta * 14.0)
@@ -192,10 +261,13 @@ func _physics_process(delta: float) -> void:
 					_strike()
 		"lunge":
 			var forward := Vector3(-sin(_attack_yaw), 0, -cos(_attack_yaw))
-			velocity = forward * float(_attack.get("length", 4.0)) / 0.22
+			var previous := global_position
+			var step_time := minf(delta, maxf(GameData.LUNGE_TIME - (_state_time - delta), 0.0))
+			velocity = forward * float(_attack.get("length", 4.0)) / GameData.LUNGE_TIME * step_time / delta
 			velocity.y = 0.0
 			move_and_slide()
-			if _state_time >= 0.22:
+			_hit_lunge_segment(previous, global_position)
+			if _state_time >= GameData.LUNGE_TIME or get_slide_collision_count() > 0:
 				_strike()
 			return
 		"strike", "recover":
@@ -205,7 +277,7 @@ func _physics_process(delta: float) -> void:
 
 	# Light separation so packs do not merge into one blob.
 	for other: Node in get_tree().get_nodes_in_group("enemies"):
-		if other == self:
+		if other == self or state != "chase":
 			continue
 		var away: Vector3 = global_position - (other as Node3D).global_position
 		away.y = 0.0
@@ -238,13 +310,16 @@ func _pick_target() -> void:
 	_target_player = null
 	_target_structure = ""
 	if _taunt_time > 0.0 and is_instance_valid(_taunt_player) and _taunt_player.call("is_alive"):
-		_target_player = _taunt_player
-		_target_pos = _taunt_player.global_position
-		return
+		if _inside_chase_area(_taunt_player):
+			_target_player = _taunt_player
+			_target_pos = _taunt_player.global_position
+			return
 	var aggro := float(data["aggro"])
 	var best_dist := aggro
 	for player: Node in get_tree().get_nodes_in_group("players"):
-		if not player.call("is_alive"):
+		if not player.call("is_alive") or not _inside_chase_area(player as Node3D):
+			continue
+		if player == _ignore_player and _ignore_time > 0.0:
 			continue
 		var dist := (player as Node3D).global_position.distance_to(global_position)
 		if dist < best_dist:
@@ -252,6 +327,9 @@ func _pick_target() -> void:
 			_target_player = player
 	if _target_player != null:
 		_target_pos = _target_player.global_position
+		return
+	if encounter == "waystone":
+		_target_pos = roam_origin
 		return
 	if _director == null:
 		_target_pos = GameData.HEARTH_POS
@@ -285,6 +363,10 @@ func _pick_target() -> void:
 	_target_pos = GameData.HEARTH_POS
 
 
+func _inside_chase_area(player: Node3D) -> bool:
+	return encounter != "waystone" or player.global_position.distance_to(roam_origin) <= WAYSTONE_LEASH
+
+
 func _closest_point(s: Dictionary) -> Vector3:
 	var a: Vector3 = s["a"]
 	var b: Vector3 = s["b"]
@@ -308,11 +390,15 @@ func _distance_to_target() -> float:
 
 func _next_attack() -> Dictionary:
 	var attacks: Array = data["attacks"]
+	if encounter == "waystone" and health <= max_health * 0.45 and _attack_index % attacks.size() == 2:
+		return data["rupture"]
 	return attacks[_attack_index % attacks.size()]
 
 
 func _begin_attack(attack: Dictionary, to_target: Vector3) -> void:
 	_attack = attack
+	_lunge_hits.clear()
+	_knock = Vector3.ZERO
 	_attack_index += 1
 	state = "windup"
 	_state_time = 0.0
@@ -335,19 +421,45 @@ func _strike() -> void:
 	if not multiplayer.is_server():
 		return
 	var big: bool = data.get("boss", false)
-	_rpc_strike_fx.rpc(_attack_origin + _forward() * float(_attack.get("offset", 0.8)), big)
+	var radius_fx := float(_attack.get("radius", 0.0))
+	var impact_offset := float(_attack.get("offset", 0.0 if encounter == "waystone" and radius_fx > 0.0 else 0.8))
+	_rpc_strike_fx.rpc(global_position if _attack.get("lunge", false) else _attack_origin + _forward() * impact_offset, big, radius_fx)
 	for player: Node in get_tree().get_nodes_in_group("players"):
-		if not player.call("is_alive"):
+		if not player.call("is_alive") or _attack.get("lunge", false):
 			continue
 		if _in_shape((player as Node3D).global_position, 0.35):
-			player.call("deal_damage_from_server", damage, _attack_origin)
+			player.call("deal_damage_from_server", damage, _attack_origin, float(_attack.get("poison", 0.0)))
 	if _director == null:
 		return
 	for s: Dictionary in _director.call("structure_targets"):
+		if _attack.get("lunge", false):
+			if _closest_point_from(s, global_position).distance_to(global_position) <= radius + 0.6:
+				_director.call("damage_structure", s["id"], damage)
+			continue
 		if _in_shape(_closest_point_from(s, _attack_origin + _forward() * 0.8), 0.25):
 			_director.call("damage_structure", s["id"], damage)
-	if not bool(_director.get("expedition")) and _in_shape(GameData.HEARTH_POS, 0.6):
+	if not bool(_director.get("expedition")) and not _attack.get("lunge", false) and _in_shape(GameData.HEARTH_POS, 0.6):
 		_director.call("damage_hearth", damage)
+	elif not bool(_director.get("expedition")) and _attack.get("lunge", false) and global_position.distance_to(GameData.HEARTH_POS) < radius + 1.3:
+		_director.call("damage_hearth", damage)
+
+
+## Sweep only the distance actually travelled, once per target. Walls stop the
+## charge; nobody gets hit retroactively along the entire warning after it ends.
+func _hit_lunge_segment(start: Vector3, finish: Vector3) -> void:
+	var segment := finish - start
+	segment.y = 0.0
+	for player: Node3D in get_tree().get_nodes_in_group("players"):
+		if not player.call("is_alive") or _lunge_hits.has(player.get_instance_id()):
+			continue
+		var relative := player.global_position - start
+		if absf(relative.y) > 1.65:
+			continue
+		relative.y = 0.0
+		var t := clampf(relative.dot(segment) / maxf(segment.length_squared(), 0.0001), 0.0, 1.0)
+		if (relative - segment * t).length() <= float(_attack.get("width", 1.2)) * 0.5 + 0.35:
+			_lunge_hits[player.get_instance_id()] = true
+			player.call("deal_damage_from_server", float(_attack["damage"]), start, float(_attack.get("poison", 0.0)))
 
 
 func _closest_point_from(s: Dictionary, from: Vector3) -> Vector3:
@@ -365,6 +477,8 @@ func _forward() -> Vector3:
 
 
 func _in_shape(point: Vector3, extra: float) -> bool:
+	if absf(point.y - _attack_origin.y) > 1.65:
+		return false
 	var rel := point - _attack_origin
 	rel.y = 0.0
 	var forward := _forward()
@@ -394,10 +508,12 @@ func _in_shape(point: Vector3, extra: float) -> bool:
 func take_damage(amount: float, source: Node3D = null, knock := Vector3.ZERO) -> bool:
 	if not is_alive():
 		return false
+	if state in ["strike", "recover"]:
+		amount *= GameData.RECOVERY_DAMAGE_MULT
 	health = maxf(0.0, health - amount)
-	if not data.get("boss", false):
+	if not data.get("boss", false) and state == "chase":
 		_knock += knock
-	if source != null and _target_player == null and source.is_in_group("players"):
+	if source != null and _target_player == null and source.is_in_group("players") and _inside_chase_area(source):
 		_target_player = source
 		_target_pos = source.global_position
 	if health <= 0.0:
@@ -406,6 +522,17 @@ func take_damage(amount: float, source: Node3D = null, knock := Vector3.ZERO) ->
 		queue_free()
 		return true
 	return false
+
+
+## Drops the chase on this player and ignores them for a while (taunts too).
+func lose_player(player: Node3D, seconds: float) -> void:
+	_ignore_player = player
+	_ignore_time = seconds
+	if _target_player == player:
+		_target_player = null
+	if _taunt_player == player:
+		_taunt_time = 0.0
+	_retarget = 0.0
 
 
 func apply_slow(seconds: float) -> void:

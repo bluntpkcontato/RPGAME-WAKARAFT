@@ -4,6 +4,8 @@ extends Node3D
 const MeshBuilder = preload("res://scripts/world/woodland_meshes.gd")
 const ResourceNode = preload("res://scripts/world/resource_node.gd")
 const FOLIAGE_SHADER = preload("res://shaders/foliage_fade.gdshader")
+const NatureAssets = preload("res://scripts/world/nature_assets.gd")
+const Stylized = preload("res://scripts/world/stylized_nature.gd")
 const PALETTE_VARIANTS := 2
 const TREE_SPOTS: Array[Vector2] = [
 	Vector2(-9, -5), Vector2(-9.4, -0.5), Vector2(-10.6, 4.85), Vector2(-12.7, 9.2),
@@ -42,7 +44,7 @@ const CLEARING_SHRUBS: Array[Vector2] = [
 @export var pine_color := Color("#2a4d35")
 @export var oak_color := Color("#466933")
 @export var shrub_color := Color("#3f5d2f")
-## Trees and boulders inside the clearing can be harvested in game.
+## Enable harvesting on the entire woodland when it runs as part of the game.
 @export var harvestable_inside := true
 
 var _random := RandomNumberGenerator.new()
@@ -60,7 +62,7 @@ func _ready() -> void:
 	for i in TREE_SPOTS.size():
 		var point := TREE_SPOTS[i]
 		var kind := TREE_KINDS[i]
-		var size := _random.randf_range(0.82, 1.09)
+		var size := _random.randf_range(0.82, 1.09) * NatureAssets.TREE_SCALE
 		if harvest:
 			_harvestable_tree(i, kind, point, size)
 		else:
@@ -73,7 +75,11 @@ func _ready() -> void:
 		if _random.randf() > edge_density:
 			continue
 		var kind := TREE_KINDS[i % TREE_KINDS.size()]
-		_place(kind, point, _random.randf_range(0.90, 1.29), 0.12)
+		var size := _random.randf_range(0.90, 1.29) * NatureAssets.TREE_SCALE
+		if harvest:
+			_harvestable_tree(TREE_SPOTS.size() + i, kind, point, size)
+		else:
+			_place(kind, point, size, 0.12)
 		_shrubs_at(point, 2)
 
 	for i in BOULDER_SPOTS.size():
@@ -106,7 +112,11 @@ func _rock_cluster(center: Vector2, mossy: bool, harvest_index := -1) -> void:
 		var offset := Vector2.from_angle(_random.randf_range(0.0, TAU))
 		offset *= _random.randf_range(0.65, 1.22) * scale
 		var kind := &"MossyStone" if mossy and i == 0 else &"Stone"
-		_place(kind, center + offset, _random.randf_range(0.16, 0.42) * scale, 0.16)
+		var chip_scale := _random.randf_range(0.16, 0.42) * scale
+		if harvest_index >= 0:
+			_harvestable_rock(100 + harvest_index * 4 + i, kind == &"MossyStone", center + offset, chip_scale)
+		else:
+			_place(kind, center + offset, chip_scale, 0.16)
 
 
 # Trees and boulders inside the playable area become harvestable nodes. Names
@@ -120,10 +130,21 @@ func _harvestable_tree(index: int, kind: StringName, point: Vector2, size: float
 	node.transform = Transform3D(Basis.from_euler(euler).scaled(Vector3.ONE * size), Vector3(point.x, 0, point.y))
 	var leaves := oak_color if kind == &"Oak" else pine_color
 	var mesh := MeshBuilder.new().build(kind, world_seed + index * 97, leaves)
+	var tree_material: Material = _vertex_material(_random.randf_range(0.84, 1.0))
+	if Stylized.available():
+		var file := "CommonTree_%d" % (index % 3 + 1)
+		var height := 4.4
+		if kind == &"PineHigh" or kind == &"PineShort":
+			file = "Pine_%d" % (index % 3 + 1)
+			height = 5.0 if kind == &"PineHigh" else 3.7
+		elif kind == &"Deadwood":
+			file = "DeadTree_1"
+		mesh = Stylized.mesh(file, height)
+		tree_material = null
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.31 if kind == &"Oak" or kind == &"Deadwood" else 0.23
 	shape.height = 1.65
-	node.setup("wood", mesh, _vertex_material(_random.randf_range(0.84, 1.0)), shape, Vector3(0, 0.825, 0), 4 if kind != &"Deadwood" else 3)
+	node.setup("wood", mesh, tree_material, shape, Vector3(0, 0.825, 0), 4 if kind != &"Deadwood" else 3)
 
 
 func _harvestable_rock(index: int, mossy: bool, center: Vector2, scale: float) -> void:
@@ -134,9 +155,13 @@ func _harvestable_rock(index: int, mossy: bool, center: Vector2, scale: float) -
 	var euler := Vector3(_random.randf_range(-lean, lean), _random.randf_range(0.0, TAU), _random.randf_range(-lean, lean))
 	node.transform = Transform3D(Basis.from_euler(euler).scaled(Vector3.ONE * scale), Vector3(center.x, 0, center.y))
 	var mesh := MeshBuilder.new().build(&"MossyStone" if mossy else &"Stone", world_seed + 5000 + index * 31, shrub_color)
+	var rock_material: Material = _vertex_material(_random.randf_range(0.86, 1.0))
+	if Stylized.available():
+		mesh = Stylized.rock(index, Vector3(1.45, 0.78, 1.15), false, Color("#b9c39a") if mossy else Color("#c9c1ad"))
+		rock_material = null
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.40, 0.62, 1.0)
-	node.setup("stone", mesh, _vertex_material(_random.randf_range(0.86, 1.0)), shape, Vector3(0, 0.31, 0), 5)
+	node.setup("stone", mesh, rock_material, shape if scale >= 0.48 else null, Vector3(0, 0.31, 0), 5 if scale >= 0.48 else 1)
 
 
 ## Vertex-colored material whose canopy dithers away around the local player
@@ -184,6 +209,8 @@ func _place(kind: StringName, point: Vector2, size: float, max_lean: float) -> f
 func _flush_batches() -> void:
 	var builder := MeshBuilder.new()
 	var material := _vertex_material(1.0)
+	var use_kenney := NatureAssets.has_pack()
+	var nature := NatureAssets.new()
 	for key: String in _batches:
 		var batch: Dictionary = _batches[key]
 		var kind: StringName = batch["kind"]
@@ -199,14 +226,29 @@ func _flush_batches() -> void:
 		var multimesh := MultiMesh.new()
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
 		multimesh.use_colors = true
-		multimesh.mesh = builder.build(kind, world_seed + key.hash(), leaves)
+		var kenney_mesh: Mesh = null
+		if use_kenney:
+			match kind:
+				&"Oak":
+					kenney_mesh = nature.get_mesh("tree_oak.glb" if batch["variant"] == 0 else "tree_detailed.glb", 3.1, "tree", 0.055, 0.24)
+				&"PineHigh":
+					kenney_mesh = nature.get_mesh("tree_pineTallA_detailed.glb", 3.0, "tree", 0.045, 0.20)
+				&"PineShort":
+					kenney_mesh = nature.get_mesh("tree_pineRoundA.glb", 2.8, "tree", 0.045, 0.22)
+				&"Shrub":
+					kenney_mesh = nature.get_mesh("plant_bushDetailed.glb", 2.0, "ground", 0.045, 0.30)
+		if (kind == &"Stone" or kind == &"MossyStone") and Stylized.available():
+			# Mossy Quaternius rock instead of the pale procedural stone.
+			kenney_mesh = Stylized.rock(int(batch["variant"]), Vector3(1.45, 0.78, 1.15), false, Color("#c9c1ad") if kind == &"Stone" else Color("#b9c39a"))
+		multimesh.mesh = kenney_mesh if kenney_mesh != null else builder.build(kind, world_seed + key.hash(), leaves)
 		multimesh.instance_count = instances.size()
 		for i in instances.size():
 			multimesh.set_instance_transform(i, instances[i])
 			multimesh.set_instance_color(i, colors[i])
 		var visuals := MultiMeshInstance3D.new()
 		visuals.name = key
-		visuals.material_override = material
+		if kenney_mesh == null:
+			visuals.material_override = material
 		visuals.multimesh = multimesh
 		add_child(visuals)
 	_batches.clear()

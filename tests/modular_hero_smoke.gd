@@ -4,6 +4,7 @@ extends SceneTree
 ##   Capture:  godot --path . --script res://tests/modular_hero_smoke.gd -- --capture
 
 const Catalog = preload("res://scripts/player/character_catalog.gd")
+const Assets = preload("res://scripts/player/character_assets.gd")
 const AvatarScene = preload("res://scenes/player/character_avatar.tscn")
 
 var failures := 0
@@ -68,13 +69,87 @@ func _run() -> void:
 	var iris_mat: ShaderMaterial = modular.get_slot_material("Mat_EyeIris")
 	check(iris_mat != null and Color(iris_mat.get_shader_parameter("albedo_tint")).is_equal_approx(Catalog.EYE_COLORS["green"]), "eye iris shader tint updated to green")
 
-	# Capture lobby screenshots (Body tab + Face tab) if --capture was passed.
+	# Verify commercial v2 UI tabs, presets, morph sliders, class decoupling, blend shapes & body masking.
+	for tab_name in ["IdentityTab", "FaceTab", "HairTab", "BodyTab", "OutfitTab", "ClassTab"]:
+		check(creator.find_child(tab_name, true, false) != null, "creator tab present: " + tab_name)
+
+	var missing_ext := Assets.missing_reference_assets()
+	check(missing_ext.size() > 0, "AssetRegistry detects pending external sculpts (%d)" % missing_ext.size())
+
+	# Test Morph Sliders & Blend Shapes binding (including split pos/neg shapes).
+	# Verify real external SK_Human_Male_Ref.glb + >= 17 real Blend Shapes on Base_Head + Body Masking.
+	check(modular.is_using_external_base(), "SK_Human_Male_Ref.glb loaded as active external base")
+	check(modular.get_available_blend_shapes().size() >= 17, "external rig exposes >= 17 real Blend Shapes")
+	var real_head := modular.get_part("Base_Head") as MeshInstance3D
+	var real_torso := modular.get_part("Body_Torso") as MeshInstance3D
+	check(real_head != null and real_torso != null, "external rig provides real Base_Head and Body_Torso meshes")
+
+	creator.call("_set_tab", "face")
+	var jaw_slider := creator.find_child("Jaw WidthSlider", true, false) as HSlider
+	var face_slider := creator.find_child("Face WidthSlider", true, false) as HSlider
+	check(jaw_slider != null and face_slider != null, "sculpt morph sliders created")
+	if jaw_slider != null and face_slider != null and real_head != null:
+		face_slider.value = 0.64
+		jaw_slider.value = -0.42
+		await process_frame
+		var fw_idx := real_head.find_blend_shape_by_name("face_width")
+		var jw_idx := real_head.find_blend_shape_by_name("jaw_width")
+		check(fw_idx >= 0 and is_equal_approx(real_head.get_blend_shape_value(fw_idx), 0.64), "real Base_Head face_width Blend Shape tracks slider")
+		check(jw_idx >= 0 and is_equal_approx(real_head.get_blend_shape_value(jw_idx), -0.42), "real Base_Head jaw_width Blend Shape tracks slider")
+		face_slider.value = 0.0
+		jaw_slider.value = 0.0
+		await process_frame
+
+	# Test Body Masking when starter clothing covers torso.
+	check(real_torso != null and not real_torso.visible and modular.get_masked_regions().has("torso"), "Body_Torso automatically masked when shirt is equipped")
+
+	# Test class-independent clothing preview & presets save/load round-trip.
+	var peasant_preset := Catalog.PRESETS["assassin"]["profile"]
+	creator.set_profile(peasant_preset)
+	await process_frame
+	check(creator.get_profile()["starter_shirt"] == "scout_vest", "preset loads starter clothing profile")
+	preview.set_class_gear_enabled(false)
+	check(not modular.get_part("Gear_RangerHood").visible and not modular.ranger_bow.visible, "class gear decouples cleanly for peasant mode")
+	preview.set_class_gear_enabled(true)
+
+	var test_preset_path := OS.get_environment("TEMP").path_join("ecos-presets-test-%d.cfg" % OS.get_process_id())
+	check(Catalog.save_user_preset("HeroTeste", peasant_preset, test_preset_path) == OK, "user appearance preset saves")
+	var loaded_presets := Catalog.load_user_presets(test_preset_path)
+	check(loaded_presets.has("HeroTeste") and loaded_presets["HeroTeste"] == Catalog.normalize(peasant_preset), "user appearance preset reloads intact")
+	DirAccess.remove_absolute(test_preset_path)
+
+	# Capture lobby screenshots (Reference Hero + Identity tab + Sculpt tab) if --capture was passed.
 	if _capture:
+		var hero_ref := {
+			"race": "human", "body_type": "male", "class": "guardian",
+			"hair": "short", "hair_color": "chestnut", "beard": "none", "eyebrows": "bold",
+			"skin": "tan", "eyes": "standard", "eye_color": "brown", "ears": "human",
+			"nose": "straight", "mouth": "smile", "outfit": "pine",
+			"starter_shirt": "peasant_tunic", "starter_pants": "linen_trousers", "starter_boots": "leather_boots",
+		}
+		creator.set_profile(hero_ref)
+		creator.call("_set_tab", "identity")
+		var gear_picker := creator.find_child("GearPreviewPicker", true, false) as OptionButton
+		if gear_picker != null:
+			gear_picker.select(1)
+			gear_picker.item_selected.emit(1)
+		await create_timer(0.25).timeout
+		await RenderingServer.frame_post_draw
+		_save("lobby_hero_peasant")
+
 		_select_profile_in_ui(creator, elf_ranger)
-		creator.call("_set_tab", "body")
+		creator.call("_set_tab", "identity")
+		if gear_picker != null:
+			gear_picker.select(0)
+			gear_picker.item_selected.emit(0)
 		await create_timer(0.2).timeout
 		await RenderingServer.frame_post_draw
-		_save("lobby_body_tab")
+		_save("lobby_creator_v2")
+
+		creator.call("_set_tab", "face")
+		await create_timer(0.2).timeout
+		await RenderingServer.frame_post_draw
+		_save("lobby_sculpt_tab")
 
 		creator.call("_set_tab", "face")
 		await create_timer(0.2).timeout
@@ -90,11 +165,33 @@ func _run() -> void:
 	check(modular.get_part("Armor_Runic").visible and not modular.get_part("Armor_Iron").visible, "Runic armor tier 3 active")
 
 	# Verify combat/gathering animations + tools + hit-stop.
-	for kind in ["attack", "shoot", "cast", "special", "chop", "mine", "build", "dodge_dash", "hit"]:
+	for kind in ["attack", "shoot", "cast", "special", "chop", "mine", "build", "dodge_dash", "hit", "jump", "land"]:
 		preview.play_action(kind, 0, 0.45)
 		await create_timer(0.08).timeout
 		var expected_node: String = "combo0" if kind == "attack" else kind
 		check(modular.playback.get_current_node() == expected_node, "modular action: " + kind)
+	await create_timer(0.47).timeout
+	preview.ground_speed = 1.7
+	preview.set_movement_ratio(0.36)
+	await create_timer(0.19).timeout
+	var walking: float = modular.tree.get("parameters/locomotion/blend_position")
+	check(modular.playback.get_current_node() == &"locomotion" and walking > 0.18 and walking < 0.36, "idle blends continuously into walking")
+	preview.ground_speed = 4.7
+	preview.set_movement_ratio(1.0)
+	await create_timer(0.31).timeout
+	check(float(modular.tree.get("parameters/locomotion/blend_position")) > 0.86, "walking blends into running at full speed")
+	preview.airborne = true
+	preview.play_action("jump", 0, 0.17)
+	await create_timer(0.34).timeout
+	check(modular.playback.get_current_node() == &"air", "jump takeoff blends into an airborne pose")
+	preview.airborne = false
+	preview.play_action("land", 0, 0.20)
+	await create_timer(0.10).timeout
+	check(modular.playback.get_current_node() == &"land", "landing uses its own transition")
+	await create_timer(0.26).timeout
+	check(modular.playback.get_current_node() == &"locomotion", "landing returns to the running blend")
+	preview.ground_speed = 0.0
+	preview.set_movement_ratio(0.0)
 	preview.play_action("chop", 0, 0.45)
 	await process_frame
 	check(modular.axe.visible and not modular.ranger_bow.visible, "axe replaces class weapon during chop")

@@ -4,6 +4,7 @@ extends Node3D
 ## receive the state through RPCs and only draw it.
 
 const GameData = preload("res://scripts/game/game_data.gd")
+const Kit = preload("res://scripts/ui/ui_kit.gd")
 const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const Fx = preload("res://scripts/combat/fx.gd")
 const Telegraph = preload("res://scripts/combat/telegraph.gd")
@@ -11,6 +12,9 @@ const BuildSite = preload("res://scripts/world/build_site.gd")
 const Rift = preload("res://scripts/world/rift.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const WorldSave = preload("res://scripts/game/world_save.gd")
+const Talents = preload("res://scripts/game/talents.gd")
+const Spirits = preload("res://scripts/game/spirits.gd")
+const RpgRandom = preload("res://scripts/game/rpg_random.gd")
 const ENEMY_SCENE: PackedScene = preload("res://scenes/enemies/enemy.tscn")
 
 signal state_changed
@@ -42,9 +46,28 @@ var hearth_max := 220.0
 var boss_defeated := false
 ## Crafted gear per peer id: {peer_id: [recipe ids]}. Host-owned, synced.
 var gear := {}
+var equipped_armor := {}
+## peer -> {slot: item id} for weapon, axe and pick (armor uses equipped_armor).
+var equipped_gear := {}
+## peer -> {"strength"/"defense": seconds left}. Host ticks; synced for the HUD.
+var buffs := {}
+## Level and powers per peer id: {peer: {"xp": int, "talents": {node: rank}}}.
+## Host-owned, synced and saved with the character.
+var progress := {}
+var _ambush := {} # peer -> world time until the smoke bonus ends
+var _rally := {} # peer -> {"until": time, "pct": bonus} from Battle Shout
+var _bear_until := {} # peer -> time the bear form ends
+var _technique_ready_at := {}
+var _recent_evades := {}
+var _rpg_rng: RandomNumberGenerator = RpgRandom.make_rng()
+var daily_omen: Dictionary = RpgRandom.OMENS[0].duplicate()
+var _frost_fields: Array[Dictionary] = []
 var raid_target := ""
 var _raid_origin := Vector3.ZERO
 var save_path := "user://ecos_world.save"
+## The host saves by itself at dawn, when someone leaves and when the room
+## closes. Off for test scripts, which pick their own save files.
+var autosave := not OS.get_cmdline_args().has("--script")
 
 var _sites := {}
 var _rifts: Array[Node3D] = []
@@ -69,11 +92,17 @@ var _wild_timer := 0.0
 var _characters := {}
 var _pending_world := {}
 var _player_keys := {}
+var _resource_cells := {}
+const RESOURCE_CELL_SIZE := 8.0
 
 @onready var _enemies_root: Node3D = $Enemies
 @onready var _enemy_spawner: MultiplayerSpawner = $EnemySpawner
 @onready var _sites_root: Node3D = $CampStructures
 @onready var _campfire: Node = get_node_or_null("../StarterClearing/Camp/Fire")
+@onready var survival: Node3D = $Survival
+## Druid Summoner spirits (scripts/game/spirits.gd), made in _ready on every peer.
+var spirits: Node3D
+@onready var waystone: Node3D = $"../Frontier/Waystone"
 
 
 func _enter_tree() -> void:
@@ -81,8 +110,17 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	spirits = Spirits.new()
+	spirits.name = "Spirits"
+	add_child(spirits)
+	spirits.call("setup", self)
 	_fx_root = self
 	_enemy_spawner.spawn_function = _spawn_enemy
+	for node: Node3D in get_tree().get_nodes_in_group("resource_nodes"):
+		var cell := _resource_cell(node.global_position)
+		if not _resource_cells.has(cell):
+			_resource_cells[cell] = []
+		_resource_cells[cell].append(node)
 	for i in GameData.RIFTS.size():
 		var rift: Node3D = Rift.new()
 		rift.name = "Rift%d" % i
@@ -94,6 +132,18 @@ func _ready() -> void:
 	NetworkManager.session_ended.connect(_on_session_ended)
 	NetworkManager.player_joined.connect(_on_player_joined)
 	NetworkManager.player_left.connect(_on_player_left)
+	NetworkManager.session_ending.connect(_autosave)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_autosave()
+
+
+## Saves when this computer hosts a running world and autosave is on.
+func _autosave() -> void:
+	if autosave and running and multiplayer.multiplayer_peer != null and multiplayer.is_server():
+		save_world()
 
 
 # --- Session lifecycle ------------------------------------------------------------
@@ -127,15 +177,40 @@ func _on_player_joined(peer_id: int, info: Dictionary) -> void:
 	if not multiplayer.is_server():
 		return
 	var key := _character_key(peer_id, info)
+	_adopt_legacy_character(key, peer_id, info)
+	var record: Dictionary = {}
 	if not key in _player_keys.values():
 		_player_keys[peer_id] = key
-		var record: Dictionary = _characters.get(key, {})
+		record = _characters.get(key, {})
 		gear[peer_id] = record.get("gear", []).duplicate()
+		var saved: Variant = record.get("progress", {})
+		var saved_progress: Dictionary = saved if saved is Dictionary else {}
+		var class_id := str(info.get("character", {}).get("class", ""))
+		var saved_xp: Variant = saved_progress.get("xp", 0)
+		progress[peer_id] = {
+			"xp": maxi(int(saved_xp) if (saved_xp is int or saved_xp is float) else 0, 0),
+			"talents": Talents.clean(class_id, saved_progress.get("talents", {})),
+		}
+		var saved_armor: Variant = record.get("equipped_armor")
+		if saved_armor is int and saved_armor in [0, 1, 2, 3] and (saved_armor == 0 or _owns_armor(peer_id, saved_armor)):
+			equipped_armor[peer_id] = saved_armor
+		var saved_gear: Variant = record.get("equipped_gear")
+		if saved_gear is Dictionary:
+			var chosen := {}
+			for slot: Variant in saved_gear:
+				var item: Variant = saved_gear[slot]
+				if slot in GameData.GEAR_SLOTS and slot != "armor" and item is String \
+						and (item == "" or (has_gear(peer_id, item) and GameData.RECIPES[item].get("slot") == slot)):
+					chosen[slot] = item
+			equipped_gear[peer_id] = chosen
+	survival.call("join_peer", peer_id, record.get("survival", {}))
 	_dirty = true
 	if peer_id == 1:
 		return
 	_sync_state.rpc_id(peer_id, _state_dict())
 	_sync_resources.rpc_id(peer_id, _resource_states())
+	survival.call("send_to", peer_id)
+	waystone.call("send_to", peer_id)
 	_rpc_rifts.rpc_id(peer_id, (not expedition or not raid_target.is_empty()) and phase in ["dusk", "night"])
 	for trap_id in _traps:
 		_fx_trap.rpc_id(peer_id, trap_id, _traps[trap_id]["pos"], true)
@@ -159,6 +234,20 @@ func _reset_state() -> void:
 	hearth_hp = hearth_max
 	boss_defeated = false
 	gear = {}
+	equipped_armor.clear()
+	equipped_gear.clear()
+	buffs.clear()
+	progress = {}
+	_ambush.clear()
+	_rally.clear()
+	_bear_until.clear()
+	if spirits != null:
+		spirits.call("clear")
+	_technique_ready_at.clear()
+	_recent_evades.clear()
+	_frost_fields.clear()
+	survival.call("reset")
+	waystone.call("reset_state")
 	_characters.clear()
 	_player_keys.clear()
 	raid_target = ""
@@ -181,12 +270,47 @@ func _on_player_left(peer_id: int) -> void:
 		_record_character(peer_id)
 		_player_keys.erase(peer_id)
 		gear.erase(peer_id)
+		equipped_armor.erase(peer_id)
+		equipped_gear.erase(peer_id)
+		buffs.erase(peer_id)
+		progress.erase(peer_id)
+		_ambush.erase(peer_id)
+		_technique_ready_at.erase(peer_id)
+		_recent_evades.erase(peer_id)
+		survival.call("remove_peer", peer_id)
 		_dirty = true
+		_autosave.call_deferred()
 
 
+## A character is the computer id plus race and class: renaming keeps it, and
+## picking another class starts a new one (the old one stays in the world).
+## Two copies of the game on the same computer share an id; the second one falls
+## back to the name-based key.
 func _character_key(peer_id: int, info: Dictionary) -> String:
 	var profile: Dictionary = info.get("character", {})
+	var uid: String = NetworkManager.call("player_uid", peer_id)
+	if not uid.is_empty():
+		var key := JSON.stringify(["uid", uid, profile.get("race"), profile.get("class")])
+		var taken := false
+		for other: int in _player_keys:
+			taken = taken or (other != peer_id and _player_keys[other] == key)
+		if not taken:
+			return key
+	return _legacy_key(peer_id, info)
+
+
+func _legacy_key(peer_id: int, info: Dictionary) -> String:
+	var profile: Dictionary = info.get("character", {})
 	return JSON.stringify(["host" if peer_id == 1 else "guest", str(info.get("name", "")).to_lower(), profile.get("race"), profile.get("class")])
+
+
+## Worlds saved before computer ids keyed characters by name: move such a
+## character over to the id the first time its player comes back.
+func _adopt_legacy_character(key: String, peer_id: int, info: Dictionary) -> void:
+	var legacy := _legacy_key(peer_id, info)
+	if key != legacy and not _characters.has(key) and _characters.has(legacy) and not legacy in _player_keys.values():
+		_characters[key] = _characters[legacy]
+		_characters.erase(legacy)
 
 
 func _record_character(peer_id: int) -> void:
@@ -196,14 +320,22 @@ func _record_character(peer_id: int) -> void:
 	var resume_position := player.global_position
 	if not player.call("is_alive"):
 		resume_position = respawn_point(resume_position) + Vector3.UP * 0.1
-	_characters[_player_keys[peer_id]] = {"gear": gear.get(peer_id, []).duplicate(), "pos": resume_position}
+	var needs: Dictionary = survival.call("status", peer_id)
+	_characters[_player_keys[peer_id]] = {
+		"gear": gear.get(peer_id, []).duplicate(),
+		"equipped_armor": armor_tier(peer_id),
+		"equipped_gear": (equipped_gear.get(peer_id, {}) as Dictionary).duplicate(),
+		"pos": resume_position,
+		"survival": needs.duplicate(),
+		"progress": (progress.get(peer_id, {}) as Dictionary).duplicate(true),
+	}
 
 
 func saved_position(peer_id: int, fallback: Vector3) -> Vector3:
 	var key: String = _player_keys.get(peer_id, "")
 	var p: Variant = _characters.get(key, {}).get("pos", fallback)
-	if p is Vector3 and p.is_finite() and absf(p.x) < 69.0 and absf(p.z) < 69.0:
-		return Vector3(p.x, 0.1, p.z)
+	if p is Vector3 and p.is_finite() and GameData.in_world(Vector2(p.x, p.z), 1.0):
+		return Vector3(p.x, clampf(p.y + 0.05, 0.1, 4.0), p.z)
 	return fallback
 
 
@@ -234,7 +366,8 @@ func save_world() -> Error:
 		"time": phase_time if phase == "day" else 0.0, "stash": stash, "collected": collected,
 		"structures": structures, "structure_counter": _structure_counter, "resources": _resource_states(),
 		"hearth_hp": hearth_hp, "hearth_max": hearth_max, "boss_defeated": boss_defeated, "characters": _characters,
-		"host": NetworkManager.get_player_info(1),
+		"host": NetworkManager.get_player_info(1), "food_drops": survival.call("retained_drops"),
+		"waystone": waystone.call("snapshot"),
 	})
 
 
@@ -247,6 +380,8 @@ func _restore_world(snapshot: Dictionary) -> void:
 	hearth_hp = clampf(float(snapshot.get("hearth_hp", hearth_hp)), 0.0, hearth_max)
 	boss_defeated = bool(snapshot.get("boss_defeated", false))
 	_characters = snapshot["characters"]
+	survival.call("restore_drops", snapshot.get("food_drops", {}))
+	waystone.call("restore", snapshot.get("waystone", {}))
 	phase_time = clampf(float(snapshot.get("time", 0.0)), 0.0, phase_length - 0.1)
 	_sync_resources(snapshot["resources"])
 	_apply_state_visuals()
@@ -260,6 +395,19 @@ func _resource_states() -> Dictionary:
 	return resources
 
 
+func nearby_resources(at: Vector3) -> Array:
+	var center := _resource_cell(at)
+	var nearby: Array = []
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			nearby.append_array(_resource_cells.get(center + Vector2i(x, z), []))
+	return nearby
+
+
+func _resource_cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / RESOURCE_CELL_SIZE), floori(at.z / RESOURCE_CELL_SIZE))
+
+
 # --- Clock ----------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
@@ -267,6 +415,7 @@ func _physics_process(delta: float) -> void:
 		return
 	phase_time += delta
 	_world_time += delta
+	_tick_buffs(delta)
 	if not multiplayer.is_server():
 		return
 
@@ -299,6 +448,7 @@ func _physics_process(delta: float) -> void:
 	_process_pending_hits()
 	_process_traps()
 	_process_groves(delta)
+	_process_frost_fields()
 	_process_tower(delta)
 	_check_objectives()
 
@@ -329,8 +479,11 @@ func _enter_phase(next: String) -> void:
 			_done_objectives.clear()
 			for node in get_tree().get_nodes_in_group("resource_nodes"):
 				node.call("regrow")
+			daily_omen = RpgRandom.roll_daily_omen(_rpg_rng, day)
 			var plan := GameData.day_plan(day)
-			_rpc_event.rpc("day", str(plan["title"]))
+			var omen_title := str(daily_omen.get("name", "")).split(" / ")[0]
+			var day_msg := str(plan["title"]) if day <= 1 else ("%s · %s" % [str(plan["title"]).split(" / ")[0], omen_title])
+			_rpc_event.rpc("day", day_msg)
 		"dusk":
 			phase_length = dusk_length
 			var raiding := not expedition or not raid_target.is_empty()
@@ -347,10 +500,14 @@ func _enter_phase(next: String) -> void:
 			raid_target = ""
 			_spawn_queue.clear()
 			for enemy in _enemies_root.get_children():
+				if enemy.get("encounter") == "waystone":
+					continue
 				_fx_burst.rpc((enemy as Node3D).global_position + Vector3(0, 0.6, 0), Color(1.0, 0.85, 0.5), 16, 3.0)
 				enemy.queue_free()
 			_rpc_rifts.rpc(false)
 			_rpc_event.rpc("dawn", "Amanheceu! Vocês sobreviveram à noite %d. / Dawn! You survived night %d." % [day, day])
+			grant_xp(Talents.DAWN_XP)
+			_autosave()
 	_dirty = true
 	_sync_clock.rpc(phase, phase_time, phase_length, day)
 
@@ -456,9 +613,13 @@ func _process_wildlife() -> void:
 				break
 
 
-func _spawn_creature(kind: String, pos: Vector3, target := "") -> void:
+func spawn_waystone_guardian(pos: Vector3) -> Node3D:
+	return _spawn_creature("waystone_sentinel", pos, "", "waystone")
+
+
+func _spawn_creature(kind: String, pos: Vector3, target := "", encounter := "") -> Node3D:
 	_enemy_counter += 1
-	_enemy_spawner.spawn({"kind": kind, "pos": pos, "id": _enemy_counter, "target": target})
+	return _enemy_spawner.spawn({"kind": kind, "pos": pos, "id": _enemy_counter, "target": target, "encounter": encounter}) as Node3D
 
 
 func _spawn_enemy(data: Variant) -> Node:
@@ -469,6 +630,7 @@ func _spawn_enemy(data: Variant) -> Node:
 	enemy.position = payload.get("pos", Vector3.ZERO)
 	enemy.set("roam_origin", enemy.position)
 	enemy.set("raid_target", str(payload.get("target", "")))
+	enemy.set("encounter", str(payload.get("encounter", "")))
 	return enemy
 
 
@@ -478,13 +640,74 @@ func enemy_killed(enemy: Node3D) -> void:
 	var essence := int(data.get("essence", 1))
 	var is_boss: bool = data.get("boss", false)
 	_fx_pixel.rpc(enemy.global_position + Vector3(0, 0.75, 0), "boss_death" if is_boss else "enemy_death")
-	add_resource("essence", essence, enemy.global_position + Vector3(0, 1.4, 0))
+	grant_xp(int(data.get("xp", roundi(float(data.get("health", 60.0)) / 6.0))))
+	if enemy.get("encounter") == "waystone":
+		waystone.call("guardian_fallen", enemy)
+		return
+	# The class that landed the last blow adds its own reward (GameData.CLASS_PERKS).
+	var killer: Variant = enemy.get_meta("last_hitter", null) if enemy.has_meta("last_hitter") else null
+	var killer_perks: Dictionary = GameData.class_perks(str((killer as Node).get("class_id"))) if is_instance_valid(killer) else {}
+	essence += int(killer_perks.get("kill_essence", 0)) + int(daily_omen.get("essence_bonus", 0))
+	_drop("essence", essence + int(group_stat("essence_bonus")), enemy.global_position, Vector3(0, 1.4, 0))
 	if kind == "wolf":
-		add_resource("hide", 4, enemy.global_position + Vector3(0.5, 1.65, 0))
+		_drop("hide", 4 + int(group_stat("hide_bonus")) + int(killer_perks.get("kill_hide", 0)), enemy.global_position, Vector3(0.5, 1.65, 0))
+		_drop("meat", 2, enemy.global_position, Vector3(-0.5, 1.9, 0))
+	_creature_drops(kind, enemy.global_position)
+	# Weighted RPG bonus loot roll (extra resources or surprise potion/fruit!).
+	var bonus_drop := RpgRandom.roll_enemy_loot(_rpg_rng, kind)
+	if not bonus_drop.is_empty():
+		var drop_pos := enemy.global_position + Vector3(-0.4, 1.85, 0)
+		if bonus_drop.has("resource"):
+			_drop(str(bonus_drop["resource"]), int(bonus_drop["amount"]), enemy.global_position, drop_pos - enemy.global_position)
+			_fx_text.rpc(drop_pos + Vector3(0, 0.35, 0), str(bonus_drop.get("label", "Espólio!")), "essence")
+		elif bonus_drop.has("item") and is_instance_valid(killer) and killer.is_in_group("players"):
+			var killer_peer := int((killer as Node).call("peer_id"))
+			var surv := get_node_or_null("Survival")
+			if surv != null:
+				var st: Dictionary = surv.call("status", killer_peer)
+				var item_key := str(bonus_drop["item"])
+				var cap := GameData.HEALTH_POTION_CAP if item_key == "health_potion" else GameData.FRUIT_CAP
+				if st.has(item_key) and int(st[item_key]) < cap:
+					st[item_key] = mini(cap, int(st[item_key]) + int(bonus_drop["amount"]))
+					_fx_loot.rpc(enemy.global_position + Vector3(0, 0.8, 0), item_key)
+					_fx_text.rpc(drop_pos, str(bonus_drop.get("label", "+1 Item!")), "heal")
 	if data.get("boss", false):
 		boss_defeated = true
 		_rpc_event.rpc("victory", "O Troll das Fendas caiu! / The Rift Troll has fallen!")
 		_dirty = true
+
+
+## Body parts for potions: goblins leave ears (always) and fangs (often),
+## spiders sometimes carry troll goo from the rifts, the troll a whole pot.
+func _creature_drops(kind: String, at: Vector3) -> void:
+	match kind:
+		"goblin":
+			_drop("goblin_ear", 1, at, Vector3(0.5, 1.65, 0))
+			if _rpg_rng.randf() < 0.6:
+				_drop("goblin_fang", 1, at, Vector3(-0.5, 1.9, 0))
+		"spider":
+			if _rpg_rng.randf() < 0.4:
+				_drop("troll_goo", 1, at, Vector3(0.5, 1.65, 0))
+		"troll":
+			_drop("troll_goo", 8, at, Vector3(0.5, 1.65, 0))
+
+
+## A creature's loot: into the stash, and its icon pops out of the body on
+## every screen.
+func _drop(res: String, amount: int, at: Vector3, text_offset: Vector3) -> void:
+	if amount <= 0:
+		return
+	add_resource(res, amount, at + text_offset)
+	_fx_loot.rpc(at + Vector3(0, 0.8, 0), res)
+
+
+@rpc("authority", "call_local", "unreliable")
+func _fx_loot(pos: Vector3, item: String) -> void:
+	var icon := Kit.resource_icon_path(item) if GameData.RESOURCES.has(item) else ""
+	if icon.is_empty() and ResourceLoader.exists("res://assets/ui/icons/%s.png" % item):
+		icon = "res://assets/ui/icons/%s.png" % item
+	var color: Color = GameData.RESOURCES.get(item, {}).get("color", Color("#e8c66a"))
+	Fx.loot_pop(_fx_root, pos, icon, color, get_tree().get_nodes_in_group("players"))
 
 
 # --- Stash, structures and hearth ------------------------------------------------
@@ -522,22 +745,181 @@ func gear_stat(player: Node, stat: String, neutral: float) -> float:
 		var recipe: Dictionary = GameData.RECIPES.get(item, {})
 		if recipe.has("armor") and int(recipe["armor"]) != armor:
 			continue
+		if recipe.has("slot") and recipe["slot"] != "armor" and equipped_item(peer_id, str(recipe["slot"])) != item:
+			continue
 		if recipe.has(stat):
 			total = total * float(recipe[stat]) if neutral == 1.0 else total + float(recipe[stat])
+	if stat == "damage_mult":
+		total *= 1.0 + talent_stat(peer_id, "damage_pct")
+		if buff_left(peer_id, "strength") > 0.0:
+			total *= GameData.STRENGTH_DAMAGE
+	elif stat == "health_bonus":
+		total += talent_stat(peer_id, "health_bonus")
 	return total
 
 
 func armor_tier(peer_id: int) -> int:
+	return int(equipped_armor[peer_id]) if equipped_armor.has(peer_id) else _best_owned_armor(peer_id)
+
+
+func _best_owned_armor(peer_id: int) -> int:
 	var tier := 0
 	for item: String in gear.get(peer_id, []):
 		tier = maxi(tier, int(GameData.RECIPES.get(item, {}).get("armor", 0)))
 	return tier
 
 
+func _owns_armor(peer_id: int, tier: int) -> bool:
+	for item: String in gear.get(peer_id, []):
+		if int(GameData.RECIPES.get(item, {}).get("armor", 0)) == tier:
+			return true
+	return false
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_equip_armor(tier: int) -> void:
+	if not multiplayer.is_server() or not running or tier < 0 or tier > 3:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	var player := player_for_peer(peer)
+	if player == null or not player.call("is_alive") or (tier != 0 and not _owns_armor(peer, tier)):
+		return
+	equipped_armor[peer] = tier
+	_dirty = true
+
+
 func pick_visual_tier(peer_id: int) -> int:
-	if has_gear(peer_id, "iron_pick"):
-		return 2
-	return 1 if has_gear(peer_id, "copper_pick") else 0
+	var pick := equipped_item(peer_id, "pick")
+	return 2 if pick == "iron_pick" else 1 if pick == "copper_pick" else 0
+
+
+## The item worn in a slot: the player's pick, else the best owned, else "".
+func equipped_item(peer_id: int, slot: String) -> String:
+	if slot == "armor":
+		var tier := armor_tier(peer_id)
+		for item: String in GameData.slot_items("armor"):
+			if int(GameData.RECIPES[item]["armor"]) == tier:
+				return item
+		return ""
+	var chosen: Dictionary = equipped_gear.get(peer_id, {})
+	if chosen.has(slot):
+		var item := str(chosen[slot])
+		if item.is_empty() or has_gear(peer_id, item):
+			return item
+	return _best_in_slot(peer_id, slot)
+
+
+func start_buff(peer_id: int, buff: String) -> void:
+	var active: Dictionary = (buffs.get(peer_id, {}) as Dictionary).duplicate()
+	active[buff] = GameData.BUFF_SECONDS
+	buffs[peer_id] = active
+	var player := player_for_peer(peer_id)
+	if player != null:
+		_fx_pixel.rpc(player.global_position + Vector3(0, 1.1, 0), "build")
+		_fx_text.rpc(player.global_position + Vector3(0, 2.0, 0), "Força! / Strength!" if buff == "strength" else "Defesa! / Defense!", "essence" if buff == "strength" else "heal")
+	_dirty = true
+
+
+## Timed status (poison, bandage, antidote ward) kept beside the potion buffs.
+func set_status(peer_id: int, key: String, seconds: float) -> void:
+	var active: Dictionary = (buffs.get(peer_id, {}) as Dictionary).duplicate()
+	active[key] = maxf(float(active.get(key, 0.0)), seconds)
+	buffs[peer_id] = active
+	_dirty = true
+	var player := player_for_peer(peer_id)
+	if player == null:
+		return
+	match key:
+		"poison":
+			_fx_text.rpc(player.global_position + Vector3(0, 2.0, 0), "Envenenado! / Poisoned!", "hurt")
+		"bandage":
+			_fx_text.rpc(player.global_position + Vector3(0, 2.0, 0), "Bandagem / Bandage", "heal")
+
+
+func cure_poison(peer_id: int) -> void:
+	var active: Dictionary = (buffs.get(peer_id, {}) as Dictionary).duplicate()
+	active.erase("poison")
+	active["antidote"] = GameData.ANTIDOTE_WARD
+	buffs[peer_id] = active
+	_dirty = true
+	var player := player_for_peer(peer_id)
+	if player != null:
+		_fx_pixel.rpc(player.global_position + Vector3(0, 1.1, 0), "build")
+		_fx_text.rpc(player.global_position + Vector3(0, 2.0, 0), "Curado! / Cured!", "heal")
+
+
+## Host: the owner reports a venomous hit that landed (not dodged).
+@rpc("any_peer", "call_local", "reliable")
+func report_poison(seconds: float) -> void:
+	if not multiplayer.is_server() or not running:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	var player := player_for_peer(peer)
+	if player == null or bool(player.get("downed")):
+		return
+	if buff_left(peer, "antidote") > 0.0:
+		_fx_text.rpc(player.global_position + Vector3(0, 2.0, 0), "Imune / Immune", "heal")
+		return
+	set_status(peer, "poison", clampf(seconds, 0.0, 20.0))
+
+
+func buff_left(peer_id: int, buff: String) -> float:
+	return float((buffs.get(peer_id, {}) as Dictionary).get(buff, 0.0))
+
+
+func _tick_buffs(delta: float) -> void:
+	for peer: int in buffs.keys():
+		var active: Dictionary = buffs[peer]
+		var player := player_for_peer(peer)
+		for buff: String in active.keys():
+			# Poison and bandage act once per whole second left.
+			if buff in ["poison", "bandage"] and player != null and floorf(float(active[buff])) != floorf(float(active[buff]) - delta):
+				if bool(player.get("downed")):
+					active[buff] = 0.0
+				elif buff == "poison":
+					player.call("poison_from_server", GameData.POISON_DPS)
+				else:
+					player.call("heal_from_server", GameData.BANDAGE_HEAL / GameData.BANDAGE_SECONDS)
+			active[buff] = float(active[buff]) - delta
+			if float(active[buff]) <= 0.0:
+				active.erase(buff)
+				_dirty = true
+		if active.is_empty():
+			buffs.erase(peer)
+
+
+## Tier of the worn item (0 = starting item). Ore needs a worn pick of the tool's tier.
+func equipped_tier(peer_id: int, slot: String) -> int:
+	var item := equipped_item(peer_id, slot)
+	return 0 if item.is_empty() else int(GameData.RECIPES[item].get("tier", 0))
+
+
+func _best_in_slot(peer_id: int, slot: String) -> String:
+	var best := ""
+	for item: String in GameData.slot_items(slot):
+		if has_gear(peer_id, item):
+			best = item
+	return best
+
+
+## Equip a crafted item in its slot, or "" for the starting item.
+@rpc("any_peer", "call_local", "reliable")
+func request_equip(slot: String, item: String) -> void:
+	if not multiplayer.is_server() or not running or not slot in GameData.GEAR_SLOTS:
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	var player := player_for_peer(peer)
+	if player == null or not player.call("is_alive"):
+		return
+	if not item.is_empty() and (not has_gear(peer, item) or GameData.RECIPES[item].get("slot") != slot):
+		return
+	if slot == "armor":
+		equipped_armor[peer] = 0 if item.is_empty() else int(GameData.RECIPES[item]["armor"])
+	else:
+		var chosen: Dictionary = (equipped_gear.get(peer, {}) as Dictionary).duplicate()
+		chosen[slot] = item
+		equipped_gear[peer] = chosen
+	_dirty = true
 
 
 func crafted_count() -> int:
@@ -551,23 +933,67 @@ func near_craft_station(pos: Vector3, kind := "") -> bool:
 	for id: String in structures:
 		var entry: Dictionary = structures[id]
 		var station: String = entry["kind"]
-		if station in ["workbench", "forge"] and (kind.is_empty() or station == kind) and entry.get("built", false):
+		if station in ["workbench", "forge", "alchemy"] and (kind.is_empty() or station == kind) and entry.get("built", false):
 			var p: Vector3 = entry["pos"]
 			if Vector2(p.x - pos.x, p.z - pos.z).length() <= GameData.CRAFT_REACH:
 				return true
+	# Village craftspeople work as stations for whoever talks to them.
+	for npc: Node in get_tree().get_nodes_in_group("npc_station"):
+		if kind.is_empty() or kind in (npc.get("stations") as Array):
+			var q := (npc as Node3D).global_position
+			if Vector2(q.x - pos.x, q.z - pos.z).length() <= 3.0:
+				return true
 	return false
+
+
+## Highest crafting level among built stations within STATION_RADIUS (0 = none).
+func station_tier_near(pos: Vector3) -> int:
+	var best := 0
+	for id: String in structures:
+		var entry: Dictionary = structures[id]
+		var tier: int = GameData.STATION_TIERS.get(entry["kind"], 0)
+		if tier > best and entry.get("built", false):
+			var p: Vector3 = entry["pos"]
+			if Vector2(p.x - pos.x, p.z - pos.z).length() <= GameData.STATION_RADIUS:
+				best = tier
+	return best
+
+
+## Built stations that reach this level, for the build-mode range rings.
+func stations_for_tier(tier: int) -> Array[Vector3]:
+	var found: Array[Vector3] = []
+	for id: String in structures:
+		var entry: Dictionary = structures[id]
+		if int(GameData.STATION_TIERS.get(entry["kind"], 0)) >= tier and entry.get("built", false):
+			found.append(entry["pos"])
+	return found
 
 
 ## Why this player cannot craft the item right now, or "" when they can.
 func craft_problem(peer_id: int, item: String, pos: Vector3) -> String:
 	if not GameData.RECIPES.has(item):
 		return "?"
-	if has_gear(peer_id, item):
-		return "Já fabricado / Already crafted"
 	var recipe: Dictionary = GameData.RECIPES[item]
+	if recipe.get("consumable", false):
+		if int(survival.call("status", peer_id).get(item, 0)) >= GameData.HEALTH_POTION_CAP:
+			return "Mochila cheia de poções / Potion pouch full"
+	elif recipe.has("yield"):
+		for res: String in recipe["yield"]:
+			if int(stash.get(res, 0)) + int(recipe["yield"][res]) > stash_cap():
+				return "Estoque cheio, construa um baú / Stash full, build a chest"
+	elif has_gear(peer_id, item):
+		return "Já fabricado / Already crafted"
 	var station: String = recipe.get("station", "workbench")
-	if not near_craft_station(pos, station):
-		return "Fique perto de uma forja / Stand by a forge" if station == "forge" else "Fique perto de uma bancada / Stand by a workbench"
+	var also: String = recipe.get("also_at", "")
+	if not near_craft_station(pos, station) and (also.is_empty() or not near_craft_station(pos, also)):
+		match station:
+			"forge":
+				return "Fique perto de uma forja / Stand by a forge"
+			"alchemy":
+				return "Fique perto de uma bancada de poções / Stand by a potion bench"
+			"cooking":
+				return "Fique perto de um espeto / Stand by a cooking spit"
+		return "Fique perto de uma bancada / Stand by a workbench"
 	var requirement: String = recipe.get("requires", "")
 	if not requirement.is_empty() and not has_gear(peer_id, requirement):
 		var label: String = GameData.RECIPES[requirement]["name"]
@@ -587,11 +1013,32 @@ func request_craft(item: String) -> void:
 		return
 	var recipe: Dictionary = GameData.RECIPES[item]
 	_pay(recipe["cost"])
-	var owned: Array = (gear.get(peer, []) as Array).duplicate()
-	owned.append(item)
-	gear[peer] = owned
+	if recipe.get("consumable", false):
+		survival.call("store_potion", peer, item)
+	elif recipe.has("yield"):
+		for res: String in recipe["yield"]:
+			stash[res] = int(stash.get(res, 0)) + int(recipe["yield"][res])
+	else:
+		var previous_best := _best_owned_armor(peer)
+		var upgrade_equipped := armor_tier(peer) == previous_best
+		var slot := str(recipe.get("slot", ""))
+		var slot_was_best := slot != "armor" and not slot.is_empty() and equipped_item(peer, slot) == _best_in_slot(peer, slot)
+		var owned: Array = (gear.get(peer, []) as Array).duplicate()
+		owned.append(item)
+		gear[peer] = owned
+		# Auto-equip an upgrade while the player is wearing their best piece.
+		if upgrade_equipped and int(recipe.get("armor", 0)) > previous_best:
+			equipped_armor[peer] = int(recipe["armor"])
+		# Same for tools and weapons: a new best piece goes on unless the
+		# player chose to wear a lower one.
+		if slot_was_best and equipped_gear.has(peer):
+			(equipped_gear[peer] as Dictionary).erase(slot)
 	_fx_pixel.rpc(player.global_position + Vector3(0, 1.1, 0), "build")
-	_rpc_event.rpc("craft", "%s fabricou %s / crafted" % [str(player.get("display_name")), str(recipe["name"]).split(" / ")[0]])
+	if recipe.has("yield"):
+		for res: String in recipe["yield"]:
+			_fx_text.rpc(player.global_position + Vector3(0, 1.6, 0), "+%d %s" % [int(recipe["yield"][res]), str(GameData.RESOURCES[res]["name"]).get_slice(" / ", 0).to_lower()], res)
+	else:
+		_rpc_event.rpc("craft", "%s fabricou %s / crafted" % [str(player.get("display_name")), str(recipe["name"]).split(" / ")[0]])
 	_dirty = true
 
 
@@ -612,7 +1059,15 @@ func harvest_bonus(player: Node, res: String) -> int:
 	if not (res in ["wood", "stone", "copper", "iron", "crystal"]):
 		return 0
 	var stat := "wood_bonus" if res == "wood" else "stone_bonus" if res == "stone" else "ore_bonus"
-	return int(perks.get(stat, 0)) + int(gear_stat(player, stat, 0.0))
+	var base_bonus := int(perks.get(stat, 0)) + int(gear_stat(player, stat, 0.0))
+	if expedition or int(collected.get(res, 0)) > 0:
+		var lucky := RpgRandom.roll_harvest_bonus(_rpg_rng, daily_omen)
+		if lucky > 0:
+			var label := "Veio Rico +%d!" if res in ["stone", "copper", "iron", "crystal"] else "Colheita Farta +%d!"
+			if is_instance_valid(player) and player is Node3D:
+				_fx_text.rpc((player as Node3D).global_position + Vector3(0, 2.2, 0), label % lucky, "essence")
+			base_bonus += lucky
+	return base_bonus
 
 
 func player_for_peer(peer_id: int) -> Node3D:
@@ -636,13 +1091,19 @@ func placement_problem(kind: String, pos: Vector3, yaw: float, builder: Vector3)
 	var flat := Vector3(pos.x, 0.0, pos.z)
 	if Vector2(flat.x - builder.x, flat.z - builder.z).length() > GameData.BUILD_REACH:
 		return "Longe demais / Too far"
-	if absf(flat.x) > GameData.BUILD_AREA or absf(flat.z) > GameData.BUILD_AREA:
+	if not GameData.in_world(Vector2(flat.x, flat.z), GameData.BUILD_MARGIN) or Vector2(flat.x, flat.z).distance_to(Vector2(GameData.VILLAGE_CENTER.x, GameData.VILLAGE_CENTER.z)) < 30.0:
 		return "Fora da região / Outside the region"
 	var data: Dictionary = GameData.BUILDABLES[kind]
+	var tier := int(data.get("tier", 0))
+	if tier > 0 and station_tier_near(flat) < tier:
+		return "Precisa de uma bancada por perto / Needs a workbench nearby" if tier == 1 else "Precisa de uma forja por perto / Needs a forge nearby"
 	var footprint: Vector2 = data["footprint"]
+	var court := flat - GameData.WAYSTONE_CENTER
+	if expedition and absf(court.x) < 10.3 + footprint.length() * 0.5 and absf(court.z) < 9.5 + footprint.length() * 0.5:
+		return "O pátio das ruínas é protegido / The ruin courtyard is protected"
 	if expedition and kind != "torch" and Rect2(29, -50, 21, 25).has_point(Vector2(flat.x, flat.z)):
 		return "A rocha bloqueia a construção / Rock blocks construction"
-	if kind == "beacon" and (not expedition or absf(flat.x) > 54.0 or absf(flat.z) > 54.0 or (flat.x > -55.0 and flat.x < -36.0) or Rect2(20, -55, 34, 37).has_point(Vector2(flat.x, flat.z))):
+	if kind == "beacon" and (not expedition or not GameData.in_world(Vector2(flat.x, flat.z), 13.0) or absf(flat.x + 45.0) < 13.0 or Rect2(20, -55, 34, 37).has_point(Vector2(flat.x, flat.z))):
 		return "O farol precisa de espaço aberto / The beacon needs open space"
 	# Clearance measured from the whole footprint, not just its centre.
 	if _footprint_distance(GameData.HEARTH_POS, flat, yaw, footprint) < 1.8:
@@ -653,12 +1114,18 @@ func placement_problem(kind: String, pos: Vector3, yaw: float, builder: Vector3)
 				return "Perto de uma fenda / Too close to a rift"
 	var box := BoxShape3D.new()
 	# Slightly smaller than the footprint so palisades can touch end to end.
-	box.size = Vector3(maxf(footprint.x - 0.15, 0.2), 1.2, maxf(footprint.y - 0.1, 0.2))
+	var clearance_height := GameData.RAMP_HEIGHT if kind == "ramp" else 1.2
+	box.size = Vector3(maxf(footprint.x - 0.15, 0.2), clearance_height, maxf(footprint.y - 0.1, 0.2))
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = box
-	query.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), flat + Vector3(0, 0.75, 0))
+	query.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), flat + Vector3(0, clearance_height * 0.5 + 0.15, 0))
 	query.collision_mask = 1 | 2 # world + players: never wall someone in
 	query.collide_with_areas = false
+	# Decorative wild trees and rocks give way to buildings (cleared on placement).
+	var exclude: Array[RID] = []
+	for wild: Node in get_tree().get_nodes_in_group("wilds_colliders"):
+		exclude.append((wild as CollisionObject3D).get_rid())
+	query.exclude = exclude
 	if not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty():
 		return "Algo está no caminho / Something is in the way"
 	return ""
@@ -713,6 +1180,10 @@ func respawn_point(from: Vector3) -> Vector3:
 				best_dist = dist
 				var exit_offset := 2.35 if entry["kind"] == "cabin" else 1.9
 				best = Vector3(entry["pos"]) + Basis(Vector3.UP, deg_to_rad(float(entry["yaw"]))) * Vector3(0, 0, exit_offset)
+	if waystone.call("has_checkpoint"):
+		var checkpoint: Vector3 = waystone.call("checkpoint")
+		if from.distance_to(checkpoint) < minf(best_dist, 36.0):
+			return checkpoint
 	return best
 
 
@@ -761,6 +1232,7 @@ func handle_site_request(id: String, action: String, sender: int) -> void:
 					return
 				# Guardians mend more per swing.
 				var mend := 60.0 if str(player.get("class_id")) == "guardian" else 40.0
+				mend += talent_stat(int(player.call("peer_id")), "repair_bonus")
 				state["hp"] = minf(float(state["hp"]) + mend, float(data["health"]))
 			_pay({"wood": 1})
 			_fx_text.rpc((site as Node3D).global_position + Vector3(0, 1.8, 0), "+reparo", "heal")
@@ -806,6 +1278,7 @@ func damage_structure(id: String, amount: float) -> void:
 	if not structures.has(id) or not structures[id]["built"] or not _sites.has(id):
 		return
 	var state: Dictionary = structures[id]
+	amount *= 1.0 - minf(group_stat("structure_armor_pct"), 0.7)
 	state["hp"] = float(state["hp"]) - amount
 	var site: Node3D = _sites[id]
 	_fx_text.rpc(site.global_position + Vector3(0, 2.0, 0), str(int(amount)), "hurt")
@@ -879,26 +1352,59 @@ func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vecto
 			_hit_enemy(enemy, damage, player, knock, step_index % 3 == 2)
 		return
 	var count := int(step.get("count", 1))
-	var spread := float(step.get("spread", 0.0))
+	var shooter := int(player.call("peer_id"))
+	if count > 1:
+		count += int(talent_stat(shooter, "volley_extra"))
+	var pierce := int(talent_stat(shooter, "pierce"))
+	var spread := float(step.get("spread", 0.0)) * (1.0 + 0.12 * maxf(count - int(step.get("count", 1)), 0))
 	var speed := float(step.get("speed", 15.0))
 	var reach := float(basic["range"])
 	for i in count:
 		var dir := aim
 		if count > 1:
 			dir = aim.rotated(Vector3.UP, deg_to_rad(spread) * (float(i) / (count - 1) - 0.5))
-		var hit := _cast_ray(origin, dir, reach)
+		var hits := _cast_ray_all(origin, dir, reach, 1 + pierce)
 		var travel := reach
-		if hit != null:
+		for hit: Node3D in hits:
 			var rel: Vector3 = hit.global_position - origin
 			rel.y = 0.0
 			travel = maxf(rel.length() - float(hit.get("radius")) * 0.5, 0.3)
 			var proj_kind := str(step.get("projectile", "arrow"))
+			var splash := float(step.get("splash", 0.0))
 			_pending_hits.append({
 				"time": _world_time + travel / speed, "enemy": hit, "damage": damage, "player": player,
-				"splash": float(step.get("splash", 0.0)), "heal": float(step.get("heal_on_hit", 0.0)),
+				"splash": splash * (1.0 + talent_stat(shooter, "splash_pct")) if splash > 0.0 else 0.0,
+				"slow": talent_stat(shooter, "orb_slow") if splash > 0.0 else 0.0,
+				"heal": float(step.get("heal_on_hit", 0.0)),
 				"knock": dir * 2.0, "projectile": proj_kind,
 			})
+		if hits.size() > 1:
+			travel = reach
 		_fx_projectile.rpc(str(step.get("projectile", "arrow")), origin + Vector3(0, 1.1, 0), dir, speed, travel)
+
+
+## Up to `limit` enemies along a ray, nearest first (piercing arrows).
+func _cast_ray_all(origin: Vector3, dir: Vector3, reach: float, limit: int) -> Array[Node3D]:
+	if limit <= 1:
+		var single := _cast_ray(origin, dir, reach)
+		var one: Array[Node3D] = []
+		if single != null:
+			one.append(single)
+		return one
+	var found: Array = []
+	for enemy: Node3D in get_enemies():
+		var rel := enemy.global_position - origin
+		rel.y = 0.0
+		var t := rel.dot(dir)
+		if t < 0.0 or t > reach + float(enemy.get("radius")):
+			continue
+		if (rel - dir * t).length() <= float(enemy.get("radius")) + 0.3:
+			found.append([t, enemy])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var out: Array[Node3D] = []
+	for entry: Array in found.slice(0, limit):
+		out.append(entry[1])
+	return out
 
 
 func _cast_ray(origin: Vector3, dir: Vector3, reach: float) -> Node3D:
@@ -937,21 +1443,38 @@ func _process_pending_hits() -> void:
 		_hit_enemy(enemy, float(hit["damage"]), player, hit["knock"], false, fx_kind)
 		var splash := float(hit["splash"])
 		if splash > 0.0:
-			_fx_ring.rpc(at, splash, Color(0.8, 0.6, 1.0, 0.9))
+			_fx_ring.rpc(at, splash, Color(0.6, 0.9, 1.0, 0.9))
 			_fx_pixel.rpc(at + Vector3(0, 0.5, 0), "spell_hit")
 			for other: Node3D in get_enemies():
 				if other != enemy and other.global_position.distance_to(at) <= splash:
 					_hit_enemy(other, float(hit["damage"]) * 0.6, player, Vector3.ZERO, false, "spell_hit")
+					if float(hit.get("slow", 0.0)) > 0.0 and is_instance_valid(other):
+						other.call("apply_slow", float(hit["slow"]))
+			if float(hit.get("slow", 0.0)) > 0.0 and is_instance_valid(enemy) and enemy.call("is_alive"):
+				enemy.call("apply_slow", float(hit["slow"]))
 		if float(hit["heal"]) > 0.0 and player != null:
-			player.call("heal_from_server", float(hit["heal"]))
+			player.call("heal_from_server", float(hit["heal"]) + talent_stat(int(player.call("peer_id")), "heal_on_hit_bonus"))
 	_pending_hits = remaining
 
 
 func _hit_enemy(enemy: Node3D, damage: float, player: Node3D, knock: Vector3, big := false, fx_kind := "") -> void:
 	var at := enemy.global_position + Vector3(0, 1.2, 0)
-	_fx_text.rpc(at, str(int(round(damage))), "damage")
-	_fx_hit.rpc(at - Vector3(0, 0.55, 0), big, player.get_path() if is_instance_valid(player) else NodePath(), fx_kind)
-	enemy.call("take_damage", damage, player, knock)
+	var crit := false
+	if is_instance_valid(player) and player.is_in_group("players"):
+		var bonus := _power_hit(player, enemy)
+		damage *= float(bonus["mult"])
+		crit = bool(bonus["crit"])
+		if not crit:
+			var roll := RpgRandom.roll_combat_damage(_rpg_rng, damage, float(daily_omen.get("crit_bonus", 0.0)))
+			damage = float(roll["damage"])
+			crit = bool(roll["crit"])
+	_fx_text.rpc(at, ("CRÍTICO %d!" if crit else "%d") % int(round(damage)), "damage")
+	_fx_hit.rpc(at - Vector3(0, 0.55, 0), big or crit, player.get_path() if is_instance_valid(player) else NodePath(), fx_kind)
+	if player != null:
+		enemy.set_meta("last_hitter", player)
+	var killed: bool = enemy.call("take_damage", damage, player, knock)
+	if killed and is_instance_valid(player) and player.is_in_group("players"):
+		_on_power_kill(player)
 
 
 func resolve_special(player: Node3D, origin: Vector3, aim: Vector3) -> void:
@@ -965,34 +1488,164 @@ func resolve_special(player: Node3D, origin: Vector3, aim: Vector3) -> void:
 	aim = aim.normalized() if aim.length_squared() > 0.0001 else Vector3.FORWARD
 	match str(special["id"]):
 		"war_cry":
-			var radius := float(special["radius"])
+			var crier := int(player.call("peer_id"))
+			var radius := float(special["radius"]) * (1.0 + talent_stat(crier, "cry_radius_pct"))
 			_fx_ring.rpc(origin, radius, Color(1.0, 0.8, 0.35, 0.9))
 			for enemy: Node3D in get_enemies():
 				if enemy.global_position.distance_to(origin) <= radius:
-					enemy.call("apply_taunt", player, float(special["taunt"]))
+					enemy.call("apply_taunt", player, float(special["taunt"]) + talent_stat(crier, "cry_taunt"))
 					_hit_enemy(enemy, float(special["damage"]) * mult, player, Vector3.ZERO)
-			player.call("buff_from_server", "guard", float(special["guard"]))
+			player.call("buff_from_server", "guard", float(special["guard"]) + talent_stat(crier, "cry_guard"))
+			var cry_heal := talent_stat(crier, "cry_heal")
+			var rally := talent_stat(crier, "cry_rally")
+			for ally: Node in get_tree().get_nodes_in_group("players"):
+				if not ally.call("is_alive") or (ally as Node3D).global_position.distance_to(origin) > radius:
+					continue
+				if cry_heal > 0.0:
+					ally.call("heal_from_server", cry_heal)
+				if rally > 0.0:
+					_rally[int(ally.call("peer_id"))] = {"until": _world_time + Talents.RALLY_SECONDS, "pct": rally}
+					_fx_pixel.rpc((ally as Node3D).global_position + Vector3(0, 0.3, 0), "rally")
 		"frost_nova":
-			var radius := float(special["radius"])
+			var caster := int(player.call("peer_id"))
+			var radius := float(special["radius"]) * (1.0 + talent_stat(caster, "nova_radius_pct"))
+			mult *= 1.0 + talent_stat(caster, "nova_damage_pct")
 			_fx_ring.rpc(origin, radius, Color(0.55, 0.9, 1.0, 0.95))
 			_fx_burst.rpc(origin + Vector3(0, 0.4, 0), Color(0.7, 0.95, 1.0), 36, 6.0)
 			for enemy: Node3D in get_enemies():
 				if enemy.global_position.distance_to(origin) <= radius + float(enemy.get("radius")):
-					enemy.call("apply_slow", float(special["slow"]))
+					enemy.call("apply_slow", float(special["slow"]) + talent_stat(caster, "nova_slow"))
 					_hit_enemy(enemy, float(special["damage"]) * mult, player, (enemy.global_position - origin).normalized() * 4.0)
 		"snare_trap":
 			_trap_counter += 1
 			var pos := origin + aim * 2.2
 			pos.y = 0.0
-			var trap := {"pos": pos, "radius": float(special["radius"]), "damage": float(special["damage"]) * mult,
-				"root": float(special["root"]), "until": _world_time + float(special["lifetime"]), "player": player}
+			var trapper := int(player.call("peer_id"))
+			var trap := {"pos": pos, "radius": float(special["radius"]),
+				"damage": float(special["damage"]) * mult * (1.0 + talent_stat(trapper, "trap_damage_pct")),
+				"root": float(special["root"]) + talent_stat(trapper, "trap_root"),
+				"splash": talent_stat(trapper, "trap_splash"),
+				"until": _world_time + float(special["lifetime"]), "player": player}
 			_traps[_trap_counter] = trap
 			_fx_trap.rpc(_trap_counter, pos, true)
 		"grove":
-			var duration := float(special["duration"])
-			_groves.append({"pos": origin, "radius": float(special["radius"]), "hps": float(special["heal_per_second"]),
-				"until": _world_time + duration, "tick": 0.0})
-			_fx_grove.rpc(origin, float(special["radius"]), duration)
+			var druid := int(player.call("peer_id"))
+			var duration := float(special["duration"]) + talent_stat(druid, "grove_duration")
+			var grove_radius := float(special["radius"]) * (1.0 + talent_stat(druid, "grove_radius_pct"))
+			_groves.append({"pos": origin, "radius": grove_radius,
+				"hps": float(special["heal_per_second"]) * (1.0 + talent_stat(druid, "grove_heal_pct")),
+				"until": _world_time + duration, "tick": 0.0, "player": player,
+				"guard": talent_stat(druid, "grove_guard") > 0.0, "revive": talent_stat(druid, "grove_revive") > 0.0,
+				"thorns": talent_stat(druid, "grove_thorns"), "root": talent_stat(druid, "grove_root") > 0.0, "rooted": {}})
+			_fx_grove.rpc(origin, grove_radius, duration)
+			if talent_stat(druid, "bear") > 0.0:
+				_become_bear(player)
+			if talent_stat(druid, "spirit") > 0.0:
+				spirits.call("summon", player)
+
+
+func technique_learning_problem(peer: int, at: Vector3) -> String:
+	if not running or not waystone.call("has_checkpoint"):
+		return "Restaure as Ruínas do Marco / Restore the Waystone Ruins"
+	if bool(survival.call("status", peer)["technique"]):
+		return "Técnica aprendida / Technique learned"
+	if at.distance_to(GameData.HEARTH_POS) > 3.6:
+		return "Volte à fogueira inicial / Return to the starting campfire"
+	return ""
+
+
+func note_evade(player: Node3D, action: String) -> void:
+	if not multiplayer.is_server() or not running:
+		return
+	var class_id: String = player.get("class_id")
+	if (class_id == "ranger" and action == "dodge_roll") or (class_id == "arcanist" and action == "dodge_blink"):
+		_recent_evades[int(player.call("peer_id"))] = {"pos": player.global_position, "until": _world_time + 2.0}
+	var peer := int(player.call("peer_id"))
+	if action == "dodge_blink" and talent_stat(peer, "blink_power") > 0.0:
+		_ambush[peer] = _world_time + Talents.SMOKE_SECONDS
+	if talent_stat(peer, "smoke") > 0.0:
+		_ambush[peer] = _world_time + Talents.SMOKE_SECONDS
+		_fx_pixel.rpc(player.global_position + Vector3(0, 0.5, 0), "smoke")
+		for enemy: Node3D in get_enemies():
+			enemy.call("lose_player", player, 1.6)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_technique(aim: Vector3) -> void:
+	if not multiplayer.is_server() or not running or not aim.is_finite():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	var player := player_for_peer(peer)
+	if player == null or not player.call("is_alive") or not survival.call("status", peer)["technique"]:
+		return
+	if _world_time < float(_technique_ready_at.get(peer, 0.0)):
+		return
+	var class_id: String = player.get("class_id")
+	var evaded: Dictionary = _recent_evades.get(peer, {})
+	if class_id in ["arcanist", "ranger"] and _world_time > float(evaded.get("until", -1.0)):
+		return
+	var cooldown: float = float(GameData.TECHNIQUES[class_id]["cooldown"]) * (1.0 - talent_stat(peer, "technique_cd_pct"))
+	_technique_ready_at[peer] = _world_time + cooldown
+	_recent_evades.erase(peer)
+	aim.y = 0.0
+	aim = aim.normalized() if aim.length_squared() > 0.0001 else Vector3.FORWARD
+	_cast_technique(class_id, player, aim, evaded)
+	player.rpc_id(peer, "_technique_started", cooldown)
+
+
+func _cast_technique(class_id: String, player: Node3D, aim: Vector3, evade: Dictionary) -> void:
+	var origin := player.global_position
+	match class_id:
+		"guardian":
+			for ally: Node3D in get_tree().get_nodes_in_group("players"):
+				var offset := ally.global_position - origin
+				if ally.call("is_alive") and offset.length() <= 4.4 and aim.dot(offset) <= 0.45:
+					ally.call("buff_from_server", "guard", 3.0)
+			_fx_pixel.rpc(origin + Vector3.UP * 0.35, "brado")
+			_fx_ring.rpc(origin, 4.4, Color("#e7b65a"))
+		"arcanist":
+			var start: Vector3 = evade["pos"]
+			_frost_fields.append({"pos": start, "until": _world_time + 3.2})
+			_fx_pixel.rpc(start + Vector3.UP * 0.24, "frost_nova")
+			_fx_grove.rpc(start, 2.9, 3.2, Color("#80cffa"))
+		"ranger":
+			var reach := 15.0
+			var elevated := origin + Vector3.UP * 1.05
+			var obstruction := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(elevated, elevated + aim * reach, 1))
+			if not obstruction.is_empty():
+				reach = elevated.distance_to(obstruction["position"])
+			var hit := _cast_ray(origin, aim, reach)
+			var travel := reach
+			if hit != null and origin.distance_to(hit.global_position) <= reach:
+				travel = maxf(origin.distance_to(hit.global_position) - float(hit.get("radius")) * 0.5, 0.3)
+				var perks := GameData.race_perks(player.get("race_id"))
+				var damage := 44.0 * float(perks.get("damage_mult", 1.0)) * gear_stat(player, "damage_mult", 1.0)
+				_pending_hits.append({"time": _world_time + travel / 26.0, "enemy": hit, "damage": damage, "player": player,
+					"splash": 0.0, "heal": 0.0, "knock": aim * 6.0, "projectile": "arrow"})
+			_fx_projectile.rpc("tower_arrow", elevated, aim, 26.0, travel)
+			_fx_pixel.rpc(elevated + aim * 0.6, "ranger_mark")
+		"druid":
+			for enemy: Node3D in get_enemies():
+				if enemy.global_position.distance_to(origin) <= 4.1:
+					enemy.call("apply_root", 2.1)
+			_groves.append({"pos": origin, "radius": 4.1, "hps": 7.0, "until": _world_time + 3.0, "tick": 0.0})
+			_fx_pixel.rpc(origin + Vector3.UP * 0.2, "grove")
+			_fx_pixel.rpc(origin + Vector3.UP * 0.05, "roots")
+			_fx_grove.rpc(origin, 4.1, 3.0)
+
+
+func _process_frost_fields() -> void:
+	if _frost_fields.is_empty():
+		return
+	var enemies := get_enemies()
+	for i in range(_frost_fields.size() - 1, -1, -1):
+		var field := _frost_fields[i]
+		if _world_time >= float(field["until"]):
+			_frost_fields.remove_at(i)
+			continue
+		for enemy: Node3D in enemies:
+			if enemy.global_position.distance_to(field["pos"]) <= 2.9:
+				enemy.call("apply_slow", 0.7)
 
 
 func _process_traps() -> void:
@@ -1004,11 +1657,12 @@ func _process_traps() -> void:
 				triggered = true
 				break
 		if triggered:
-			_fx_ring.rpc(trap["pos"], float(trap["radius"]) + 0.6, Color(0.9, 0.75, 0.4, 0.9))
+			var reach := float(trap["radius"]) + 0.8 + float(trap.get("splash", 0.0))
+			_fx_ring.rpc(trap["pos"], reach - 0.2, Color(0.9, 0.75, 0.4, 0.9))
 			_fx_pixel.rpc(trap["pos"] + Vector3(0, 0.35, 0), "trap_snap")
 			var owner_player: Node3D = trap["player"] if is_instance_valid(trap["player"]) else null
 			for enemy: Node3D in get_enemies():
-				if enemy.global_position.distance_to(trap["pos"]) <= float(trap["radius"]) + 0.8:
+				if enemy.global_position.distance_to(trap["pos"]) <= reach:
 					enemy.call("apply_root", float(trap["root"]))
 					_hit_enemy(enemy, float(trap["damage"]), owner_player, Vector3.ZERO)
 		if triggered or _world_time >= float(trap["until"]):
@@ -1023,8 +1677,15 @@ func _process_groves(delta: float) -> void:
 		if grove["tick"] <= 0.0:
 			grove["tick"] = 0.5
 			for player: Node3D in get_tree().get_nodes_in_group("players"):
-				if player.call("is_alive") and player.global_position.distance_to(grove["pos"]) <= float(grove["radius"]):
+				if player.global_position.distance_to(grove["pos"]) > float(grove["radius"]):
+					continue
+				if player.call("is_alive"):
 					player.call("heal_from_server", float(grove["hps"]) * 0.5)
+					if grove.get("guard", false):
+						player.call("buff_from_server", "guard", 0.6)
+				elif grove.get("revive", false) and bool(player.get("downed")):
+					player.rpc_id(player.get_multiplayer_authority(), "revive")
+			_grove_on_enemies(grove)
 		if _world_time < float(grove["until"]):
 			remaining.append(grove)
 	_groves = remaining
@@ -1052,12 +1713,12 @@ func _tower_shot(id: String, delta: float) -> void:
 	if best == null:
 		_tower_timers[id] = 0.3
 		return
-	_tower_timers[id] = float(data["rate"])
+	_tower_timers[id] = float(data["rate"]) * (1.0 - minf(group_stat("tower_rate_pct"), 0.6))
 	var from := tower.global_position + Vector3(0, 3.6, 0)
 	var to := best.global_position + Vector3(0, 0.8, 0)
 	var speed := 20.0
 	_fx_projectile.rpc("tower_arrow", from, (to - from).normalized(), speed, from.distance_to(to))
-	_pending_hits.append({"time": _world_time + from.distance_to(to) / speed, "enemy": best, "damage": float(data["damage"]),
+	_pending_hits.append({"time": _world_time + from.distance_to(to) / speed, "enemy": best, "damage": float(data["damage"]) * (1.0 + group_stat("tower_damage_pct")),
 		"player": null, "splash": 0.0, "heal": 0.0, "knock": Vector3.ZERO})
 
 
@@ -1124,6 +1785,7 @@ func _state_dict() -> Dictionary:
 		"day": day, "phase": phase, "phase_time": phase_time, "phase_length": phase_length,
 		"running": running, "stash": stash, "collected": collected, "structures": structures,
 		"hearth_hp": hearth_hp, "hearth_max": hearth_max, "boss_defeated": boss_defeated, "gear": gear,
+		"equipped_armor": equipped_armor, "equipped_gear": equipped_gear, "buffs": buffs, "progress": progress,
 		"raid_target": raid_target, "raid_origin": _raid_origin,
 	}
 
@@ -1142,6 +1804,10 @@ func _sync_state(state: Dictionary) -> void:
 	hearth_max = float(state["hearth_max"])
 	boss_defeated = bool(state["boss_defeated"])
 	gear = state.get("gear", {})
+	equipped_armor = state.get("equipped_armor", {})
+	equipped_gear = state.get("equipped_gear", {})
+	buffs = state.get("buffs", {})
+	progress = state.get("progress", {})
 	raid_target = state.get("raid_target", "")
 	_raid_origin = state.get("raid_origin", Vector3.ZERO)
 	_update_rift_positions()
@@ -1277,12 +1943,190 @@ func _fx_trap(id: int, pos: Vector3, show: bool) -> void:
 
 
 @rpc("authority", "call_local", "reliable")
-func _fx_grove(pos: Vector3, radius: float, duration: float) -> void:
-	Telegraph.spawn(_fx_root, "circle", pos, 0.0, {"radius": radius}, duration, true)
+func _fx_grove(pos: Vector3, radius: float, duration: float, color := Color(0.56, 0.86, 0.38, 0.9)) -> void:
+	Telegraph.spawn(_fx_root, "circle", pos, 0.0, {"radius": radius, "color": color}, duration, true)
+	var frost := color.b > color.g
 	for i in int(duration * 2.0):
 		get_tree().create_timer(i * 0.5).timeout.connect(func() -> void:
 			if not running or not is_instance_valid(_fx_root):
 				return
-			PixelFx.emit(_fx_root, pos + Vector3(randf_range(-1.6, 1.6), 0.15, randf_range(-1.6, 1.6)), "grove")
+			PixelFx.emit(_fx_root, pos + Vector3(randf_range(-1.4, 1.4), 0.15, randf_range(-1.4, 1.4)), "blink" if frost else "grove")
 		)
-	Fx.ring(_fx_root, pos, radius, Color(0.5, 1.0, 0.55, 0.9), 0.7)
+	Fx.ring(_fx_root, pos, radius, color, 0.7)
+
+
+# --- Levels and powers (scripts/game/talents.gd) ---------------------------------
+
+func player_class(peer_id: int) -> String:
+	return str(NetworkManager.get_player_info(peer_id).get("character", {}).get("class", ""))
+
+
+func xp_of(peer_id: int) -> int:
+	return int(progress.get(peer_id, {}).get("xp", 0))
+
+
+func talents_of(peer_id: int) -> Dictionary:
+	return progress.get(peer_id, {}).get("talents", {})
+
+
+func level_of(peer_id: int) -> int:
+	return Talents.level_for(xp_of(peer_id))
+
+
+## One stat summed over a player's learned powers (0 when none).
+func talent_stat(peer_id: int, stat: String) -> float:
+	if not progress.has(peer_id):
+		return 0.0
+	return Talents.stat(player_class(peer_id), talents_of(peer_id), stat)
+
+
+## Group powers: the best value any player in the room has.
+func group_stat(stat: String) -> float:
+	var best := 0.0
+	for peer_id: int in progress:
+		best = maxf(best, talent_stat(peer_id, stat))
+	return best
+
+
+## Experience is shared: every player in the room gets the same amount.
+func grant_xp(amount: int) -> void:
+	if not multiplayer.is_server() or amount <= 0:
+		return
+	for peer_id: int in progress:
+		var before := level_of(peer_id)
+		progress[peer_id]["xp"] = xp_of(peer_id) + amount
+		var after := level_of(peer_id)
+		if after > before:
+			var text := "Nível %d! +%d ponto de poder (P) / Level %d! +%d power point (P)" % [after, after - before, after, after - before]
+			_rpc_event.rpc_id(peer_id, "levelup", text)
+	_dirty = true
+
+
+## Damage multiplier and critical roll from powers for one hit.
+func _power_hit(player: Node3D, enemy: Node3D) -> Dictionary:
+	var peer := int(player.call("peer_id"))
+	var mult := 1.0
+	# Lookout aura: the best one among players near the attacker (self included).
+	var aura := 0.0
+	for other: Node in get_tree().get_nodes_in_group("players"):
+		if (other as Node3D).global_position.distance_to(player.global_position) <= Talents.AURA_RADIUS:
+			aura = maxf(aura, talent_stat(int(other.call("peer_id")), "ally_damage_pct"))
+	mult *= 1.0 + aura
+	if float(enemy.get("_rooted")) > 0.0:
+		mult *= 1.0 + group_stat("rooted_vuln_pct")
+	if enemy.get("_target_player") != player:
+		mult *= 1.0 + talent_stat(peer, "backstab_pct")
+	var max_hp := maxf(float(enemy.get("max_health")), 1.0)
+	if float(enemy.get("health")) / max_hp < Talents.EXECUTE_BELOW:
+		mult *= 1.0 + talent_stat(peer, "execute_pct")
+	if float(player.get("health")) < float(player.get("max_health")) * Talents.LOW_HEALTH:
+		mult *= 1.0 + talent_stat(peer, "low_hp_damage_pct")
+	var rally: Dictionary = _rally.get(peer, {})
+	if _world_time < float(rally.get("until", -1.0)):
+		mult *= 1.0 + float(rally["pct"])
+	if float(enemy.get("_slow")) > 0.0:
+		mult *= 1.0 + group_stat("chilled_vuln_pct")
+	if _world_time < float(_bear_until.get(peer, -1.0)):
+		mult *= 1.0 + Talents.BEAR_DAMAGE
+	if _world_time < float(_ambush.get(peer, -1.0)):
+		mult *= 1.6
+		_ambush.erase(peer)
+	var crit := randf() < talent_stat(peer, "crit_chance")
+	if crit:
+		mult *= 2.0
+	return {"mult": mult, "crit": crit}
+
+
+func _on_power_kill(player: Node3D) -> void:
+	var heal := talent_stat(int(player.call("peer_id")), "kill_heal")
+	if heal <= 0.0:
+		return
+	for other: Node in get_tree().get_nodes_in_group("players"):
+		if other.call("is_alive") and (other as Node3D).global_position.distance_to(player.global_position) <= Talents.AURA_RADIUS:
+			other.call("heal_from_server", heal)
+
+
+func learn_problem(peer_id: int, node_id: String) -> String:
+	if not running or not progress.has(peer_id):
+		return "Sem partida / No session"
+	var class_id := player_class(peer_id)
+	if not Talents.has_tree(class_id):
+		return "Árvore em breve / Tree coming soon"
+	return Talents.learn_problem(class_id, xp_of(peer_id), talents_of(peer_id), node_id)
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_learn(node_id: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	if not learn_problem(peer, node_id).is_empty():
+		return
+	var talents: Dictionary = (talents_of(peer) as Dictionary).duplicate()
+	talents[node_id] = int(talents.get(node_id, 0)) + 1
+	progress[peer]["talents"] = talents
+	var player := player_for_peer(peer)
+	if player != null:
+		_fx_pixel.rpc(player.global_position + Vector3(0, 1.1, 0), "build")
+	_dirty = true
+
+
+func respec_problem(peer_id: int, at: Vector3) -> String:
+	if not running or not progress.has(peer_id):
+		return "Sem partida / No session"
+	if (talents_of(peer_id) as Dictionary).is_empty():
+		return "Nada para refazer / Nothing to reset"
+	if at.distance_to(GameData.HEARTH_POS) > Talents.RESPEC_RADIUS:
+		return "Volte à fogueira inicial / Return to the starting campfire"
+	if not can_afford(Talents.RESPEC_COST):
+		return "Faltam %d de essência / Need %d essence" % [Talents.RESPEC_COST["essence"], Talents.RESPEC_COST["essence"]]
+	return ""
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_respec() -> void:
+	if not multiplayer.is_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	var player := player_for_peer(peer)
+	if player == null or not respec_problem(peer, player.global_position).is_empty():
+		return
+	_pay(Talents.RESPEC_COST)
+	progress[peer]["talents"] = {}
+	_fx_burst.rpc(player.global_position + Vector3(0, 0.8, 0), Color(1.0, 0.85, 0.5), 20, 3.0)
+	_dirty = true
+
+## Thorns, and roots on entry, for enemies inside a grove (one tick).
+func _grove_on_enemies(grove: Dictionary) -> void:
+	var thorns := float(grove.get("thorns", 0.0))
+	if thorns <= 0.0 and not grove.get("root", false):
+		return
+	var owner: Node3D = grove["player"] if is_instance_valid(grove.get("player")) else null
+	var rooted: Dictionary = grove["rooted"]
+	for enemy: Node3D in get_enemies():
+		if enemy.global_position.distance_to(grove["pos"]) > float(grove["radius"]) + float(enemy.get("radius")):
+			continue
+		if grove.get("root", false) and not rooted.has(enemy.get_instance_id()):
+			rooted[enemy.get_instance_id()] = true
+			enemy.call("apply_root", 1.5)
+			_fx_pixel.rpc(enemy.global_position + Vector3(0, 0.1, 0), "roots")
+		if thorns > 0.0 and owner != null:
+			_hit_enemy(enemy, thorns * 0.5, owner, Vector3.ZERO, false, "thorn_hit")
+
+
+## Druid bear form: damage taken down on the player's side, damage up here.
+func _become_bear(player: Node3D) -> void:
+	var peer := int(player.call("peer_id"))
+	var seconds := Talents.BEAR_LONG_SECONDS if talent_stat(peer, "bear_long") > 0.0 else Talents.BEAR_SECONDS
+	_bear_until[peer] = _world_time + seconds
+	player.call("buff_from_server", "bear", seconds)
+	if talent_stat(peer, "bear_long") > 0.0:
+		player.call("heal_from_server", 30.0)
+	if talent_stat(peer, "bear_roar") > 0.0:
+		_fx_ring.rpc(player.global_position, 6.0, Color(0.6, 0.45, 0.25, 0.9))
+		for enemy: Node3D in get_enemies():
+			if enemy.global_position.distance_to(player.global_position) <= 6.0:
+				enemy.call("apply_taunt", player, 3.0)
+		for ally: Node in get_tree().get_nodes_in_group("players"):
+			if ally != player and ally.call("is_alive") and (ally as Node3D).global_position.distance_to(player.global_position) <= Talents.AURA_RADIUS:
+				ally.call("buff_from_server", "guard", 2.0)

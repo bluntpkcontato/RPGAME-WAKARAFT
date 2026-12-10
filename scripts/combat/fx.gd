@@ -38,6 +38,55 @@ static func floating_text(parent: Node, pos: Vector3, text: String, color: Color
 	tween.chain().tween_callback(label.queue_free)
 
 
+## A dropped item: its icon pops out of the body, lands beside it, bobs a
+## moment and then flies into the nearest hero (the loot is already in the
+## stash; this only shows where it came from). `icon` is a texture path or ""
+## for a plain coloured gem.
+static func loot_pop(parent: Node, pos: Vector3, icon: String, color: Color, collectors: Array) -> void:
+	if parent == null:
+		return
+	var sprite := Sprite3D.new()
+	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sprite.no_depth_test = true
+	sprite.shaded = false
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if not icon.is_empty() and ResourceLoader.exists(icon):
+		sprite.texture = load(icon)
+		sprite.pixel_size = 0.55 / 128.0
+	else:
+		var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+		for y in 16:
+			for x in 16:
+				var d := absf(x - 7.5) + absf(y - 7.5)
+				img.set_pixel(x, y, color.lightened(0.25) if d < 4.0 else (color if d < 7.5 else Color(0, 0, 0, 0)))
+		sprite.texture = ImageTexture.create_from_image(img)
+		sprite.pixel_size = 0.3 / 16.0
+	parent.add_child(sprite)
+	sprite.global_position = pos
+	var land := pos + Vector3(randf_range(-1.1, 1.1), 0, randf_range(-1.1, 1.1))
+	land.y = 0.45
+	var peak := pos.lerp(land, 0.5) + Vector3(0, 1.3, 0)
+	var tween := sprite.create_tween()
+	tween.tween_property(sprite, "global_position", peak, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(sprite, "global_position", land, 0.22).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(sprite, "global_position:y", land.y + 0.18, 0.25).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(sprite, "global_position:y", land.y, 0.25).set_trans(Tween.TRANS_SINE)
+	tween.tween_callback(func() -> void:
+		var best: Node3D = null
+		var best_d := 30.0
+		for c: Variant in collectors:
+			if is_instance_valid(c) and (c as Node3D).global_position.distance_to(land) < best_d:
+				best_d = (c as Node3D).global_position.distance_to(land)
+				best = c
+		var end := best.global_position + Vector3(0, 1.0, 0) if best != null else land + Vector3(0, 1.5, 0)
+		var fly := sprite.create_tween()
+		fly.set_parallel(true)
+		fly.tween_property(sprite, "global_position", end, 0.32).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_BACK)
+		fly.tween_property(sprite, "scale", Vector3.ONE * 0.35, 0.32).set_ease(Tween.EASE_IN)
+		fly.chain().tween_callback(sprite.queue_free))
+
+
 static func burst(parent: Node, pos: Vector3, color: Color, amount := 14, speed := 3.0, size := 0.09, gravity := -6.0) -> void:
 	if parent == null:
 		return
@@ -152,9 +201,9 @@ static func projectile(parent: Node, kind: String, origin: Vector3, direction: V
 			mesh.rings = 4
 			var part := MeshInstance3D.new()
 			part.mesh = mesh
-			part.material_override = LowPoly.material(Color(0.75, 0.6, 1.0), 0.0, 3.5)
+			part.material_override = LowPoly.material(Color(0.62, 0.86, 1.0), 0.0, 3.5)
 			holder.add_child(part)
-			color = Color(0.75, 0.6, 1.0)
+			color = Color(0.62, 0.86, 1.0)
 		"thorn":
 			LowPoly.box(holder, LowPoly.material(Color(0.45, 0.85, 0.35), 0.0, 1.6), Vector3(0.1, 0.1, 0.42), Vector3.ZERO, Vector3(0, 0, 45))
 			LowPoly.box(holder, LowPoly.material("#3d6b2c"), Vector3(0.18, 0.02, 0.16), Vector3(0, 0, 0.18), Vector3(0, 45, 0))

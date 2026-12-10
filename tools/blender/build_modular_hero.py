@@ -14,7 +14,7 @@ import math
 import os
 import bpy
 import bmesh
-from mathutils import Euler, Matrix, Vector
+from mathutils import Euler, Matrix, Quaternion, Vector
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SOURCE_RIG_GLB = os.path.join(PROJECT_ROOT, "assets", "third_party", "kaykit", "guardian", "Knight.glb")
@@ -709,6 +709,85 @@ def build_equipment_parts(rig, mats, col):
     finalize_mesh("Gear_DruidCrown", bm, dmats, rig, "head", col)
 
 
+def build_trail_roll(rig):
+    """Key a shoulder roll in place. Godot supplies the horizontal travel."""
+    animation = rig.animation_data_create()
+    previous = animation.action
+    action = bpy.data.actions.new("Trail_Roll")
+    animation.action = action
+    # Frame, pitch, pelvis drop, shoulder tilt, thigh, knee, upper arm, elbow.
+    poses = (
+        (0,   10, -0.01,  0, -12,  17, 64, 26),
+        (3,   38, -0.18, 13, -44,  75, 52, 58),
+        (6,   92, -0.25, 19, -73, 117, 38, 92),
+        (9,  158, -0.14, 16, -98, 124, 47, 96),
+        (12, 228, -0.07, 12, -94, 118, 52, 82),
+        (15, 294, -0.16,  9, -65, 105, 58, 68),
+        (18, 346, -0.19,  5, -47,  67, 64, 39),
+        (22, 370, -0.025, 0, -14,  22, 68, 23),
+    )
+    last = {}
+
+    def rotate(name, x, y=0, z=0):
+        bone = rig.pose.bones[name]
+        rest = bone.bone.matrix_local.to_quaternion()
+        rotation = Euler(tuple(math.radians(a) for a in (x, y, z)), "XYZ").to_quaternion()
+        rotation = rest.inverted() @ rotation @ rest
+        if name in last and last[name].dot(rotation) < 0:
+            rotation.negate()
+        last[name] = rotation.copy()
+        bone.rotation_mode = "QUATERNION"
+        bone.rotation_quaternion = rotation
+        bone.keyframe_insert("rotation_quaternion", frame=frame, group=name)
+
+    for frame, pitch, drop, tilt, thigh, knee, upper_arm, elbow in poses:
+        rotate("hips", pitch, tilt)
+        hips = rig.pose.bones["hips"]
+        hips.location = hips.bone.matrix_local.to_quaternion().inverted() @ Vector((0, 0, drop))
+        hips.keyframe_insert("location", frame=frame, group="hips")
+        rotate("spine", 32 if 3 <= frame <= 15 else 6)
+        rotate("chest", 15 if 3 <= frame <= 15 else 0)
+        rotate("head", 37 if 3 <= frame <= 15 else 5)
+        for side, sign in (("l", 1), ("r", -1)):
+            stagger = 11 * sign if 3 <= frame <= 18 else 10 * sign
+            rotate("upperleg." + side, thigh + stagger, sign * 3)
+            rotate("lowerleg." + side, knee)
+            rotate("foot." + side, -knee * 0.32)
+            rotate("upperarm." + side, 0, sign * upper_arm, -sign * (22 + tilt * 0.6))
+            rotate("lowerarm." + side, -elbow * 0.25, 0, -sign * elbow)
+
+    # Key the pelvis height against the evaluated body so contact transfers
+    # from feet to shoulder and back without the mesh passing through the floor.
+    scene = bpy.context.scene
+    initial_frame = scene.frame_current
+    contact_meshes = [obj for obj in rig.children if obj.name.startswith("Base_")]
+    graph = bpy.context.evaluated_depsgraph_get()
+    contact_positions = {}
+    to_hip = hips.bone.matrix_local.to_quaternion().inverted()
+    for frame in range(poses[-1][0] + 1):
+        scene.frame_set(frame)
+        lowest = math.inf
+        for source in contact_meshes:
+            mesh = source.evaluated_get(graph)
+            lowest = min(lowest, min((mesh.matrix_world @ vertex.co).z for vertex in mesh.data.vertices))
+        contact_positions[frame] = hips.location.copy() + to_hip @ Vector((0, 0, 0.012 - lowest))
+    for frame, position in contact_positions.items():
+        hips.location = position
+        hips.keyframe_insert("location", frame=frame, group="hips")
+
+    slot = animation.action_slot
+    animation.action = previous
+    track = animation.nla_tracks.new()
+    track.name = action.name
+    strip = track.strips.new(action.name, 0, action)
+    strip.action_slot = slot
+    track.mute = True  # Retain the library clip without replacing the default pose.
+    for name in last:
+        rig.pose.bones[name].rotation_quaternion = Quaternion()
+    rig.pose.bones["hips"].location = Vector((0, 0, 0))
+    scene.frame_set(initial_frame)
+
+
 def main():
     if not os.path.exists(SOURCE_RIG_GLB):
         raise FileNotFoundError(f"Source KayKit rig not found: {SOURCE_RIG_GLB}")
@@ -736,8 +815,10 @@ def main():
     build_body_parts(rig, mats, col)
     build_facial_parts(rig, mats, col)
     build_equipment_parts(rig, mats, col)
+    build_trail_roll(rig)
 
     os.makedirs(os.path.dirname(OUT_BLEND), exist_ok=True)
+    bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
 
     bpy.ops.export_scene.gltf(

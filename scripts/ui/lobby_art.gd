@@ -117,6 +117,27 @@ class Icon:
 				draw_line(p.call(5, 11), p.call(9, 15), c, 2.2 * s)
 				draw_line(p.call(9, 15), p.call(15, 15), c, 2.2 * s)
 				draw_line(p.call(15, 15), p.call(19, 11), c, 2.2 * s)
+			"body_type":
+				draw_circle(p.call(12, 6.5), 3.2 * s, c)
+				draw_colored_polygon(_pts(p, [[7, 11], [17, 11], [15.5, 20.5], [8.5, 20.5]]), c)
+			"eyebrows":
+				draw_line(p.call(4, 13), p.call(11, 9.5), c, 2.8 * s)
+				draw_line(p.call(13, 9.5), p.call(20, 13), c, 2.8 * s)
+			"starter_shirt":
+				draw_colored_polygon(_pts(p, [[8, 4], [10, 6], [14, 6], [16, 4], [21, 7], [19, 11.5], [16.5, 10], [16.5, 20], [7.5, 20], [7.5, 10], [5, 11.5], [3, 7]]), c)
+			"starter_pants":
+				draw_colored_polygon(_pts(p, [[7, 4], [17, 4], [18, 20], [13.5, 20], [12, 11], [10.5, 20], [6, 20]]), c)
+			"starter_boots":
+				draw_colored_polygon(_pts(p, [[7, 5], [13, 5], [13, 15], [19, 16], [19, 20], [7, 20]]), c)
+			"zoom_in":
+				draw_arc(p.call(10.5, 10.5), 5.6 * s, 0.0, TAU, 16, c, 2.0 * s)
+				draw_line(p.call(14.8, 14.8), p.call(20.5, 20.5), c, 2.4 * s)
+				draw_line(p.call(7.8, 10.5), p.call(13.2, 10.5), c, 2.0 * s)
+				draw_line(p.call(10.5, 7.8), p.call(10.5, 13.2), c, 2.0 * s)
+			"zoom_out":
+				draw_arc(p.call(10.5, 10.5), 5.6 * s, 0.0, TAU, 16, c, 2.0 * s)
+				draw_line(p.call(14.8, 14.8), p.call(20.5, 20.5), c, 2.4 * s)
+				draw_line(p.call(7.8, 10.5), p.call(13.2, 10.5), c, 2.0 * s)
 			"ip":
 				for pair: Array in [[[12, 6], [5, 18]], [[12, 6], [19, 18]], [[5, 18], [19, 18]]]:
 					draw_line(p.call(pair[0][0], pair[0][1]), p.call(pair[1][0], pair[1][1]), c, 1.8 * s)
