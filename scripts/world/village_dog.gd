@@ -93,7 +93,7 @@ func _process(delta: float) -> void:
 	if moving:
 		global_position += step.normalized() * minf(_speed * delta, step.length())
 		rotation.y = lerp_angle(rotation.y, atan2(-step.x, -step.z), minf(1.0, delta * 10.0))
-	global_position.y = 0.0
+	global_position.y = WorldTerrain.height_at(global_position.x, global_position.z)
 	_watch_enemies(leader)
 	var frame := int(_clock * WALK_FPS * clampf(_speed / 2.5, 0.6, 1.6)) % _frames if _speed > 0.3 else 0
 	_draw(frame, 0)

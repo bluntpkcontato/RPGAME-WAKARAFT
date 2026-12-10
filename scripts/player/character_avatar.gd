@@ -8,6 +8,7 @@ const LowPoly = preload("res://scripts/core/low_poly.gd")
 const GuardianVisual = preload("res://scripts/player/guardian_visual.gd")
 const ModularHeroVisual = preload("res://scripts/player/modular_hero_visual.gd")
 const SpriteHeroVisual = preload("res://scripts/player/sprite_hero_visual.gd")
+const GameData = preload("res://scripts/game/game_data.gd")
 ## Experimental rigged Guardian (KayKit). Project Settings > ecos_do_ermo/visual/guardian_pilot,
 ## `-- --guardian-pilot` on the command line, or F6 in game to compare with the procedural avatar.
 var pilot_enabled: bool = bool(ProjectSettings.get_setting("ecos_do_ermo/visual/guardian_pilot", false)) or OS.get_cmdline_user_args().has("--guardian-pilot")
@@ -186,6 +187,8 @@ func _process(delta: float) -> void:
 		_sprite_hero.visible = use_sprite
 		if use_sprite:
 			_sprite_hero.set_hero(SpriteHeroVisual.hero_for_class(str(profile.get("class", ""))))
+			var kit: Dictionary = GameData.class_kit(str(profile.get("class", "")))
+			_sprite_hero.roll_distance = float(kit.get("dodge", {}).get("distance", 4.5))
 		_sprite_hero.ratio = _motion_ratio
 		_sprite_hero.ground_speed = ground_speed
 		_sprite_hero.airborne = airborne

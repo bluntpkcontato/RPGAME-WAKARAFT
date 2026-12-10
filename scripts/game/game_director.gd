@@ -335,7 +335,8 @@ func saved_position(peer_id: int, fallback: Vector3) -> Vector3:
 	var key: String = _player_keys.get(peer_id, "")
 	var p: Variant = _characters.get(key, {}).get("pos", fallback)
 	if p is Vector3 and p.is_finite() and GameData.in_world(Vector2(p.x, p.z), 1.0):
-		return Vector3(p.x, clampf(p.y + 0.05, 0.1, 4.0), p.z)
+		var floor_y := WorldTerrain.height_at(p.x, p.z)
+		return Vector3(p.x, clampf(maxf(p.y + 0.05, floor_y + 0.1), floor_y + 0.05, 32.0), p.z)
 	return fallback
 
 
@@ -559,7 +560,7 @@ func _build_wave() -> void:
 	var plan := GameData.day_plan(day)
 	var wave: Dictionary = plan["wave"]
 	if expedition:
-		wave = {"wolf": 3, "goblin": 2, "spider": 1}
+		wave = {"wolf": 3, "goblin": 2, "spider": 1, "slime": 2}
 		for peer_id: int in gear:
 			if armor_tier(peer_id) >= 2:
 				wave["troll"] = 1
@@ -605,7 +606,7 @@ func _process_wildlife() -> void:
 		var encounter: Dictionary = GameData.WILD_ENCOUNTERS[i]
 		if _wild_spawned.has(i) or (encounter["at_night"] and phase != "night") or phase == "dawn":
 			continue
-		var pos: Vector3 = encounter["pos"]
+		var pos: Vector3 = WorldTerrain.snap(encounter["pos"])
 		for player: Node3D in players:
 			if player.call("is_alive") and player.global_position.distance_to(pos) < 18.0:
 				_wild_spawned[i] = true
@@ -678,7 +679,9 @@ func enemy_killed(enemy: Node3D) -> void:
 
 
 ## Body parts for potions: goblins leave ears (always) and fangs (often),
-## spiders sometimes carry troll goo from the rifts, the troll a whole pot.
+## spiders sometimes carry troll goo from the rifts, the troll a whole pot;
+## skeleton mages crumble to bone dust, often leave a soul ember and rarely a
+## page of their grimoire; slimes leave gel and, rarely, their core.
 func _creature_drops(kind: String, at: Vector3) -> void:
 	match kind:
 		"goblin":
@@ -690,6 +693,16 @@ func _creature_drops(kind: String, at: Vector3) -> void:
 				_drop("troll_goo", 1, at, Vector3(0.5, 1.65, 0))
 		"troll":
 			_drop("troll_goo", 8, at, Vector3(0.5, 1.65, 0))
+		"slime":
+			_drop("slime_gel", 1 + int(_rpg_rng.randf() < 0.5), at, Vector3(0.5, 1.65, 0))
+			if _rpg_rng.randf() < 0.15:
+				_drop("slime_core", 1, at, Vector3(-0.5, 1.9, 0))
+		"skeleton_mage":
+			_drop("bone_dust", 2, at, Vector3(0.5, 1.65, 0))
+			if _rpg_rng.randf() < 0.5:
+				_drop("soul_ember", 1, at, Vector3(-0.5, 1.9, 0))
+			if _rpg_rng.randf() < 0.2:
+				_drop("cursed_page", 1, at, Vector3(0, 2.15, 0))
 
 
 ## A creature's loot: into the stash, and its icon pops out of the body on
@@ -1112,13 +1125,28 @@ func placement_problem(kind: String, pos: Vector3, yaw: float, builder: Vector3)
 		for rift: Node3D in _rifts:
 			if _footprint_distance(rift.position, flat, yaw, footprint) < 2.0:
 				return "Perto de uma fenda / Too close to a rift"
+	var ground_y := WorldTerrain.height_at(flat.x, flat.z)
+	if ground_y < -0.05:
+		return "Não dá para construir na água / Cannot build in water"
+	var max_relief := 1.65 if kind == "ramp" else (0.95 if kind in ["torch", "chest"] else 0.65)
+	var min_h := ground_y
+	var max_h := ground_y
+	var rot := Basis(Vector3.UP, deg_to_rad(yaw))
+	for cx: float in [-footprint.x * 0.45, footprint.x * 0.45]:
+		for cz: float in [-footprint.y * 0.45, footprint.y * 0.45]:
+			var sp := Vector3(flat.x, ground_y, flat.z) + rot * Vector3(cx, 0.0, cz)
+			var sh := WorldTerrain.height_at(sp.x, sp.z)
+			min_h = minf(min_h, sh)
+			max_h = maxf(max_h, sh)
+	if max_h - min_h > max_relief:
+		return "Terreno inclinado demais / Ground is too steep"
 	var box := BoxShape3D.new()
 	# Slightly smaller than the footprint so palisades can touch end to end.
 	var clearance_height := GameData.RAMP_HEIGHT if kind == "ramp" else 1.2
 	box.size = Vector3(maxf(footprint.x - 0.15, 0.2), clearance_height, maxf(footprint.y - 0.1, 0.2))
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = box
-	query.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), flat + Vector3(0, clearance_height * 0.5 + 0.15, 0))
+	query.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), Vector3(flat.x, max_h + clearance_height * 0.5 + 0.25, flat.z))
 	query.collision_mask = 1 | 2 # world + players: never wall someone in
 	query.collide_with_areas = false
 	# Decorative wild trees and rocks give way to buildings (cleared on placement).
@@ -1154,7 +1182,7 @@ func request_place(kind: String, pos: Vector3, yaw: float) -> void:
 	_pay(data["cost"])
 	_structure_counter += 1
 	var id := "%s_%d" % [kind, _structure_counter]
-	structures[id] = {"kind": kind, "pos": Vector3(pos.x, 0.0, pos.z), "yaw": fposmod(yaw, 360.0), "built": true, "hp": float(data["health"])}
+	structures[id] = {"kind": kind, "pos": WorldTerrain.snap(pos), "yaw": fposmod(yaw, 360.0), "built": true, "hp": float(data["health"])}
 	_rpc_event.rpc("built", "%s erguida! / raised!" % str(data["name"]).split(" / ")[0])
 	_dirty = true
 	_apply_state_visuals()
@@ -1269,7 +1297,6 @@ func structure_targets() -> Array:
 			out.append({"id": id, "a": seg[0], "b": seg[1]})
 		else:
 			var p: Vector3 = (site as Node3D).global_position
-			p.y = 0.0
 			out.append({"id": id, "a": p, "b": p})
 	return out
 
@@ -1518,8 +1545,7 @@ func resolve_special(player: Node3D, origin: Vector3, aim: Vector3) -> void:
 					_hit_enemy(enemy, float(special["damage"]) * mult, player, (enemy.global_position - origin).normalized() * 4.0)
 		"snare_trap":
 			_trap_counter += 1
-			var pos := origin + aim * 2.2
-			pos.y = 0.0
+			var pos := WorldTerrain.snap(origin + aim * 2.2)
 			var trapper := int(player.call("peer_id"))
 			var trap := {"pos": pos, "radius": float(special["radius"]),
 				"damage": float(special["damage"]) * mult * (1.0 + talent_stat(trapper, "trap_damage_pct")),
@@ -1864,7 +1890,8 @@ func _rpc_rifts(open: bool) -> void:
 
 func _update_rift_positions() -> void:
 	for i in _rifts.size():
-		_rifts[i].position = GameData.RIFTS[i] if raid_target.is_empty() else _raid_origin + GameData.RIFTS[i] * 0.66
+		var target := GameData.RIFTS[i] if raid_target.is_empty() else _raid_origin + GameData.RIFTS[i] * 0.66
+		_rifts[i].position = WorldTerrain.snap(target)
 
 
 func rift_positions() -> Array[Vector3]:

@@ -107,7 +107,7 @@ func _rock_cluster(center: Vector2, mossy: bool, harvest_index := -1) -> void:
 		var yaw := _place(&"MossyStone" if mossy else &"Stone", center, scale, 0.07)
 		var shape := BoxShape3D.new()
 		shape.size = Vector3(1.40, 0.62, 1.0) * scale
-		_add_collider(shape, Vector3(center.x, shape.size.y * 0.5, center.y), yaw)
+		_add_collider(shape, Vector3(center.x, WorldTerrain.height_at(center.x, center.y) + shape.size.y * 0.5, center.y), yaw)
 	for i in _random.randi_range(2, 4):
 		var offset := Vector2.from_angle(_random.randf_range(0.0, TAU))
 		offset *= _random.randf_range(0.65, 1.22) * scale
@@ -127,7 +127,7 @@ func _harvestable_tree(index: int, kind: StringName, point: Vector2, size: float
 	add_child(node)
 	var lean := 0.105
 	var euler := Vector3(_random.randf_range(-lean, lean), _random.randf_range(0.0, TAU), _random.randf_range(-lean, lean))
-	node.transform = Transform3D(Basis.from_euler(euler).scaled(Vector3.ONE * size), Vector3(point.x, 0, point.y))
+	node.transform = Transform3D(Basis.from_euler(euler).scaled(Vector3.ONE * size), Vector3(point.x, WorldTerrain.height_at(point.x, point.y), point.y))
 	var leaves := oak_color if kind == &"Oak" else pine_color
 	var mesh := MeshBuilder.new().build(kind, world_seed + index * 97, leaves)
 	var tree_material: Material = _vertex_material(_random.randf_range(0.84, 1.0))
@@ -194,7 +194,7 @@ func _place(kind: StringName, point: Vector2, size: float, max_lean: float) -> f
 	var yaw := _random.randf_range(0.0, TAU)
 	var euler := Vector3(_random.randf_range(-max_lean, max_lean), yaw, _random.randf_range(-max_lean, max_lean))
 	var basis := Basis.from_euler(euler).scaled(Vector3.ONE * size)
-	var frame := Transform3D(basis, Vector3(point.x, 0, point.y))
+	var frame := Transform3D(basis, Vector3(point.x, WorldTerrain.height_at(point.x, point.y), point.y))
 	var tone := _random.randf_range(0.81, 1.0)
 	if not _batches.has(key):
 		_batches[key] = {"kind": kind, "variant": variant, "instances": [], "colors": PackedColorArray()}

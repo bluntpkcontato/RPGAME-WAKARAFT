@@ -58,6 +58,7 @@ var _knock := Vector3.ZERO
 var _blocked_structure := ""
 var _blocked_time := 0.0
 var _lunge_hits: Dictionary = {}
+var _backing := false
 
 
 func _ready() -> void:
@@ -206,6 +207,32 @@ func _rpc_telegraph(shape: String, origin: Vector3, yaw: float, params: Dictiona
 	Telegraph.spawn(parent, shape, origin, yaw, params, duration)
 
 
+## Spell effects of caster attacks ("fx" in the attack): a bolt of soul fire
+## running down the whole line, or a grave bursting open under the circle.
+@rpc("authority", "call_local", "unreliable")
+func _rpc_spell_fx(fx: String, origin: Vector3, forward: Vector3, length: float, offset: float, impact_radius: float) -> void:
+	var parent := get_parent().get_parent()
+	match fx:
+		"soul_bolt":
+			var d := 0.8
+			while d <= length:
+				PixelFx.emit(parent, origin + forward * d + Vector3(0, 0.7, 0), "soul_fire", forward)
+				d += 1.4
+			PixelFx.emit(parent, origin + forward * length + Vector3(0, 0.5, 0), "grave_burst")
+		"acid_spit":
+			var d := 0.6
+			while d <= length:
+				PixelFx.emit(parent, origin + forward * d + Vector3(0, 0.35, 0), "acid_spit", forward)
+				d += 1.2
+		"grave_burst":
+			var at := origin + forward * offset
+			PixelFx.emit(parent, at + Vector3(0, 0.15, 0), "grave_burst")
+			Fx.ring(parent, at, impact_radius, Color(0.55, 0.95, 0.75, 0.75))
+			var player: Node3D = _director.call("player_for_peer", multiplayer.get_unique_id()) if _director != null else null
+			if player != null and player.global_position.distance_to(at) < impact_radius + 4.0:
+				get_tree().call_group("game_camera", "shake", 0.2)
+
+
 @rpc("authority", "call_local", "unreliable")
 func _rpc_strike_fx(origin: Vector3, big: bool, impact_radius: float) -> void:
 	var parent := get_parent().get_parent()
@@ -238,6 +265,7 @@ func _physics_process(delta: float) -> void:
 	_knock = _knock.move_toward(Vector3.ZERO, delta * 14.0)
 
 	var desired := Vector3.ZERO
+	_backing = false
 	match state:
 		"chase":
 			_retarget -= delta
@@ -248,8 +276,13 @@ func _physics_process(delta: float) -> void:
 			to_target.y = 0.0
 			var reach := _distance_to_target()
 			var attack: Dictionary = _next_attack()
+			var keep := float(data.get("keep_distance", 0.0))
 			if (_target_player != null or not _target_structure.is_empty()) and reach <= float(attack.get("trigger", 1.6)) and _attack_cd <= 0.0:
 				_begin_attack(attack, to_target)
+			elif keep > 0.0 and _target_player != null and reach < keep and to_target.length() > 0.05:
+				# Casters back away to their range, still facing the target.
+				desired = -to_target.normalized() * 0.85
+				_backing = true
 			elif to_target.length() > 0.05:
 				desired = to_target.normalized()
 		"windup":
@@ -264,7 +297,7 @@ func _physics_process(delta: float) -> void:
 			var previous := global_position
 			var step_time := minf(delta, maxf(GameData.LUNGE_TIME - (_state_time - delta), 0.0))
 			velocity = forward * float(_attack.get("length", 4.0)) / GameData.LUNGE_TIME * step_time / delta
-			velocity.y = 0.0
+			velocity.y = -3.0 if not is_on_floor() else 0.0
 			move_and_slide()
 			_hit_lunge_segment(previous, global_position)
 			if _state_time >= GameData.LUNGE_TIME or get_slide_collision_count() > 0:
@@ -290,14 +323,18 @@ func _physics_process(delta: float) -> void:
 		speed *= 0.45
 	if _rooted > 0.0:
 		speed = 0.0
+	floor_snap_length = 0.35
+	floor_max_angle = deg_to_rad(42.0)
 	velocity.x = desired.x * speed + _knock.x
 	velocity.z = desired.z * speed + _knock.z
-	velocity.y = -2.0 if not is_on_floor() else 0.0
+	velocity.y = maxf(velocity.y - 18.0 * delta, -12.0) if not is_on_floor() else 0.0
 	if state == "chase" and desired.length() > 0.1:
-		var yaw := atan2(-desired.x, -desired.z)
+		var look := -desired if _backing else desired
+		var yaw := atan2(-look.x, -look.z)
 		rotation.y = lerp_angle(rotation.y, yaw, 1.0 - exp(-delta * 10.0))
 	move_and_slide()
-	global_position.y = maxf(global_position.y, 0.0)
+	var terrain_y := WorldTerrain.height_at(global_position.x, global_position.z)
+	global_position.y = maxf(global_position.y, terrain_y)
 
 	for i in get_slide_collision_count():
 		var collider := get_slide_collision(i).get_collider()
@@ -423,7 +460,10 @@ func _strike() -> void:
 	var big: bool = data.get("boss", false)
 	var radius_fx := float(_attack.get("radius", 0.0))
 	var impact_offset := float(_attack.get("offset", 0.0 if encounter == "waystone" and radius_fx > 0.0 else 0.8))
-	_rpc_strike_fx.rpc(global_position if _attack.get("lunge", false) else _attack_origin + _forward() * impact_offset, big, radius_fx)
+	if _attack.has("fx"):
+		_rpc_spell_fx.rpc(str(_attack["fx"]), _attack_origin, _forward(), float(_attack.get("length", 0.0)), float(_attack.get("offset", 0.0)), radius_fx)
+	else:
+		_rpc_strike_fx.rpc(global_position if _attack.get("lunge", false) else _attack_origin + _forward() * impact_offset, big, radius_fx)
 	for player: Node in get_tree().get_nodes_in_group("players"):
 		if not player.call("is_alive") or _attack.get("lunge", false):
 			continue

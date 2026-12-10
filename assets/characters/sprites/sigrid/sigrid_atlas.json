@@ -9,6 +9,7 @@
  "soft": false,
  "actions": [
   "attack",
+  "dodge_roll",
   "idle",
   "jump",
   "run",
@@ -21,11 +22,14 @@
   ],
   "attack": [
    0,
-   1
+   0,
+   1,
+   2
   ]
  },
  "rows": {
-  "attack": 1,
+  "attack": 3,
+  "dodge_roll": 1,
   "idle": 1,
   "jump": 1,
   "run": 1,

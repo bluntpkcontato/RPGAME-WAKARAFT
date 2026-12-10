@@ -195,8 +195,16 @@ func _routes_reachable(player: Node3D) -> bool:
 			var adjacent := cell + step
 			if visited.has(adjacent) or absi(adjacent.x) > 78 or absi(adjacent.y) > 73:
 				continue
-			var from := Vector3(cell.x * 2.0, 0.74, cell.y * 2.0)
-			var to := Vector3(adjacent.x * 2.0, 0.74, adjacent.y * 2.0)
+			var from_x := float(cell.x) * 2.0
+			var from_z := float(cell.y) * 2.0
+			var to_x := float(adjacent.x) * 2.0
+			var to_z := float(adjacent.y) * 2.0
+			var h_from := WorldTerrain.height_at(from_x, from_z)
+			var h_to := WorldTerrain.height_at(to_x, to_z)
+			if absf(h_to - h_from) > 1.7:
+				continue
+			var from := Vector3(from_x, h_from + 0.74, from_z)
+			var to := Vector3(to_x, h_to + 0.74, to_z)
 			probe.transform = Transform3D(Basis.IDENTITY, from)
 			probe.motion = to - from
 			var travel := walkable.cast_motion(probe)

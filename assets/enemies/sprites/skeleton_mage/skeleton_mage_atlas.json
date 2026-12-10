@@ -1,0 +1,34 @@
+{
+ "hero": "skeleton_mage",
+ "cell": [
+  132,
+  96
+ ],
+ "baseline": 88,
+ "height_px": 74,
+ "soft": false,
+ "actions": [
+  "attack",
+  "idle",
+  "run",
+  "walk",
+  "windup"
+ ],
+ "sequences": {
+  "run": [
+   0,
+   1
+  ],
+  "calm": [
+   1,
+   2
+  ]
+ },
+ "rows": {
+  "attack": 1,
+  "idle": 3,
+  "run": 2,
+  "walk": 1,
+  "windup": 1
+ }
+}

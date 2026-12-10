@@ -70,6 +70,18 @@ const ENEMY_LOOT := {
 		[18, {"resource": "essence", "amount": 2, "label": "Essência pura!"}],
 		[8, {"item": "health_potion", "amount": 1, "label": "Poção encontrada!"}],
 	],
+	"slime": [
+		[50, {}],
+		[22, {"item": "fruit", "amount": 1, "label": "Fruta dentro da gosma!"}],
+		[18, {"resource": "fiber", "amount": 2, "label": "Fibras grudentas!"}],
+		[10, {"resource": "essence", "amount": 1, "label": "Essência rara!"}],
+	],
+	"skeleton_mage": [
+		[45, {}],
+		[25, {"resource": "essence", "amount": 2, "label": "Essência sombria!"}],
+		[18, {"resource": "crystal", "amount": 1, "label": "Cristal do cajado!"}],
+		[12, {"item": "health_potion", "amount": 1, "label": "Poção do mago!"}],
+	],
 	"troll": [
 		[45, {"resource": "essence", "amount": 4, "label": "Tesouro da Fenda!"}],
 		[35, {"resource": "iron", "amount": 3, "label": "Ferro da Fenda!"}],

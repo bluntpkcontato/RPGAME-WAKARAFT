@@ -99,6 +99,14 @@ const RECIPES := {
 	"hurt": {"colors": ["ffdfd6", "ff5a47", "a82020"], "amount": 14, "size": 2.5, "speed": [2.2, 4.8],
 		"life": 0.34, "gravity": -8.0, "spread": 180.0, "flat": 0.45, "flash": 6.0},
 	# Enemy ground slam / strike.
+	# Slime acid spit.
+	"acid_spit": {"colors": ["d9f78a", "8fd45a", "4f8f2e"], "amount": 8, "size": 2.4, "speed": [0.8, 2.2],
+		"life": 0.32, "gravity": 4.0, "spread": 160.0, "flat": 0.4, "flash": 1.5},
+	# Skeleton mage spells: soul fire (pale green core, violet edge = enemy magic).
+	"soul_fire": {"colors": ["e9fff4", "7cf2c0", "8a5cc7"], "amount": 9, "size": 2.2, "speed": [0.8, 2.0],
+		"life": 0.34, "gravity": -1.6, "spread": 180.0, "flat": 0.3, "flash": 3.0},
+	"grave_burst": {"colors": ["d8ffec", "5fd39a", "6b3f9e"], "amount": 22, "size": 2.6, "speed": [2.0, 4.4],
+		"life": 0.5, "gravity": -2.4, "spread": 40.0, "flat": 0.0, "flash": 5.0},
 	"enemy_slam": {"colors": ["d6c3a5", "967e63", "594b3d"], "amount": 14, "size": 2.5, "speed": [2.0, 4.2],
 		"life": 0.40, "gravity": -6.5, "spread": 180.0, "flat": 0.85, "flash": 0.0, "ring": 0.35},
 	"boss_slam": {"colors": ["f0d8ff", "b678ff", "756152"], "amount": 32, "size": 3.5, "speed": [4.2, 7.2],

@@ -54,13 +54,36 @@ HEROES = {
     # Sigrid (Ranger): 4x2 grids already in S, SW, W, NW, N, NE, E, SE order, true
     # alpha with a faint glow around each figure (grey on the run sheet, brown on
     # the others) that the alpha floor and haze filter drop. Two walk strides.
-    # Attack (bow drawn, 2000x1333, canvas_norm keeps her size): front aiming right,
-    # 3/4 right, right, back-left, back, back-left, left, front-left. No back view
-    # aims right, so NE mirrors the back-left one.
-    "sigrid": {"default": SHEET_ORDER, "alpha_floor": 64, "haze": True, "sharpen": 70, "canvas_norm": True,
-               "actions": {"attack": [(0, False), (7, False), (6, False), (5, False), (4, False), (3, True), (2, False), (1, False)]},
-               # attack: v1 bow drawn (aiming), v2 release; played once per shot.
-               "sequences": {"walk": [0, 1], "attack": [0, 1]}},
+    # Attack, three 2000x1333 sheets (canvas_norm keeps her size):
+    #   v1 bow drawn, aiming: front aiming right, 3/4 right, right, back-left, back,
+    #      back-left, left, front-left. No back view aims right, so NE mirrors the
+    #      back-left one (own order in "version_orders").
+    #   v2 arrow just released, v3 follow-through: same order as the idle sheet.
+    # A shot holds the aim for half the action, then release and follow-through.
+    # The generator draws slot 2 (meant as SW) facing right like slot 8 on every
+    # sheet but the aim one, so SW mirrors slot 2.
+    "sigrid": {"default": [(0, False), (1, True)] + [(i, False) for i in range(2, 8)], "alpha_floor": 64, "haze": True, "sharpen": 70, "canvas_norm": True,
+               "actions": {},
+               "version_orders": {"attack": {1: [(0, False), (7, False), (6, False), (5, False), (4, False), (3, True), (2, False), (1, False)]}},
+               "sequences": {"walk": [0, 1], "attack": [0, 0, 1, 2]}},
+    # Orchard Slime (enemy): 2000x1333 4x2 sheets with true alpha, already in
+    # S, SW, W, NW, N, NE, E, SE order (no mirror). jump is the airborne hop of
+    # its lunge; attack is the acid spit. Small: ~0.9 m. idle v2 = soft round
+    # eyes, v3 = asleep ("calm" rows when it stands still).
+    "slime": {"src": "docs/art/enemies/slime", "dst": "assets/enemies/sprites/slime",
+              "default": [(i, False) for i in range(8)], "actions": {},
+              "alpha_floor": 64, "sharpen": 60, "target_h": 34,
+              "sequences": {"calm": [1, 2]}},
+    # Skeleton Mage (enemy): 2496x1664 4x2 sheets with true alpha; slot 2 faces
+    # right like slot 8, so SW mirrors it. Green spell fire is baked into the
+    # attack sheet: ignore_green keeps it from moving the feet line. ~1.9 m with
+    # the hat (made taller on request so it reads next to the heroes). idle v2 is
+    # a relaxed stance, v3 reading the grimoire: "calm" rows shown when it
+    # stands still. Read by scripts/enemies/sprite_enemy_visual.gd.
+    "skeleton_mage": {"src": "docs/art/enemies/skeleton_mage", "dst": "assets/enemies/sprites/skeleton_mage",
+                      "default": [(0, False), (1, True)] + [(i, False) for i in range(2, 8)], "actions": {},
+                      "alpha_floor": 64, "sharpen": 70, "ignore_green": True, "target_h": 74,
+                      "sequences": {"run": [0, 1], "calm": [1, 2]}},
     # Druid spirits (Summoner): painted, soft glowing alpha kept (no pixel cut),
     # 4x2 grids turning clockwise, two versions per action played as a loop.
     # Sizes: the median walk figure is 44 px (wolf) / 60 px (bear); attack sheets
@@ -267,7 +290,7 @@ def body_area(cells, view):
 def main(hero):
     spec = HEROES[hero]
     src = spec.get("src", f"docs/art/heroes/{hero}") + "/direction_sheets"
-    dst = f"assets/characters/sprites/{hero}"
+    dst = spec.get("dst", f"assets/characters/sprites/{hero}")
     os.makedirs(dst, exist_ok=True)
     cell_w, cell_h, base = spec.get("cell", (CELL_W, CELL_H, BASE))
     soft = spec.get("soft", False)
@@ -319,7 +342,9 @@ def main(hero):
         action_split = splitter(spec["layouts"][action]) if action in spec.get("layouts", {}) else split
         out = Image.new("RGBA", (cell_w * 8, cell_h * len(versions)), (0, 0, 0, 0))
         reference = None
-        for row, (_, path) in enumerate(versions):
+        for row, (version, path) in enumerate(versions):
+            # A version can come in its own cell order (Sigrid's aim sheet).
+            order = spec.get("version_orders", {}).get(action, {}).get(version, spec["actions"].get(action, spec["default"]))
             sheet = load(path)
             source = action_split(sheet)
             row_scale = scale

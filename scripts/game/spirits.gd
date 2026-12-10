@@ -130,7 +130,7 @@ func _step(spirit: Dictionary, owner: Node3D, delta: float) -> void:
 		spirit["yaw"] = lerp_angle(float(spirit["yaw"]), atan2(-to_goal.x, -to_goal.z), 1.0 - exp(-delta * 10.0))
 	if pos.distance_to(owner.global_position) > 22.0:
 		pos = owner.global_position + owner.global_transform.basis.x * 1.4 # lost: back to the druid
-	pos.y = 0.0
+	pos.y = WorldTerrain.height_at(pos.x, pos.z)
 	spirit["pos"] = pos
 	if prey != null and dist_goal <= stop + 0.15 and float(spirit["cd"]) <= 0.0:
 		spirit["cd"] = float(data["rate"])

@@ -77,6 +77,22 @@ func _draw() -> void:
 	draw_circle(center, radius, Color(0.16, 0.26, 0.17, 0.96))
 	draw_circle(center, radius * 0.78, Color(0.22, 0.34, 0.19, 0.96))
 
+	# Topographic relief highlights: mountain massif, terraces & pond.
+	for plateau: Array in [
+		[Vector3(-196, 2.6, 4), 10.5, Color(0.32, 0.38, 0.24, 0.85)],
+		[Vector3(28, 2.8, 113), 7.5, Color(0.35, 0.39, 0.29, 0.85)],
+		[Vector3(105, 4.5, -92), 8.0, Color(0.42, 0.41, 0.39, 0.9)],
+		[Vector3(42, 6.0, -64), 14.0, Color(0.34, 0.35, 0.38, 0.75)],
+	]:
+		var p_mp := _world_to_map(plateau[0], center, radius)
+		draw_circle(p_mp, plateau[1], plateau[2])
+	draw_circle(_world_to_map(Vector3(105, 0, 52), center, radius), 4.2, Color("#4b8896"))
+	for climb: Dictionary in WorldTerrain.CLIMB_FORMATIONS:
+		var cp := _world_to_map(Vector3(climb["center"].x, float(climb["summit_h"]), climb["center"].y), center, radius)
+		var tri := PackedVector2Array([cp + Vector2(0, -4.2), cp + Vector2(3.8, 2.8), cp + Vector2(-3.8, 2.8)])
+		draw_colored_polygon(tri, Color(0.68, 0.64, 0.56, 0.92))
+		draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0.92, 0.88, 0.78, 0.9), 1.0, true)
+
 	# Dirt trail silhouette.
 	var paths := _routes.duplicate()
 	if _trail_points.size() >= 2:

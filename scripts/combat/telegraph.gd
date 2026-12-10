@@ -23,7 +23,9 @@ static func spawn(parent: Node, shape: String, origin: Vector3, yaw: float, para
 
 func _setup(shape: String, origin: Vector3, yaw: float, params: Dictionary, duration: float, friendly: bool) -> void:
 	_duration = maxf(duration, 0.05)
-	global_position = Vector3(origin.x, 0.045, origin.z)
+	var gy := WorldTerrain.height_at(origin.x, origin.z)
+	var base_y := origin.y if origin.y > gy + 0.5 else gy
+	global_position = Vector3(origin.x, base_y + 0.045, origin.z)
 	rotation.y = yaw
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER

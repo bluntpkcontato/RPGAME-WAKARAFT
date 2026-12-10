@@ -34,12 +34,15 @@ func _rebuild_mesh() -> void:
 	for row in centerline.size():
 		var previous := centerline[maxi(row - 1, 0)]
 		var next := centerline[mini(row + 1, centerline.size() - 1)]
-		var sideways := (next - previous).cross(Vector3.UP).normalized()
+		var flat_dir := Vector3(next.x - previous.x, 0.0, next.z - previous.z)
+		var sideways := flat_dir.cross(Vector3.UP).normalized() if flat_dir.length_squared() > 0.0001 else Vector3.RIGHT
 		for column in row_size:
 			var edge := column == 0 or column == row_size - 1
-			var point := centerline[row] + sideways * CROSS_SECTION[column] * half_widths[row]
+			var horiz := centerline[row] + sideways * CROSS_SECTION[column] * half_widths[row]
+			var y_offset := -0.025 if edge else 0.055
+			var point := WorldTerrain.snap(horiz, y_offset)
 			vertices.append(point)
-			normals.append(Vector3.UP)
+			normals.append(WorldTerrain.normal_at(point.x, point.z))
 			uvs.append(Vector2(point.x, point.z) / 3.6)
 			colors.append(Color(1.0, 1.0, 1.0, 0.0 if edge else 1.0))
 

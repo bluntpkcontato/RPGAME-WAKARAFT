@@ -4,7 +4,16 @@ extends Node3D
 ## depth lift) while driving enemy states: idle, walk, run, windup, bite, hit, howl.
 
 const ATLAS_ROOT := "res://assets/enemies/sprites/"
-const ACTIONS := ["idle", "walk", "run", "windup", "bite", "attack", "hit", "howl"]
+const ACTIONS := ["idle", "walk", "run", "windup", "bite", "attack", "hit", "howl", "jump"]
+## Creatures with a "jump" sheet (the slime) fly along a hop arc during a lunge.
+const GameData = preload("res://scripts/game/game_data.gd")
+const HOP_HEIGHT := 0.6
+## Standing still this long shows the atlas's "calm" idle rows: the first one,
+## then the second after CALM_DEEP (the slime softens its eyes then falls
+## asleep; the mage relaxes then opens its grimoire). Any movement, attack or
+## hit snaps it back to the alert idle.
+const CALM_AFTER := 2.5
+const CALM_DEEP := 9.0
 const DIRECTIONS := 8
 ## Matches hero sprite scale: 68 px = 1.78 m -> 1 art pixel = 1 screen pixel at 720p.
 const PIXEL_SIZE := 1.78 / 68.0
@@ -28,6 +37,8 @@ var _baseline := 88.0
 var _height_px := 46.0
 var _clock := 0.0
 var _hit_left := 0.0
+var _lunge_t := 0.0
+var _still := 0.0
 var _flash := 0.0
 var _day_night: Node
 
@@ -96,6 +107,8 @@ func _process(delta: float) -> void:
 	var pose := "idle"
 	var row := 0
 	var bob := 0
+	_lunge_t = _lunge_t + delta if ai_state == "lunge" else 0.0
+	_still = _still + delta if ai_state == "chase" and stride <= 0.08 and _hit_left <= 0.0 else 0.0
 
 	if _hit_left > 0.0 and _textures.has("hit"):
 		pose = "hit"
@@ -104,6 +117,8 @@ func _process(delta: float) -> void:
 	elif ai_state == "windup":
 		pose = "windup"
 		bob = 1 if fmod(_clock, 0.14) < 0.07 else 0
+	elif ai_state == "lunge" and _textures.has("jump"):
+		pose = "jump"
 	elif ai_state == "strike" or ai_state == "lunge":
 		pose = "bite"
 	elif stride > 0.65:
@@ -120,6 +135,11 @@ func _process(delta: float) -> void:
 		bob = 1 if fmod(_clock, 0.21) < 0.105 else 0
 	else:
 		bob = 1 if fmod(_clock, 1.5) < 0.75 else 0
+		var calm: Array = _sequences.get("calm", [])
+		if not calm.is_empty() and _still >= CALM_AFTER:
+			row = int(calm[mini(calm.size() - 1, 1 if _still >= CALM_DEEP else 0)])
+			if _still >= CALM_DEEP and calm.size() > 1:
+				bob = 1 if fmod(_clock, 2.6) < 1.3 else 0  # slow breathing
 
 	_set_pose(pose)
 	var clamped_row := clampi(row, 0, _sprite.vframes - 1)
@@ -133,7 +153,8 @@ func _process(delta: float) -> void:
 func _place(bob: int) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var view := cam.global_basis.orthonormalized() if cam != null else Basis.IDENTITY
-	var feet := global_position + Vector3(0, bob * PIXEL_SIZE, 0)
+	var hop := HOP_HEIGHT * sin(PI * clampf(_lunge_t / GameData.LUNGE_TIME, 0.0, 1.0)) if _lunge_t > 0.0 and _textures.has("jump") else 0.0
+	var feet := global_position + Vector3(0, bob * PIXEL_SIZE + hop, 0)
 	if cam != null and cam.projection == Camera3D.PROJECTION_ORTHOGONAL:
 		feet += view.z * DEPTH_LIFT
 	var parent_scale: float = (get_parent() as Node3D).scale.x if get_parent() is Node3D else 1.0
@@ -147,6 +168,8 @@ func _set_pose(pose: String) -> void:
 			pose = "attack"
 		elif pose == "run" and _textures.has("walk"):
 			pose = "walk"
+		elif pose == "windup" and _textures.has("walk"):
+			pose = "walk"  # no windup sheet: the squashed walk pose reads as gathering itself
 		else:
 			pose = "idle"
 	var tex: Texture2D = _textures.get(pose)

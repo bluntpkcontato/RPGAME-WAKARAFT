@@ -82,9 +82,10 @@ func _ready() -> void:
 	_flush()
 	var builder := WildPlaces.new(self, SEED + 7)
 	for entry: Array in places:
-		builder.build(entry[0], entry[1])
+		var snapped := WorldTerrain.snap(entry[1])
+		builder.build(entry[0], snapped)
 		if entry[0] == "beehives" or entry[0] == "fairy_ring":
-			meadow_spots.append(entry[1])
+			meadow_spots.append(snapped)
 	_life = AmbientLife.new()
 	_life.name = "AmbientLife"
 	_life.meadow_spots = meadow_spots
@@ -137,6 +138,10 @@ func _build_clear_list() -> void:
 		_clear.append(Vector4(at.x, 0, at.z, 7.0))
 	for at: Vector3 in [Vector3(-33, 0, -7), Vector3(-58, 0, 16), Vector3(22, 0, -14), Vector3(13.2, 0, 33.7)]:
 		_clear.append(Vector4(at.x, 0, at.z, 6.0))  # building plots
+	_clear.append(Vector4(86.0, 0, -8.0, 5.5))  # east meadow glade
+	for climb: Dictionary in WorldTerrain.CLIMB_FORMATIONS:
+		var c: Vector2 = climb["center"]
+		_clear.append(Vector4(c.x, 0, c.y, float(climb["summit_base"]) + 1.5))
 
 
 ## Moves each place to the nearest free ground and keeps plants out of it.
@@ -149,8 +154,8 @@ func _pick_places() -> void:
 			for step in maxi(1, ring * 6):
 				var angle := TAU * step / maxi(1, ring * 6)
 				var at := wanted + Vector3(cos(angle), 0, sin(angle)) * ring * 3.0
-				if is_free(at, radius + 2.5) and _free_of(at, radius):
-					places.append([entry[0], at])
+				if is_free(at, radius + 2.5) and _free_of(at, radius) and WorldTerrain.slope_deg(at.x, at.z) < 16.0 and WorldTerrain.height_at(at.x, at.z) >= -0.02:
+					places.append([entry[0], WorldTerrain.snap(at)])
 					_clear.append(Vector4(at.x, 0, at.z, radius))
 					found = true
 					break
@@ -496,6 +501,14 @@ func _lily_cluster(at: Vector3, count: int) -> void:
 # --- Batching -------------------------------------------------------------------------
 
 func _put(kind: String, at: Vector3, size: float, yaw: float) -> void:
+	if kind != "lily" and kind != "lily_flower":
+		var gy := WorldTerrain.height_at(at.x, at.z)
+		if kind != "reed" and gy < -0.05:
+			return
+		var is_rock := kind == "stone" or kind == "pebble" or kind.begins_with("rock") or kind == "boulder"
+		if not is_rock and WorldTerrain.slope_deg(at.x, at.z) > 35.0:
+			return
+		at.y += gy
 	if kind.begins_with("grass"):
 		# A broad density field changes clump width/height gradually, avoiding
 		# evenly sized spikes across the whole landscape.

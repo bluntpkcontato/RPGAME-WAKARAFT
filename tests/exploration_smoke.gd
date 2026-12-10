@@ -93,7 +93,8 @@ func _run() -> void:
 	Input.action_release("dodge")
 	await _frames(15)
 	_expect(player.global_position.x < wall_pos.x - 0.44 and player.get("_dodge_time") == 0.0, "A head-on wall ends a dash without traversing the collider")
-	player.global_position = Vector3(102.8, 0.08, -92.0)
+	var lookout_base_y := WorldTerrain.height_at(102.8, -92.0)
+	player.global_position = Vector3(102.8, lookout_base_y + 0.08, -92.0)
 	player.reset_physics_interpolation()
 	await _frames(8)
 	Input.action_press("jump")
@@ -104,7 +105,7 @@ func _run() -> void:
 	Input.action_release("move_right")
 	Input.action_release("move_back")
 	await _frames(14)
-	_expect(player.is_on_floor() and absf(player.global_position.y - 0.68) < 0.10, "A running jump reaches the lookout's first stone shelf")
+	_expect(player.is_on_floor() and absf(player.global_position.y - (lookout_base_y + 0.68)) < 0.10, "A running jump reaches the lookout's first stone shelf")
 	if not _capture.is_empty():
 		await _capture_orchard(player, director)
 
@@ -142,7 +143,7 @@ func _capture_orchard(player: PlayerController, director: Node) -> void:
 	await create_timer(2.4).timeout
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(_capture.get_basename() + "-rio.png")
-	player.global_position = Vector3(31.5, 0.1, 111.0)
+	player.global_position = WorldTerrain.snap(Vector3(31.5, 0.0, 111.0), 0.1)
 	player.reset_physics_interpolation()
 	director.call("_enter_phase", "night")
 	director.set("phase_time", float(director.get("phase_length")) * 0.45)
@@ -155,7 +156,7 @@ func _capture_orchard(player: PlayerController, director: Node) -> void:
 
 func _spawn_wall(at: Vector3) -> void:
 	var wall := StaticBody3D.new()
-	wall.position = at
+	wall.position = WorldTerrain.snap(at) if absf(at.y) < 0.01 else at
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.22, 2.0, 4.0)
 	var collision := CollisionShape3D.new()

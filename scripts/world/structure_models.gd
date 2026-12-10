@@ -9,6 +9,16 @@ const Data = preload("res://scripts/game/game_data.gd")
 
 ## Returns {"shape": Shape3D or null, "offset": Vector3, "light": OmniLight3D or null}.
 static func build(kind: String, root: Node3D, data: Dictionary, ghost: bool) -> Dictionary:
+	var result := _build_kind(kind, root, data, ghost)
+	if not ghost and kind in ["wall", "tower", "tent", "workbench", "cabin", "beacon", "forge", "alchemy"]:
+		var fp: Vector2 = Data.BUILDABLES.get(kind, {}).get("footprint", Vector2(1.6, 1.6))
+		if kind == "wall":
+			fp = Vector2(float(data.get("length", 4.0)), 0.72)
+		LowPoly.box(root, LowPoly.material("#4c4742"), Vector3(fp.x * 0.96, 0.58, fp.y * 0.96), Vector3(0.0, -0.28, 0.0))
+	return result
+
+
+static func _build_kind(kind: String, root: Node3D, data: Dictionary, ghost: bool) -> Dictionary:
 	match kind:
 		"ramp":
 			return _ramp(root)

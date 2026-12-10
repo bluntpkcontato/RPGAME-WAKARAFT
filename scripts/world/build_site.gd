@@ -142,6 +142,8 @@ func _process(delta: float) -> void:
 
 ## Distance from a point to this structure (segment for walls).
 func distance_to(point: Vector3) -> float:
+	if absf(point.y - global_position.y) > 3.5:
+		return 999.0
 	var flat := point
 	flat.y = 0.0
 	if data["kind"] == "wall":

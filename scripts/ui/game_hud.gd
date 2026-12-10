@@ -895,7 +895,7 @@ func _update_player() -> void:
 		_technique_slot.accent = accent
 	var special: Dictionary = kit.get("special", {})
 	_set_slot("attack", float(_player.get("attack_cooldown")), 0.6, "Atacar")
-	var dodge_name: String = {"shield_dash": "Arrancada", "blink": "Lampejo", "roll": "Rolagem"}.get(kit["dodge"]["style"], "Esquiva")
+	var dodge_name: String = {"shield_dash": "Rolagem", "blink": "Lampejo", "roll": "Rolagem"}.get(kit["dodge"]["style"], "Esquiva")
 	_set_slot("dodge", float(_player.get("dodge_cooldown")), float(_player.get("dodge_cooldown_max")), dodge_name)
 	var recharge_full := maxf(float(_player.get("dodge_cooldown_max")), 0.01)
 	(_slots["dodge"] as Kit.AbilitySlot).set_charges(int(_player.get("dodge_charges")), int(_player.get("dodge_charges_max")), 1.0 - float(_player.get("dodge_recharge")) / recharge_full)

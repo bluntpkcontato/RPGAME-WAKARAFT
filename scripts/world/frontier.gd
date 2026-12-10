@@ -44,6 +44,9 @@ var _use_kenney := false
 
 
 func _ready() -> void:
+	var ground := get_node_or_null("../Ground") as StaticBody3D
+	if ground != null:
+		WorldTerrain.build_ground(ground)
 	add_to_group("night_lights")
 	_random.seed = 1245
 	_foliage.shader = FOLIAGE
@@ -87,18 +90,20 @@ func _ready() -> void:
 	wilds.setup(_distance_to_route)
 	add_child(wilds)
 	_food_places(wilds)
+	_climbing_landmarks()
 
 
 func _trail(points: PackedVector3Array, custom_widths := PackedFloat32Array()) -> void:
 	_routes.append(points)
 	var trail := DirtTrail.new()
-	trail.centerline = points
 	var widths := custom_widths
 	if widths.size() != points.size():
 		widths = PackedFloat32Array()
 		for i in points.size():
 			widths.append(1.6 + 0.25 * sin(i * 1.3))
-	trail.half_widths = widths
+	var sub := WorldTerrain.subdivide_trail(points, widths, 2.0)
+	trail.centerline = PackedVector3Array(sub["points"])
+	trail.half_widths = PackedFloat32Array(sub["widths"])
 	var mat := ShaderMaterial.new()
 	mat.shader = TRAIL
 	trail.material_override = mat
@@ -165,8 +170,8 @@ func _cave() -> void:
 		_rock_form(Vector3(x, 0, -25), Vector3(2.4, 4.2, 1.8), _cave_rock, true)
 	if _use_rocks:
 		# Entrance lintel: two long rocks resting on the pillars.
-		_rock_model(Vector3(36.6, 3.15, -25.1), Vector3(5.6, 1.7, 2.3), _cave_rock, 0.0)
-		_rock_model(Vector3(41.6, 3.05, -24.9), Vector3(5.2, 1.6, 2.2), _cave_shadow, PI)
+		_rock_model(Vector3(36.6, 3.15, -25.1), Vector3(5.6, 1.7, 2.3), _cave_rock, 0.0, false)
+		_rock_model(Vector3(41.6, 3.05, -24.9), Vector3(5.2, 1.6, 2.2), _cave_shadow, PI, false)
 	else:
 		LowPoly.limb(self, _cave_rock, Vector3(34.5, 3.4, -25), Vector3(39.1, 4.41, -25.2), 0.76, 0.87, 6)
 		LowPoly.limb(self, _cave_shadow, Vector3(38.9, 4.39, -25.2), Vector3(43.8, 3.43, -25), 0.83, 0.74, 6)
@@ -215,6 +220,7 @@ func _grove() -> void:
 
 
 func _tree(at: Vector3, variant: int, node_name: String, size := 1.0) -> void:
+	at = WorldTerrain.snap(at, -0.04)
 	var tree := ResourceNode.new()
 	tree.name = node_name
 	tree.position = at
@@ -228,6 +234,7 @@ func _tree(at: Vector3, variant: int, node_name: String, size := 1.0) -> void:
 
 
 func _boulder(at: Vector3, node_name: String, size: float) -> void:
+	at = WorldTerrain.snap(at, -0.04)
 	var node := ResourceNode.new()
 	node.name = node_name
 	node.position = at
@@ -242,6 +249,7 @@ func _boulder(at: Vector3, node_name: String, size: float) -> void:
 
 
 func _fruit_bush(at: Vector3, node_name: String, bush: Mesh) -> void:
+	at = WorldTerrain.snap(at, -0.03)
 	var plant := ResourceNode.new()
 	plant.name = node_name
 	plant.position = at
@@ -292,7 +300,7 @@ func _outer_region(meshes: MeshBuilder) -> void:
 			else:
 				_fruit_bush(p, "OuterFruit%d_%d" % [stand, i], bush)
 			for j in 5:
-				var tuft_pos := p + Vector3(_random.randf_range(-2.2, 2.2), 0, _random.randf_range(-2.2, 2.2))
+				var tuft_pos := WorldTerrain.snap(p + Vector3(_random.randf_range(-2.2, 2.2), 0, _random.randf_range(-2.2, 2.2)))
 				grass.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU), tuft_pos))
 		_add_multimesh("OuterGrass%d" % stand, tuft, grass, groundcover, false)
 	_orchard(bush)
@@ -329,18 +337,21 @@ func _natural_border() -> void:
 		var t := 0.0
 		while t < length:
 			var base := start + along * t
-			# Back ridge: large, tall, overlapping.
-			var back := Vector3(_rock_rng.randf_range(8.0, 12.0), _rock_rng.randf_range(6.0, 11.0), _rock_rng.randf_range(7.0, 10.0))
-			_rock_model(base - inward * _rock_rng.randf_range(1.0, 3.5), back, _rock_dark)
-			# Front row: medium rocks pushed in irregularly, with gaps.
+			# Back ridge foothill crags sunk deep into the rising mountain slope.
+			var back := Vector3(_rock_rng.randf_range(3.8, 5.8), _rock_rng.randf_range(2.6, 4.4), _rock_rng.randf_range(3.5, 5.2))
+			var back_pos := WorldTerrain.snap(base + inward * _rock_rng.randf_range(1.5, 5.0), -back.y * 0.35)
+			_rock_model(back_pos, back, _rock_dark, NAN, false)
+			# Front row: medium rocks along mountain base.
 			if _rock_rng.randf() < 0.75:
-				var front := Vector3(_rock_rng.randf_range(4.0, 7.5), _rock_rng.randf_range(2.2, 5.0), _rock_rng.randf_range(3.5, 6.0))
-				_rock_model(base + inward * _rock_rng.randf_range(3.0, 8.0) + along * _rock_rng.randf_range(-2.0, 2.0), front, _rock)
+				var front := Vector3(_rock_rng.randf_range(2.6, 4.8), _rock_rng.randf_range(1.8, 3.2), _rock_rng.randf_range(2.5, 4.5))
+				var front_pos := WorldTerrain.snap(base + inward * _rock_rng.randf_range(6.0, 11.0) + along * _rock_rng.randf_range(-2.0, 2.0), -front.y * 0.25)
+				_rock_model(front_pos, front, _rock, NAN, false)
 			# Rubble and the odd mossy stone at the foot.
 			for k in _rock_rng.randi_range(1, 3):
-				var small := Vector3.ONE * _rock_rng.randf_range(0.9, 2.2)
+				var small := Vector3.ONE * _rock_rng.randf_range(0.9, 2.0)
 				small.y *= _rock_rng.randf_range(0.5, 0.9)
-				_rock_model(base + inward * _rock_rng.randf_range(6.0, 12.0) + along * _rock_rng.randf_range(-3.5, 3.5), small, _moss if k == 0 else _rock)
+				var r_pos := WorldTerrain.snap(base + inward * _rock_rng.randf_range(8.5, 14.5) + along * _rock_rng.randf_range(-3.5, 3.5), -0.15)
+				_rock_model(r_pos, small, _moss if k == 0 else _rock, NAN, false)
 			t += _rock_rng.randf_range(6.5, 9.5)
 
 
@@ -383,6 +394,7 @@ func _food_places(wilds: Node) -> void:
 
 
 func _fishing_spot(at: Vector3, toward_water: Vector3, node_name: String) -> void:
+	at = WorldTerrain.snap(at)
 	var spot := FishingSpot.new()
 	spot.name = node_name
 	spot.position = at
@@ -391,6 +403,7 @@ func _fishing_spot(at: Vector3, toward_water: Vector3, node_name: String) -> voi
 
 
 func _food_node(kind: String, at: Vector3, node_name: String, rng: RandomNumberGenerator) -> void:
+	at = WorldTerrain.snap(at)
 	var node := ResourceNode.new()
 	node.name = node_name
 	node.position = at
@@ -492,7 +505,7 @@ func _orchard(bush: Mesh) -> void:
 
 
 func _landmarks() -> void:
-	var ruins := Vector3(28, 0, 107)
+	var ruins := WorldTerrain.snap(Vector3(28, 0, 107))
 	_waystone_ruin(ruins)
 	var sanctuary := Waystone.new()
 	sanctuary.name = "Waystone"
@@ -532,21 +545,21 @@ func _landmarks() -> void:
 		else:
 			_reeds(edge, 40 + i)
 	_sign(pond + Vector3(-11, 0, 3.4), "Lagoa das Junças / Sedge Pond")
-	var lookout := Vector3(105, 0, -92)
+	var lookout := WorldTerrain.snap(Vector3(105, 0, -92))
 	for i in 3:
 		var height := 0.68 * (i + 1)
 		var top := lookout + Vector3(i * 2.1, height * 0.5, 0)
 		var shape := Vector3(2.05, height, 3.8 + i * 0.7)
 		LowPoly.box(self, _cave_rock, shape, top)
 		_collision(top, shape)
-	_lantern(lookout + Vector3(4.2, 2.04, -1.25))
+	_lantern(lookout + Vector3(4.2, 2.04, -1.25), false)
 	_deposit("copper", lookout + Vector3(-7.5, 0, -4.0), 30)
-	_deposit("iron", lookout + Vector3(4.2, 2.04, 0.3), 30)
+	_deposit("iron", lookout + Vector3(4.2, 2.04, 0.3), 30, false)
 	_sign(lookout + Vector3(-4, 0, 2), "Mirante da Vigia / Ridge Lookout")
 
 
 func _builder_lookout() -> void:
-	var at := Data.BUILDER_LOOKOUT
+	var at := WorldTerrain.snap(Data.BUILDER_LOOKOUT)
 	var height := Data.RAMP_HEIGHT
 	# Taller than a full jump. The open southern edge accepts a player-built
 	# ramp; the reward is visible from the approach before solving the climb.
@@ -567,7 +580,7 @@ func _builder_lookout() -> void:
 			LowPoly.box(self, _rock if (x + z) % 2 == 0 else _rock_dark, Vector3(1.55, 0.04, 1.55), at + Vector3(-1.6 + x * 1.6, height - 0.02, -1.6 + z * 1.6))
 	for x: float in [-2.2, 2.2]:
 		LowPoly.box(self, _rock, Vector3(0.48, 1.2, 0.48), at + Vector3(x, height + 0.6, -2.1))
-	_lantern(at + Vector3(-1.8, height, 0))
+	_lantern(at + Vector3(-1.8, height, 0), false)
 	var cache := preload("res://scripts/world/lookout_cache.gd").new()
 	cache.name = "BuilderLookoutCache"
 	cache.position = at + Vector3(0, height, -0.4)
@@ -609,7 +622,7 @@ func _water(surface_name: String, at: Vector3, dimensions: Vector2, radii: Vecto
 		bed_mesh = plane
 	var bed := MeshInstance3D.new()
 	bed.name = surface_name + "Bed"
-	bed.position = at - Vector3(0, 0.04, 0)
+	bed.position = at - Vector3(0, 0.14, 0)
 	bed.mesh = bed_mesh
 	if radii.y > 0.0:
 		bed.scale = Vector3(1.0, 1.0, (radii.y + 0.15) / (radii.x + 0.15))
@@ -691,7 +704,7 @@ func _waystone_undergrowth() -> void:
 		for i in 55:
 			var z := random.randf_range(-7.8, 10.9)
 			var x := side * random.randf_range(9.35, 13.8)
-			var at := Data.WAYSTONE_CENTER + Vector3(x, 0.038, z)
+			var at := WorldTerrain.snap(Data.WAYSTONE_CENTER + Vector3(x, 0, z), 0.038)
 			if _distance_to_route(at) < 1.25:
 				continue
 			var size := random.randf_range(0.65, 1.42)
@@ -712,6 +725,7 @@ func _waystone_undergrowth() -> void:
 
 
 func _reeds(at: Vector3, index: int) -> void:
+	at = WorldTerrain.snap(at)
 	var patch := ResourceNode.new()
 	patch.name = "Reeds_%02d" % index
 	patch.position = at
@@ -729,7 +743,9 @@ func _reeds(at: Vector3, index: int) -> void:
 			LowPoly.limb(visual, _bark, tip * 0.73, tip + Vector3.UP * 0.09, 0.027, 0.024, 5)
 
 
-func _deposit(resource: String, at: Vector3, index: int) -> void:
+func _deposit(resource: String, at: Vector3, index: int, snap_ground := true) -> void:
+	if snap_ground:
+		at = WorldTerrain.snap(at, -0.04)
 	var node := ResourceNode.new()
 	node.name = "%s_%02d" % [resource.capitalize(), index]
 	node.position = at
@@ -751,8 +767,9 @@ func _deposit(resource: String, at: Vector3, index: int) -> void:
 
 
 func _rock_form(at: Vector3, dimensions: Vector3, mat: Material, solid := false) -> void:
+	at = WorldTerrain.snap(at)
 	if _use_rocks:
-		_rock_model(at, dimensions, mat)
+		_rock_model(at, dimensions, mat, NAN, false)
 		if solid:
 			_collision(at + Vector3(0, 1.0, 0), Vector3(dimensions.x * 0.89, 2.0, dimensions.z * 0.94))
 		return
@@ -766,7 +783,9 @@ func _rock_form(at: Vector3, dimensions: Vector3, mat: Material, solid := false)
 ## Quaternius rock standing in for an old lofted rock form. The legacy
 ## material picks the variant: cave materials keep the see-through fade,
 ## dark ones are shaded, moss ones are greener.
-func _rock_model(at: Vector3, dimensions: Vector3, mat: Material, yaw := NAN) -> void:
+func _rock_model(at: Vector3, dimensions: Vector3, mat: Material, yaw := NAN, snap_ground := true) -> void:
+	if snap_ground:
+		at = WorldTerrain.snap(at)
 	var fade := mat == _cave_rock or mat == _cave_shadow
 	var tint := Color("#d8d0bf")
 	if mat == _rock_dark or mat == _cave_shadow:
@@ -826,7 +845,9 @@ func _plot_patch(at: Vector3, dimensions: Vector3) -> void:
 		LowPoly.box(self, ribbon, Vector3(0.03, 0.2, 0.04), stake + Vector3(0.05, 0.6, 0.02), Vector3(0, 0, 18))
 
 
-func _lantern(at: Vector3) -> void:
+func _lantern(at: Vector3, snap_ground := true) -> void:
+	if snap_ground:
+		at = WorldTerrain.snap(at)
 	LowPoly.box(self, _bark, Vector3(0.13, 1.4, 0.13), at + Vector3(0, 0.7, 0))
 	LowPoly.box(self, LowPoly.material("#ffbc66", 0.0, 0.9), Vector3(0.23, 0.28, 0.23), at + Vector3(0, 1.4, 0))
 	var light := OmniLight3D.new()
@@ -848,6 +869,7 @@ func set_night(amount: float) -> void:
 
 
 func _sign(at: Vector3, title: String) -> void:
+	at = WorldTerrain.snap(at)
 	LowPoly.box(self, _bark, Vector3(0.15, 1.1, 0.16), at + Vector3(0, 0.55, 0))
 	LowPoly.box(self, _bark, Vector3(1.36, 0.34, 0.12), at + Vector3(0, 1.02, 0))
 	var label := Label3D.new()
@@ -895,19 +917,29 @@ func _scatter_foliage(meshes: MeshBuilder) -> void:
 			if roll < 0.42:
 				for k in _random.randi_range(2, 5):
 					var s := _random.randf_range(0.85, 1.45)
-					var spot := Vector3(px + _random.randf_range(-0.9, 0.9), 0.0, pz + _random.randf_range(-0.9, 0.9))
-					tufts.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3(s, s * _random.randf_range(0.85, 1.3), s)), spot))
+					var gx := px + _random.randf_range(-0.9, 0.9)
+					var gz := pz + _random.randf_range(-0.9, 0.9)
+					var gy := WorldTerrain.height_at(gx, gz)
+					if WorldTerrain.slope_deg(gx, gz) <= 36.0 and gy >= -0.05:
+						tufts.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3(s, s * _random.randf_range(0.85, 1.3), s)), Vector3(gx, gy, gz)))
 				if _random.randf() < 0.35:
 					var fs := _random.randf_range(0.9, 1.35)
-					flowers.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * fs), Vector3(px, 0.0, pz)))
+					var fy0 := WorldTerrain.height_at(px, pz)
+					if WorldTerrain.slope_deg(px, pz) <= 36.0 and fy0 >= -0.05:
+						flowers.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * fs), Vector3(px, fy0, pz)))
 			elif roll < 0.64:
 				for k in _random.randi_range(1, 2):
 					var s := _random.randf_range(0.85, 1.4)
-					var spot := Vector3(px + _random.randf_range(-0.6, 0.6), 0.0, pz + _random.randf_range(-0.6, 0.6))
-					ferns.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * s), spot))
+					var fx := px + _random.randf_range(-0.6, 0.6)
+					var fz := pz + _random.randf_range(-0.6, 0.6)
+					var fy := WorldTerrain.height_at(fx, fz)
+					if WorldTerrain.slope_deg(fx, fz) <= 36.0 and fy >= -0.05:
+						ferns.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * s), Vector3(fx, fy, fz)))
 			elif roll < 0.74:
 				var s := _random.randf_range(0.68, 1.22)
-				shrubs.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * s), Vector3(px, 0.0, pz)))
+				var sy := WorldTerrain.height_at(px, pz)
+				if WorldTerrain.slope_deg(px, pz) <= 32.0 and sy >= -0.05:
+					shrubs.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU).scaled(Vector3.ONE * s), Vector3(px, sy, pz)))
 		x += step
 
 	if _use_kenney:
@@ -1012,3 +1044,34 @@ func _make_flower_mesh() -> ArrayMesh:
 		for v: Vector3 in [c, c + Vector3(sin(a1), 0.012, cos(a1)) * 0.095, c + Vector3(sin(a2), 0, cos(a2)) * 0.04]:
 			st.set_color(petal); st.add_vertex(v)
 	return st.commit()
+
+
+## Rock crags, carved rest-ledge stones, and summit cairns for future climbing plateaus.
+func _climbing_landmarks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40917
+	var cairn_rune := LowPoly.material("#69c7c2", 0.08, 0.55)
+	var cliff_mat := _rock_dark
+	for idx in WorldTerrain.CLIMB_FORMATIONS.size():
+		var f: Dictionary = WorldTerrain.CLIMB_FORMATIONS[idx]
+		var center2: Vector2 = f["center"]
+		var summit := Vector3(center2.x, float(f["summit_h"]), center2.y)
+		for k in 8:
+			var ang := float(k) * TAU / 8.0 + rng.randf_range(-0.18, 0.18)
+			var base_r := lerpf(float(f["shelf_top"]), float(f["shelf_base"]), 0.62)
+			var bx := center2.x + cos(ang) * base_r
+			var bz := center2.y + sin(ang) * base_r
+			_rock_model(Vector3(bx, 0, bz), Vector3(rng.randf_range(2.6, 3.8), rng.randf_range(1.6, 2.6), rng.randf_range(2.4, 3.4)), cliff_mat, ang)
+		for k in 6:
+			var ang := float(k) * TAU / 6.0 + 0.35 + rng.randf_range(-0.15, 0.15)
+			var ledge_r := lerpf(float(f["summit_top"]), float(f["summit_base"]), 0.55)
+			var lx := center2.x + cos(ang) * ledge_r
+			var lz := center2.y + sin(ang) * ledge_r
+			_rock_model(Vector3(lx, float(f["shelf_h"]), lz), Vector3(rng.randf_range(2.0, 3.0), rng.randf_range(1.8, 2.7), rng.randf_range(2.0, 2.8)), _rock, ang, false)
+		LowPoly.box(self, cliff_mat, Vector3(1.1, 0.42, 1.1), summit + Vector3(0, 0.21, 0))
+		LowPoly.box(self, _rock, Vector3(0.68, 1.35, 0.68), summit + Vector3(0, 1.05, 0), Vector3(0, idx * 22.0, 0))
+		LowPoly.box(self, cairn_rune, Vector3(0.24, 0.24, 0.72), summit + Vector3(0, 1.28, 0), Vector3(0, idx * 22.0, 45))
+		var deposit_kind := "crystal" if idx % 2 == 0 else "iron"
+		_deposit(deposit_kind, summit + Vector3(1.9, 0.0, 1.2), 40 + idx, false)
+		var foot := WorldTerrain.snap(Vector3(center2.x, 0.0, center2.y + float(f["shelf_base"]) + 1.8))
+		_sign(foot, "%s (Escalada em breve) / %s (Climbing soon)" % [f["name_pt"], f["name_en"]])

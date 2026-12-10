@@ -7,6 +7,7 @@ extends Node3D
 ## "npc_spots" group (meta "role"), ready for the NPCs to be placed later.
 
 const KIT := "res://assets/third_party/quaternius-village/"
+const GameData = preload("res://scripts/game/game_data.gd")
 const Stylized = preload("res://scripts/world/stylized_nature.gd")
 const NATURE := "res://assets/third_party/quaternius-nature/"
 const LowPoly = preload("res://scripts/core/low_poly.gd")
@@ -411,8 +412,11 @@ func _outskirts() -> void:
 			continue
 		var radius := _rng.randf_range(24.0, 28.0)
 		var at := Vector3(cos(angle) * radius, 0, sin(angle) * radius * 0.92)
+		at.y = WorldTerrain.height_at(GameData.VILLAGE_CENTER.x + at.x, GameData.VILLAGE_CENTER.z + at.z) - GameData.VILLAGE_CENTER.y
 		var kind: String = kinds[_rng.randi() % kinds.size()]
 		_plant(kind, at, _rng.randf_range(6.0, 8.5), true)
 		_collider(self, at + Vector3(0, 1.0, 0), Vector3(0.8, 2.0, 0.8))
 		if _rng.randf() < 0.6:
-			_plant("Bush_Common", at + Vector3(_rng.randf_range(-1.8, 1.8), 0, _rng.randf_range(-1.8, 1.8)), 0.9, false)
+			var bush_at := at + Vector3(_rng.randf_range(-1.8, 1.8), 0, _rng.randf_range(-1.8, 1.8))
+			bush_at.y = WorldTerrain.height_at(GameData.VILLAGE_CENTER.x + bush_at.x, GameData.VILLAGE_CENTER.z + bush_at.z) - GameData.VILLAGE_CENTER.y
+			_plant("Bush_Common", bush_at, 0.9, false)

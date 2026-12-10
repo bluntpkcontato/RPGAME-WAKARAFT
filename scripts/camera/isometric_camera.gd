@@ -406,7 +406,8 @@ func _apply_rig_transform(delta := 0.016) -> void:
 		var pull_rate := 24.0 if desired_dist < _current_action_dist else 8.0
 		_current_action_dist = lerpf(_current_action_dist, desired_dist, 1.0 - exp(-delta * pull_rate))
 		var cam_pos := pivot + back_dir * _current_action_dist
-		cam_pos.y = maxf(cam_pos.y, 0.45)
+		var terrain_cam_y := WorldTerrain.height_at(cam_pos.x, cam_pos.z)
+		cam_pos.y = maxf(cam_pos.y, maxf(_focus_position.y + 0.45, terrain_cam_y + 0.85))
 		global_position = cam_pos
 		if pivot.distance_squared_to(cam_pos) > 0.001:
 			look_at(pivot, Vector3.UP)

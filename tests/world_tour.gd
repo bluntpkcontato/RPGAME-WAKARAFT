@@ -19,6 +19,8 @@ const SPOTS := {
 	"12_wild_north": Vector3(-40, 0.05, 70),
 	"13_wild_south": Vector3(-60, 0.05, -110),
 	"14_wild_far": Vector3(130, 0.05, 20),
+	"15_village_hill": Vector3(-172, 0.05, 4),
+	"16_wind_spire": Vector3(-138, 0.05, -74),
 }
 
 var _out := ""
@@ -60,7 +62,7 @@ func _initialize() -> void:
 			var at: Vector3 = entry[1]
 			spots["p%02d_%s" % [spots.size(), entry[0]]] = at + Vector3(2.5, 0.05, 4.0)
 	for spot: String in spots:
-		player.global_position = spots[spot]
+		player.global_position = WorldTerrain.snap(spots[spot], 0.08)
 		(player as CharacterBody3D).velocity = Vector3.ZERO
 		player.call("reset_physics_interpolation")
 		current_scene.get_node("CameraRig").call("set_target", player, true)

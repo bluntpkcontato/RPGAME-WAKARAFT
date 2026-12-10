@@ -140,7 +140,7 @@ func _run() -> void:
 		await _shot("%s_%s" % [_hero, work[2]], true)
 		await create_timer(0.6).timeout
 
-	# Dodge: a roll is a somersault (the sprite turns around its middle),
+	# Dodge: a roll is a somersault driven by the distance travelled,
 	# a blink just shows the pose.
 	var rolls: bool = sprite_hero.call("has_method", "spinning") and _hero != "runa"
 	avatar.play_action("dodge_roll" if rolls else "dodge_blink")
@@ -150,7 +150,9 @@ func _run() -> void:
 		tilts.append(rad_to_deg(sprite.global_basis.y.angle_to(_cam.global_basis.y)))
 		await _shot(_hero + "_esquiva_%d" % i, true)
 	if rolls:
-		_check(tilts.max() > 60.0, "dodge roll spins the sprite (max tilt %.0f deg)" % tilts.max())
+		# The roll turns as far as the hero travels (tests/roll_capture.gd films a
+		# real one): played in place it must not spin.
+		_check(tilts.max() < 30.0, "a roll in place barely spins (max tilt %.0f deg)" % tilts.max())
 	await create_timer(0.5).timeout
 	_check(sprite.global_basis.y.angle_to(_cam.global_basis.y) < 0.01, "sprite faces the camera again after the dodge")
 	if _hero == "druid":

@@ -247,9 +247,10 @@ func _update_placement() -> void:
 		target = mouse
 	target.x = snappedf(target.x, GRID)
 	target.z = snappedf(target.z, GRID)
-	target.y = 0.0
+	target.y = WorldTerrain.height_at(target.x, target.z)
 	if kind == "wall":
 		target = _snap_wall(target)
+		target.y = WorldTerrain.height_at(target.x, target.z)
 	place_position = target
 	problem = str(_director.call("placement_problem", kind, place_position, yaw, _player.global_position))
 
@@ -271,13 +272,22 @@ func _mouse_point() -> Variant:
 	var mouse := get_viewport().get_mouse_position()
 	var from := camera.project_ray_origin(mouse)
 	var dir := camera.project_ray_normal(mouse)
-	if absf(dir.y) < 0.001:
-		return null
-	var point := from + dir * (-from.y / dir.y)
+	var point: Vector3
+	var query := PhysicsRayQueryParameters3D.create(from, from + dir * 140.0, 1)
+	if _player != null:
+		query.exclude = [_player.get_rid()]
+	var hit := camera.get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		point = hit["position"]
+	else:
+		if absf(dir.y) < 0.001:
+			return null
+		point = from + dir * ((_player.global_position.y - from.y) / dir.y)
 	var offset := point - _player.global_position
 	offset.y = 0.0
 	if offset.length() > GameData.BUILD_REACH - 0.3:
 		point = _player.global_position + offset.normalized() * (GameData.BUILD_REACH - 0.3)
+	point.y = WorldTerrain.height_at(point.x, point.z)
 	return point
 
 
@@ -364,7 +374,7 @@ func _update_rings(tier: int) -> void:
 		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ring.scale = Vector3(1, 0.25, 1)
 		_rings.add_child(ring)
-		ring.global_position = Vector3(spot.x, 0.05, spot.z)
+		ring.global_position = WorldTerrain.snap(spot, 0.05)
 
 
 func _clear_rings() -> void:

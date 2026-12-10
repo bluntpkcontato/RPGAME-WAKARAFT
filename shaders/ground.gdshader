@@ -17,6 +17,7 @@ uniform vec2 cloud_wind = vec2(1.1, 0.45);
 uniform vec2 pond_center = vec2(105.0, 52.0);
 
 varying vec3 world_pos;
+varying vec3 world_normal;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -31,6 +32,7 @@ float noise(vec2 p) {
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
@@ -62,16 +64,32 @@ void fragment() {
 	leaf_local -= vec2(hash(leaf_cell + 3.2), hash(leaf_cell + 21.4)) * 0.42 - 0.21;
 	leaf_local.x += leaf_local.y * (leaf_seed * 1.45 - 0.70);
 	float leaf = (1.0 - smoothstep(0.12, 0.24, length(leaf_local * vec2(1.42, 2.35)))) * step(0.93, leaf_seed) * (1.0 - ridge);
-	col = mix(col, grass_dry.rgb * 1.17, leaf * 0.31);
+	float slope = 1.0 - clamp(world_normal.y, 0.0, 1.0);
+	float hill_shade = smoothstep(0.035, 0.16, slope);
+	float cliff = smoothstep(0.10, 0.26, slope + (n - 0.5) * 0.06);
+	col = mix(col, grass_dry.rgb * 1.17, leaf * 0.31 * (1.0 - cliff));
+	// Sunlit hillside warmth vs cool shadow slope (makes hills pop cleanly in isometric view).
+	float aspect = dot(world_normal.xz, normalize(vec2(0.65, 0.55)));
+	col *= mix(0.84, 1.18, smoothstep(-0.45, 0.45, aspect) * hill_shade + (1.0 - hill_shade) * 0.45);
 	// Wet, darker sand ring around the pond.
 	float pond_d = length((p - pond_center) / vec2(7.48, 6.95)) * 7.2;
 	float pond_bank = 1.0 - smoothstep(7.0, 10.5 + n * 1.6, pond_d);
 	col = mix(col, riverbank.rgb * mix(0.62, 0.95, n), pond_bank * 0.85);
-	// Tiny wildflower specks scattered in the grass.
+	// Exposed cliff rock & mountain strata on steep slopes and climbing faces.
+	float strata = noise(vec2(world_pos.y * 2.6 + n * 1.5, p.x * 0.14 + p.y * 0.14));
+	vec3 cliff_col = mix(vec3(0.23, 0.22, 0.25), vec3(0.42, 0.39, 0.35), strata) * mix(0.84, 1.14, moss);
+	col = mix(col, cliff_col, cliff * 0.94);
+	// High altitude granite crags and deep slate mountain crests framing the horizon.
+	float alpine = smoothstep(4.5, 13.0, world_pos.y + n * 2.2);
+	vec3 granite = mix(vec3(0.22, 0.24, 0.29), vec3(0.36, 0.38, 0.41), n) * mix(0.86, 1.12, strata);
+	col = mix(col, granite, alpine * 0.72);
+	float ridge_shadow = smoothstep(9.0, 21.0, world_pos.y + n * 2.5) * smoothstep(0.10, 0.45, slope);
+	col = mix(col, vec3(0.18, 0.20, 0.25), ridge_shadow * 0.42);
+	// Tiny wildflower specks scattered in gentle grassy valleys.
 	vec2 bloom_cell = floor(p * 3.3);
 	float bloom_seed = hash(bloom_cell + 41.7);
 	vec2 bloom_local = fract(p * 3.3) - 0.5 - (vec2(hash(bloom_cell + 5.1), hash(bloom_cell + 9.7)) - 0.5) * 0.5;
-	float bloom = (1.0 - smoothstep(0.06, 0.13, length(bloom_local))) * step(0.972, bloom_seed) * (1.0 - ridge) * (1.0 - damp_bank) * (1.0 - highland);
+	float bloom = (1.0 - smoothstep(0.06, 0.13, length(bloom_local))) * step(0.972, bloom_seed) * (1.0 - ridge) * (1.0 - damp_bank) * (1.0 - highland) * (1.0 - cliff);
 	vec3 bloom_col = hash(bloom_cell + 2.3) > 0.5 ? vec3(0.96, 0.86, 0.42) : (hash(bloom_cell + 7.9) > 0.5 ? vec3(0.95, 0.94, 0.88) : vec3(0.74, 0.58, 0.9));
 	col = mix(col, bloom_col, bloom * 0.8);
 	// Cloud shadows.

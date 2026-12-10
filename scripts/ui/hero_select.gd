@@ -43,7 +43,7 @@ const HEROES := [
 		"role": "Linha de frente, proteção e construção / Front line, protection and building",
 		"lore": "Ferreiro de uma aldeia que o Ermo engoliu numa única noite, Haldor ergueu o escudo de ferro e nunca mais o baixou. Onde ele finca as estacas nasce um refúgio, e enquanto ele estiver de pé a fogueira não se apaga. Fala pouco, ri alto e é sempre o último a dormir. / A smith from a village the Wilds swallowed in a single night, Haldor raised his iron shield and never lowered it again. Where he drives his stakes a refuge grows, and while he stands the hearth fire does not go out. He speaks little, laughs loud and is always the last to sleep.",
 		"basic": "Três golpes de espada em arco; o último empurra. / Three sword strikes in an arc; the last one knocks back.",
-		"dodge": "Investida com o escudo: avança %s. / Shield dash: charge %s forward.",
+		"dodge": "Rolamento com escudo: rola %s para a frente. / Shield roll: tumble %s forward.",
 		"special": "Provoca os inimigos próximos, causa dano e dá guarda. / Taunts nearby enemies, deals damage and grants guard.",
 	},
 	{

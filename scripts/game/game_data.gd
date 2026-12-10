@@ -132,6 +132,11 @@ const RESOURCES := {
 	"goblin_ear": {"name": "Orelha de Goblin / Goblin Ear", "color": Color("#7fb04a"), "drop": true},
 	"goblin_fang": {"name": "Presa de Goblin / Goblin Fang", "color": Color("#e6dcc0"), "drop": true},
 	"troll_goo": {"name": "Meleca de Troll / Troll Goo", "color": Color("#9be04a"), "drop": true},
+	"slime_gel": {"name": "Geleia de Gosma / Slime Gel", "color": Color("#8fd45a"), "drop": true},
+	"slime_core": {"name": "Núcleo de Gosma / Slime Core", "color": Color("#d8e86a"), "drop": true},
+	"bone_dust": {"name": "Pó de Osso / Bone Dust", "color": Color("#e8e0c8"), "drop": true},
+	"soul_ember": {"name": "Brasa de Alma / Soul Ember", "color": Color("#6ff0b8"), "drop": true},
+	"cursed_page": {"name": "Página Amaldiçoada / Cursed Page", "color": Color("#8a5cc7"), "drop": true},
 	# Food (G eats the best fit). Fished, foraged, or cooked at a spit.
 	"raw_fish": {"name": "Peixe Cru / Raw Fish", "color": Color("#8fb4c8"), "food": true},
 	"mushroom": {"name": "Cogumelo / Mushroom", "color": Color("#c9a07a"), "food": true},
@@ -161,11 +166,11 @@ const MAP_LANDMARKS := {
 	"Bosque / Grove": Vector3(13, 0, 34),
 	"Caverna / Cave": Vector3(39, 0, -25),
 	"Pomar / Orchard": Vector3(-105, 0, 4),
-	"Vigia / Lookout": Vector3(105, 0, -92),
+	"Vigia / Lookout": Vector3(105, 4.5, -92),
 	"Mirante / Lookout": Vector3(32, 0, 21),
-	"Ruínas / Ruins": Vector3(28, 0, 107),
+	"Ruínas / Ruins": Vector3(28, 2.8, 107),
 	"Lagoa / Pond": Vector3(104, 0, 51),
-	"Vila / Village": Vector3(-196, 0, 4),
+	"Vila / Village": Vector3(-196, 2.6, 4),
 }
 
 ## Playable world rectangle on X/Z (walls sit just outside). The west strip
@@ -174,7 +179,7 @@ const WORLD_MIN := Vector2(-240, -150)
 const WORLD_MAX := Vector2(160, 150)
 ## Legacy symmetric extents of the original map (east/north/south unchanged).
 const WORLD_HALF_EXTENTS := Vector2(160, 150)
-const VILLAGE_CENTER := Vector3(-196, 0, 4)
+const VILLAGE_CENTER := Vector3(-196, 2.6, 4)
 
 
 ## True when `flat` (x, z) lies inside the world shrunk by `margin` metres.
@@ -185,7 +190,7 @@ const FRUIT_HUNGER := 26.0
 const HUNGER_DRAIN := 0.18
 const HUNGER_LOW := 25.0
 
-const WAYSTONE_CENTER := Vector3(28, 0, 118.8)
+const WAYSTONE_CENTER := Vector3(28, 2.8, 118.8)
 
 const WILD_ENCOUNTERS := [
 	{"kind": "wolf", "pos": Vector3(6, 0, 28), "at_night": false},
@@ -205,6 +210,14 @@ const WILD_ENCOUNTERS := [
 	{"kind": "spider", "pos": Vector3(51, 0, 125), "at_night": true},
 	{"kind": "wolf", "pos": Vector3(88, 0, 49), "at_night": false},
 	{"kind": "goblin", "pos": Vector3(113, 0, -102), "at_night": true},
+	# Orchard slimes ooze around the clearing by day.
+	{"kind": "slime", "pos": Vector3(12, 0, 34), "at_night": false},
+	{"kind": "slime", "pos": Vector3(-26, 0, -22), "at_night": false},
+	{"kind": "slime", "pos": Vector3(36, 0, -30), "at_night": false},
+	# Skeleton mages haunt the edge of the Waystone Ruins (28, 0, 107), outside the guardian fight.
+	{"kind": "skeleton_mage", "pos": Vector3(8, 0, 94), "at_night": false},
+	{"kind": "skeleton_mage", "pos": Vector3(44, 0, 92), "at_night": true},
+	{"kind": "skeleton_mage", "pos": Vector3(-48, 0, 30), "at_night": true},
 ]
 
 # --- Creatures ---------------------------------------------------------------
@@ -249,6 +262,28 @@ const ENEMIES := {
 		"attacks": [
 			{"shape": "line", "length": 5.8, "width": 1.6, "windup": 0.7, "recover": 0.85, "damage": 24.0, "trigger": 5.2, "lunge": true, "poison": 8.0},
 			{"shape": "circle", "radius": 2.5, "windup": 0.82, "recover": 0.95, "damage": 18.0, "trigger": 2.2, "poison": 10.0},
+		],
+	},
+	# Small, weak and common (the first enemy of the day): spits acid (line,
+	# poisons) from a short distance and hops onto its target (lunge).
+	"slime": {
+		"name": "Gosma do Pomar / Orchard Slime", "health": 40.0, "speed": 2.6, "radius": 0.45,
+		"aggro": 10.0, "prefers_structures": false, "essence": 1,
+		"attacks": [
+			{"shape": "line", "length": 5.0, "width": 0.9, "windup": 0.75, "recover": 0.8, "damage": 9.0, "trigger": 4.6, "poison": 4.0, "fx": "acid_spit"},
+			{"shape": "line", "length": 3.6, "width": 1.4, "windup": 0.6, "recover": 0.9, "damage": 13.0, "trigger": 3.3, "lunge": true},
+		],
+	},
+	# Ranged caster: keeps keep_distance from its target, hurls a soul-fire bolt
+	# (line) and opens a grave under the target (circle ahead, poisons). "fx"
+	# picks the spell effect in enemy._rpc_spell_fx. Lives near the Waystone
+	# Ruins and comes through the rifts from the second night.
+	"skeleton_mage": {
+		"name": "Mago Esqueleto / Skeleton Mage", "health": 70.0, "speed": 3.3, "radius": 0.5,
+		"aggro": 16.0, "prefers_structures": false, "essence": 2, "keep_distance": 5.5,
+		"attacks": [
+			{"shape": "line", "length": 9.5, "width": 1.3, "windup": 0.9, "recover": 0.7, "damage": 19.0, "trigger": 8.5, "fx": "soul_bolt"},
+			{"shape": "circle", "radius": 2.1, "offset": 5.0, "windup": 1.15, "recover": 0.9, "damage": 15.0, "trigger": 7.0, "poison": 7.0, "fx": "grave_burst"},
 		],
 	},
 	"troll": {
@@ -400,7 +435,7 @@ const DAYS := [
 			{"type": "build", "kind": "wall", "count": 2, "text": "Erga 2 paliçadas (B) / Raise 2 palisades (B)"},
 			{"type": "survive", "text": "Sobreviva à noite / Survive the night"},
 		],
-		"wave": {"wolf": 4, "goblin": 3},
+		"wave": {"wolf": 4, "goblin": 3, "slime": 3},
 	},
 	{
 		"title": "Dia 2 — O Refúgio / Day 2 — The Refuge",
@@ -411,7 +446,7 @@ const DAYS := [
 			{"type": "craft", "count": 1, "text": "Fabrique um equipamento / Craft a piece of gear"},
 			{"type": "survive", "text": "Sobreviva à noite / Survive the night"},
 		],
-		"wave": {"wolf": 5, "goblin": 4, "spider": 3},
+		"wave": {"wolf": 5, "goblin": 4, "spider": 3, "skeleton_mage": 1},
 	},
 	{
 		"title": "Dia 3 — O Troll das Fendas / Day 3 — The Rift Troll",
@@ -420,11 +455,11 @@ const DAYS := [
 			{"type": "repair", "text": "Repare as estruturas / Repair damaged structures"},
 			{"type": "boss", "text": "Derrote o Troll das Fendas / Defeat the Rift Troll"},
 		],
-		"wave": {"troll": 1, "wolf": 4, "goblin": 3, "spider": 2},
+		"wave": {"troll": 1, "wolf": 4, "goblin": 3, "spider": 2, "skeleton_mage": 2},
 	},
 ]
 # Endless nights after the plan: scaled from the last wave.
-const ENDLESS_WAVE := {"wolf": 5, "goblin": 4, "spider": 3}
+const ENDLESS_WAVE := {"wolf": 5, "goblin": 4, "spider": 3, "skeleton_mage": 2}
 
 # Rifts open at dusk on the edge of the clearing and spawn the night wave.
 const RIFTS: Array[Vector3] = [

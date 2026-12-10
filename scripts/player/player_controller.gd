@@ -106,6 +106,7 @@ var _dodge_time := 0.0
 var _dodge_duration := 0.26
 var _dodge_style := "roll"
 var _dodge_trail_sent := false
+var _dodge_landed := false
 var _dodge_dir := Vector3.ZERO
 ## Mouse look: once the mouse moves (or clicks) the hero turns to face the cursor
 ## on the ground, walking with WASD while looking at it; touching a gamepad hands
@@ -349,6 +350,11 @@ func _physics_process(delta: float) -> void:
 
 	var vertical_speed := velocity.y
 	move_and_slide()
+	var min_terrain_y := WorldTerrain.height_at(global_position.x, global_position.z)
+	if global_position.y < min_terrain_y - 0.12:
+		global_position.y = min_terrain_y + 0.02
+		if velocity.y < 0.0:
+			velocity.y = 0.0
 	airborne = not is_on_floor()
 	if is_on_floor():
 		camera_ground_height = global_position.y
@@ -410,6 +416,10 @@ func _advance_dodge(delta: float, direction: Vector3) -> void:
 	if not _dodge_trail_sent and end >= 0.45:
 		_dodge_trail_sent = true
 		_rpc_dodge_pulse.rpc(_dodge_style, _dodge_dir)
+	# Rolls land at 86% (sprite_hero_visual.ROLL_LAND): a small shake for the owner.
+	if not _dodge_landed and end >= 0.86 and _dodge_style != "blink":
+		_dodge_landed = true
+		get_tree().call_group("game_camera", "shake", 0.16)
 	_walk = direction * move_speed * 0.72 if _dodge_time <= 0.0 else Vector3.ZERO
 
 
@@ -689,6 +699,7 @@ func _try_dodge(move_direction: Vector3) -> bool:
 	_dodge_time = _dodge_duration
 	_dodge_style = str(dodge["style"])
 	_dodge_trail_sent = false
+	_dodge_landed = false
 	_dodge_distance = float(dodge["distance"]) * _dodge_distance_mult * (0.88 if not is_on_floor() else 1.0)
 	_air_dash_used = not is_on_floor() or _jump_active
 	_invulnerable = minf(_dodge_duration * 0.83, 0.225)

@@ -6,6 +6,7 @@ extends Node3D
 ## built by tools/sprites/build_hero_atlas.py). Motion is faked by alternating
 ## poses and snapping a 1-pixel bob; real in-between frames are still to be drawn.
 
+const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const ATLAS_ROOT := "res://assets/characters/sprites/"
 const ACTIONS := ["idle", "walk", "run", "jump", "attack", "dodge_blink", "dodge_roll", "build", "mine", "chop", "craft", "eat", "sit"]
 ## When a hero has no sheet for a pose, try these before falling back to idle
@@ -31,9 +32,19 @@ const DEPTH_LIFT := 0.7
 const RUN_FPS := 9.0
 ## Walk cycle speed when an atlas has several walk frames (the druid spirits).
 const WALK_FPS := 6.0
-## A dodge roll is a somersault: the sprite turns a full circle around its middle
-## while it hops this high (m), toward the side it moves on screen.
-const ROLL_HOP := 0.28
+## A dodge roll is a somersault in three phases (fractions of the dodge time):
+## push-off crouch, a full turn around the middle of the curled body that follows
+## the same distance curve as the movement (it rolls, it does not skate) along a
+## gravity arc ROLL_HOP high, then a squash on landing with dust and a small shake.
+const ROLL_HOP := 0.14
+const ROLL_PUSH := 0.12
+const ROLL_LAND := 0.86
+## Motion blur: fading after-images of the sprite, one every GHOST_EVERY seconds.
+const GHOST_EVERY := 0.026
+const GHOST_LIFE := 0.2
+const GHOST_ALPHA := 0.7
+## After-image tint per hero (their class colour, light so it reads as speed).
+const GHOST_TINT := {"sigrid": Color("d9f7b0"), "haldor": Color("ffe08a"), "druid": Color("c8eb8c")}
 ## Which pose sheet each avatar action uses.
 const ACTION_POSE := {
 	"attack": "attack", "shoot": "attack", "cast": "attack", "special": "attack", "block": "attack",
@@ -68,6 +79,17 @@ var _soft := false
 var _action_len := 0.5
 var _spin_left := 0.0
 var _spin_total := 0.0
+var _spin_sign := 1.0
+var _landed := false
+var _roll_radius := 0.0      # half the height of the curled dodge pose (m)
+var _ghost_clock := 0.0
+var _ghosts: Array = []      # [Sprite3D, age]
+var _shadow_base := 1.0
+var _roll_from := Vector3.ZERO
+var _roll_turn := 0.0        # spin reached so far (rad), kept when the roll is blocked
+## Dodge distance of this hero's class (m), set by the avatar: the roll turns one
+## full circle over the ground it really covers.
+var roll_distance := 4.5
 
 
 func _ready() -> void:
@@ -126,7 +148,9 @@ func set_hero(id: String) -> void:
 		# Painted spirits keep their soft glow; pixel heroes keep a hard edge.
 		_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED if _soft else SpriteBase3D.ALPHA_CUT_DISCARD
 		if _shadow != null:
-			_shadow.scale = Vector3.ONE * (_cell.x / 132.0)
+			_shadow_base = _cell.x / 132.0
+			_shadow.scale = Vector3.ONE * _shadow_base
+		_roll_radius = _curled_radius()
 		_sprite.texture = null
 		_set_pose("idle")
 
@@ -137,9 +161,15 @@ func action(name: String, _step := 0, length := 0.5) -> void:
 	_action = ACTION_POSE[name]
 	_action_left = maxf(length, 0.18)
 	_action_len = _action_left
-	if name == "dodge_roll":
+	# Every hero with a roll sheet rolls, the Guardian's shield dash included.
+	if name == "dodge_roll" or (name == "dodge_dash" and _textures.has("dodge")):
 		_spin_total = _action_left
 		_spin_left = _action_left
+		_roll_from = global_position
+		_roll_turn = 0.0
+		_spin_sign = 0.0
+		_landed = false
+		_ghost_clock = 0.0
 	if name == "hit":
 		flash(Color(1, 0.35, 0.3), 1.0)
 
@@ -211,10 +241,12 @@ func _process(delta: float) -> void:
 	var base := Color.WHITE.lerp(NIGHT_TINT, _night())
 	_sprite.modulate = base.lerp(_flash_color * 1.6, clampf(_flash, 0.0, 1.0) * 0.7)
 	_shadow.visible = not airborne
+	_update_ghosts(delta)
 
 
-## Faces the sprite to the camera (a manual billboard) and, during a dodge roll,
-## spins it a full turn around its middle with a small hop.
+## Faces the sprite to the camera (a manual billboard) and plays the dodge roll:
+## push-off squash, a full turn around the middle of the curled body on a gravity
+## arc, then a landing squash with dust. Ghost copies trail it as motion blur.
 func _place(delta: float, bob: int) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var view := cam.global_basis.orthonormalized() if cam != null else Basis.IDENTITY
@@ -222,19 +254,122 @@ func _place(delta: float, bob: int) -> void:
 	if cam != null and cam.projection == Camera3D.PROJECTION_ORTHOGONAL:
 		feet += view.z * DEPTH_LIFT
 	var turned := view
+	var squash := Vector2.ONE
+	var hop := 0.0
 	if _spin_left > 0.0:
 		_spin_left -= delta
 		var t := clampf(1.0 - _spin_left / maxf(_spin_total, 0.01), 0.0, 1.0)
-		t = t * t * (3.0 - 2.0 * t)
-		var facing := -global_basis.z
-		var side := facing.dot(view.x)
-		# Clockwise on screen when moving right, counter-clockwise when moving left;
-		# straight toward/away from the camera it tumbles the way it last leaned.
-		var spin := -1.0 if side >= 0.0 else 1.0
-		turned = view.rotated(view.z, spin * TAU * t)
-		var half := _pixel * HEIGHT_PX * 0.45
-		feet += view.y * (half + sin(t * PI) * ROLL_HOP) - turned.y * half
-	_sprite.global_transform = Transform3D(turned, feet)
+		if _spin_sign == 0.0:
+			# Clockwise on screen when moving right, counter-clockwise when moving
+			# left; straight toward/away from the camera it tumbles clockwise.
+			_spin_sign = -1.0 if (-global_basis.z).dot(view.x) >= 0.0 else 1.0
+		var r := _roll_radius
+		if t < ROLL_PUSH:
+			# Push-off: crouch into the roll.
+			var k := sin(t / ROLL_PUSH * PI * 0.5)
+			squash = Vector2(1.0 + 0.14 * k, 1.0 - 0.2 * k)
+		elif t < ROLL_LAND:
+			# The body turns as far as it really travels: a free roll makes one full
+			# turn, a roll stopped by a wall or a tree stops turning with it.
+			var moved := Vector2(global_position.x - _roll_from.x, global_position.z - _roll_from.z).length()
+			var p := clampf(moved / maxf(roll_distance * 0.93, 0.5), 0.0, 1.0)
+			_roll_turn = maxf(_roll_turn, TAU * p)
+			turned = view.rotated(view.z, _spin_sign * _roll_turn)
+			# Gravity arc over the same progress: no hop without travel.
+			hop = ROLL_HOP * 4.0 * p * (1.0 - p)
+			# Rotate around the centre of the curled body, lifted by the hop.
+			feet += view.y * (r + hop) - turned.y * r
+			_ghost_clock -= delta
+			if _ghost_clock <= 0.0 and p > 0.02 and p < 0.98:
+				_ghost_clock = GHOST_EVERY
+				_spawn_ghost(Transform3D(turned, feet))
+		else:
+			if not _landed:
+				_landed = true
+				_land_impact()
+			# Landing: squash on contact, small overshoot, back to rest.
+			var v := (t - ROLL_LAND) / (1.0 - ROLL_LAND)
+			# A roll cut short settles quickly to the nearest upright angle.
+			var rest := roundf(_roll_turn / TAU) * TAU
+			if absf(rest - _roll_turn) > 0.01:
+				var settle := view.rotated(view.z, _spin_sign * lerpf(_roll_turn, rest, smoothstep(0.0, 0.6, v)))
+				var r2 := _roll_radius
+				feet += view.y * r2 - settle.y * r2
+				turned = settle
+			var k := sin(v * PI) * (1.0 - v * 0.5)
+			squash = Vector2(1.0 + 0.16 * k, 1.0 - 0.22 * k + 0.06 * sin(v * TAU) * v)
+	_sprite.global_transform = Transform3D(turned * Basis.from_scale(Vector3(squash.x, squash.y, 1.0)), feet)
+	if _shadow != null:
+		# The shadow shrinks and fades a little while the body is in the air.
+		_shadow.scale = Vector3.ONE * _shadow_base * (1.0 - 0.3 * hop / ROLL_HOP)
+
+
+## Dust where the roll lands (every peer sees it; the shake is the owner's, in
+## player_controller).
+func _land_impact() -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	PixelFx.emit(scene, global_position + Vector3(0, 0.06, 0), "land_dust")
+	PixelFx.emit(scene, global_position + Vector3(0, 0.1, 0), "dodge")
+
+
+## One after-image: a copy of the current frame left where the sprite is now,
+## lightened with the hero's tint, fading out over GHOST_LIFE.
+func _spawn_ghost(at: Transform3D) -> void:
+	if _sprite.texture == null:
+		return
+	var ghost := Sprite3D.new()
+	ghost.top_level = true
+	ghost.texture = _sprite.texture
+	ghost.hframes = _sprite.hframes
+	ghost.vframes = _sprite.vframes
+	ghost.frame = _sprite.frame
+	ghost.pixel_size = _sprite.pixel_size
+	ghost.offset = _sprite.offset
+	ghost.centered = true
+	ghost.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	ghost.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	ghost.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	ghost.shaded = false
+	ghost.double_sided = true
+	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ghost.render_priority = -1
+	var tint: Color = GHOST_TINT.get(hero, Color(1, 0.95, 0.85))
+	ghost.modulate = Color(tint.r, tint.g, tint.b, GHOST_ALPHA)
+	add_child(ghost)
+	# A hair behind the hero so the real sprite always draws on top.
+	ghost.global_transform = Transform3D(at.basis, at.origin - at.basis.z * 0.02)
+	_ghosts.append([ghost, 0.0])
+
+
+func _update_ghosts(delta: float) -> void:
+	for i in range(_ghosts.size() - 1, -1, -1):
+		var entry: Array = _ghosts[i]
+		entry[1] = float(entry[1]) + delta
+		var ghost := entry[0] as Sprite3D
+		var left := 1.0 - float(entry[1]) / GHOST_LIFE
+		if left <= 0.0 or not is_instance_valid(ghost):
+			if is_instance_valid(ghost):
+				ghost.queue_free()
+			_ghosts.remove_at(i)
+			continue
+		ghost.modulate.a = GHOST_ALPHA * left * left
+
+
+## Half the height of the curled roll pose (front column), the radius it turns on.
+func _curled_radius() -> float:
+	var fallback := _pixel * HEIGHT_PX * 0.45
+	var tex: Texture2D = _textures.get("dodge")
+	if tex == null:
+		return fallback
+	var image := tex.get_image()
+	if image == null or image.is_empty():
+		return fallback
+	if image.is_compressed():
+		image.decompress()
+	var used := image.get_region(Rect2i(0, 0, int(_cell.x), int(_cell.y))).get_used_rect()
+	return fallback if used.size.y <= 0 else used.size.y * 0.5 * _pixel
 
 
 func spinning() -> bool:

@@ -1,0 +1,28 @@
+{
+ "hero": "slime",
+ "cell": [
+  132,
+  96
+ ],
+ "baseline": 88,
+ "height_px": 34,
+ "soft": false,
+ "actions": [
+  "attack",
+  "idle",
+  "jump",
+  "walk"
+ ],
+ "sequences": {
+  "calm": [
+   1,
+   2
+  ]
+ },
+ "rows": {
+  "attack": 1,
+  "idle": 3,
+  "jump": 1,
+  "walk": 1
+ }
+}
