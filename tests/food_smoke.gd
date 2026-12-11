@@ -97,6 +97,39 @@ func _initialize() -> void:
 		node.rpc_id(1, "request_harvest")
 		await _frames(3)
 		_check(int(stash.get(pair[1], 0)) > before, "%s can be gathered" % pair[1])
+	# Gathered food shows in the backpack (Tab) and is eaten from there.
+	var game_hud: Control = current_scene.find_child("GameHud", true, false)
+	var bag: Control = game_hud.get_node_or_null("Inventory") if game_hud != null else null
+	_check(bag != null, "the backpack panel exists")
+	if bag != null:
+		stash["honey"] = 3
+		stash["mushroom"] = 0
+		me["hunger"] = 50.0
+		bag.call("open_for", player, director)
+		await _frames(3)
+		var slots: Array = (bag.get("_grid") as GridContainer).get_children().filter(func(c: Node) -> bool: return not c.is_queued_for_deletion())
+		var honey_slot: Button = null
+		for slot: Button in slots:
+			if slot.tooltip_text.to_lower().contains("mel"):
+				honey_slot = slot
+		_check(honey_slot != null, "honey is listed in the backpack")
+		_check(not slots.any(func(s: Button) -> bool: return s.tooltip_text.to_lower().contains("cogumelo")), "food with zero count is not listed")
+		if honey_slot != null:
+			honey_slot.pressed.emit()
+			await _frames(2)
+			_check(str(bag.get("_detail_name").text).to_lower().contains("mel") and str(bag.get("_detail_desc").text).contains("Vida +18"), "the honey detail shows hunger and health it restores")
+			player.set("health", float(player.get("max_health")) - 30.0)
+			var hp_before := float(player.get("health"))
+			(bag.get("_detail_action") as Button).pressed.emit()
+			await _frames(4)
+			_check(int(stash["honey"]) == 2 and is_equal_approx(float(me["hunger"]), 72.0), "eating honey from the backpack spends one and fills 22 hunger")
+			_check(float(player.get("health")) > hp_before, "honey heals the hero")
+		bag.call("close_inventory")
+	# A full stash says what did not fit instead of silently dropping it.
+	stash["honey"] = int(director.call("stash_cap"))
+	var honey_full := int(stash["honey"])
+	director.call("add_resource", "honey", 1, player.global_position)
+	_check(int(stash["honey"]) == honey_full, "a full stash keeps its cap")
 	# First aid: venom, antidote, bandage.
 	_teleport(player, Vector3(0, 0.05, 6))
 	await _frames(4)

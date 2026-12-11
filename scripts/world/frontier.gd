@@ -27,6 +27,7 @@ var _use_rocks := false
 ## Separate stream for rock shape/yaw so the shared `_random` sequence (and
 ## with it every named resource position) stays exactly as before.
 var _rock_rng := RandomNumberGenerator.new()
+var _rock_hulls := {} # Mesh -> hull points of the unscaled rock
 var _bark := LowPoly.material("#614431")
 var _bridge_wood := LowPoly.material("#8a694d")
 var _moss := LowPoly.material("#626b4e")
@@ -72,9 +73,10 @@ func _ready() -> void:
 		_apple_mesh = _nature.get_mesh("apple.glb", 1.15, "raw")
 	else:
 		_trees = [meshes.build(&"Oak", 112, Color("#648847")), meshes.build(&"PineHigh", 31, Color("#456e54")), meshes.build(&"PineShort", 18, Color("#678657"))]
-	_trail(PackedVector3Array([Vector3(-13, 0.025, 4), Vector3(-24, 0.025, 7), Vector3(-35, 0.025, 5), Vector3(-45, 0.025, 4), Vector3(-58, 0.025, 7)]))
+	_trail(PackedVector3Array([Vector3(-2, 0.025, 2), Vector3(-13, 0.025, 4), Vector3(-24, 0.025, 7), Vector3(-35, 0.025, 5), Vector3(-45, 0.025, 4), Vector3(-58, 0.025, 7)]))
 	_trail(PackedVector3Array([Vector3(3, 0.025, 16), Vector3(10, 0.025, 26), Vector3(8, 0.025, 38), Vector3(18, 0.025, 51)]))
 	_trail(PackedVector3Array([Vector3(1, 0.025, -15), Vector3(12, 0.025, -20), Vector3(26, 0.025, -22), Vector3(39, 0.025, -24)]))
+	_trail(PackedVector3Array([Vector3(2, 0.025, -1), Vector3(10, 0.025, -3), Vector3(17, 0.025, -5)]))
 	_river()
 	_cave()
 	_grove()
@@ -91,6 +93,7 @@ func _ready() -> void:
 	add_child(wilds)
 	_food_places(wilds)
 	_climbing_landmarks()
+	_dress_trails()
 
 
 func _trail(points: PackedVector3Array, custom_widths := PackedFloat32Array()) -> void:
@@ -100,8 +103,8 @@ func _trail(points: PackedVector3Array, custom_widths := PackedFloat32Array()) -
 	if widths.size() != points.size():
 		widths = PackedFloat32Array()
 		for i in points.size():
-			widths.append(1.6 + 0.25 * sin(i * 1.3))
-	var sub := WorldTerrain.subdivide_trail(points, widths, 2.0)
+			widths.append(2.05 + 0.18 * sin(i * 1.3))
+	var sub := WorldTerrain.subdivide_trail(points, widths, 1.25)
 	trail.centerline = PackedVector3Array(sub["points"])
 	trail.half_widths = PackedFloat32Array(sub["widths"])
 	var mat := ShaderMaterial.new()
@@ -109,6 +112,66 @@ func _trail(points: PackedVector3Array, custom_widths := PackedFloat32Array()) -
 	trail.material_override = mat
 	trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(trail)
+
+
+## Low roadside border stones and fork lanterns so every trail leads the eye
+## clearly across meadows, hills and woods, day and night (own RNG, zero
+## collision overhead).
+func _dress_trails() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77421
+	var stones: Array[Transform3D] = []
+	for route: PackedVector3Array in _routes:
+		if route.size() < 2:
+			continue
+		var accum := 3.0
+		for i in route.size() - 1:
+			var a := route[i]
+			var b := route[i + 1]
+			var seg := Vector3(b.x - a.x, 0.0, b.z - a.z)
+			var length := seg.length()
+			if length < 0.5:
+				continue
+			var dir := seg / length
+			var side := dir.cross(Vector3.UP).normalized()
+			var d := accum
+			while d < length:
+				var p := a.lerp(b, d / length)
+				# Skip river bridges and the village plaza.
+				if absf(p.x + 45.0) > 6.5 and p.distance_to(Data.VILLAGE_CENTER) > 18.0:
+					for sign: float in [-1.0, 1.0]:
+						if rng.randf() < 0.58:
+							var edge := p + side * sign * rng.randf_range(2.15, 2.55) + dir * rng.randf_range(-0.6, 0.6)
+							var snapped := WorldTerrain.snap(edge, 0.04)
+							var sx := rng.randf_range(0.24, 0.44)
+							var sy := rng.randf_range(0.11, 0.20)
+							var sz := rng.randf_range(0.22, 0.38)
+							stones.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sx, sy, sz)), snapped))
+				d += 5.5
+			accum = d - length
+	if not stones.is_empty():
+		var curb_mesh := BoxMesh.new()
+		curb_mesh.size = Vector3.ONE
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = curb_mesh
+		mm.instance_count = stones.size()
+		for i in stones.size():
+			mm.set_instance_transform(i, stones[i])
+		var inst := MultiMeshInstance3D.new()
+		inst.name = "TrailBorderStones"
+		inst.multimesh = mm
+		inst.material_override = LowPoly.material("#a8a294")
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(inst)
+	# Warm waypost lanterns at major forks and river approaches.
+	for fork: Vector3 in [
+		Vector3(-24, 0, 9.6), Vector3(-37.5, 0, 6.4), Vector3(-52.5, 0, 6.6),
+		Vector3(-77, 0, 4.6), Vector3(11.5, 0, 29.0), Vector3(16.5, 0, 52.5),
+		Vector3(21.5, 0, 89.0), Vector3(26.0, 0, -19.5), Vector3(54.0, 0, -53.2),
+		Vector3(64.0, 0, 9.6), Vector3(93.5, 0, 77.5),
+	]:
+		_lantern(fork)
 
 
 func map_routes() -> Array[PackedVector3Array]:
@@ -121,16 +184,18 @@ func _river() -> void:
 	# Reserve the original glint draws so existing seeded trees keep their positions.
 	for i in 135:
 		_random.randf()
-	# The river has crossings in each travel band.
-	for span: Vector2 in [Vector2(-150, -78), Vector2(-74, 2), Vector2(6, 30), Vector2(34, 94), Vector2(98, 150)]:
-		_collision(Vector3(-45, 1.1, (span.x + span.y) * 0.5), Vector3(8, 2.2, span.y - span.x))
+	# The river has crossings in each travel band; spans meet bridge railings with no gap.
+	for span: Vector2 in [Vector2(-150, -77.7), Vector2(-74.3, 2.3), Vector2(5.7, 30.3), Vector2(33.7, 94.3), Vector2(97.7, 150)]:
+		_collision(Vector3(-45, 1.5, (span.x + span.y) * 0.5), Vector3(9.2, 3.0, span.y - span.x))
 	for bridge_z: float in [-76.0, 4.0, 32.0, 96.0]:
+		# Solid bridge deck flush with plank tops (y = 0.078) so heroes walk ON the planks, never on the sunken riverbed.
+		_collision(Vector3(-45.0, -0.102, bridge_z), Vector3(11.4, 0.36, 3.48))
 		for i in 16:
 			var plank := _bark if i % 5 == 0 else _bridge_wood
 			LowPoly.box(self, plank, Vector3(0.65, 0.12, 3.45), Vector3(-50.2 + float(i) * 0.69, 0.018, bridge_z))
 		for z in [bridge_z - 1.7, bridge_z + 1.7]:
 			LowPoly.box(self, _bark, Vector3(11.3, 0.18, 0.16), Vector3(-45, 0.74, z))
-			_collision(Vector3(-45, 0.44, z), Vector3(11.3, 0.9, 0.16))
+			_collision(Vector3(-45, 0.65, z), Vector3(11.4, 1.3, 0.30))
 			for x in [-50.0, -46.7, -43.3, -40.0]:
 				LowPoly.box(self, _bark, Vector3(0.25, 1.0, 0.25), Vector3(x, 0.48, z))
 	for i in 13:
@@ -183,6 +248,7 @@ func _cave() -> void:
 	for p: Vector3 in [Vector3(35, 0, -29.5), Vector3(43.2, 0, -29.5), Vector3(34.8, 0, -43.3), Vector3(43.4, 0, -43.3)]:
 		LowPoly.box(self, _bark, Vector3(0.25, 2.65, 0.26), p + Vector3(0, 1.3, 0), Vector3(0, 0, -5 if p.x < 39 else 5))
 		LowPoly.box(self, _rock, Vector3(0.42, 0.22, 0.44), p + Vector3(0, 0.1, 0))
+		_collision(p + Vector3(0, 1.3, 0), Vector3(0.42, 2.6, 0.44))
 	for i in 26:
 		var at := Vector3(_random.randf_range(31.8, 46.3), 0.02, _random.randf_range(-46.8, -26.3))
 		var size := _random.randf_range(0.13, 0.47)
@@ -769,6 +835,8 @@ func _deposit(resource: String, at: Vector3, index: int, snap_ground := true) ->
 func _rock_form(at: Vector3, dimensions: Vector3, mat: Material, solid := false) -> void:
 	at = WorldTerrain.snap(at)
 	if _use_rocks:
+		# The rock model carries its own hull; cave walls marked solid also
+		# keep their old box, so the galleries stay sealed between rocks.
 		_rock_model(at, dimensions, mat, NAN, false)
 		if solid:
 			_collision(at + Vector3(0, 1.0, 0), Vector3(dimensions.x * 0.89, 2.0, dimensions.z * 0.94))
@@ -776,8 +844,7 @@ func _rock_form(at: Vector3, dimensions: Vector3, mat: Material, solid := false)
 	var mesh := LowPoly.loft(self, mat, [Vector4(0, 0.88, 0.88, 0), Vector4(0.34, 1, 1, 0), Vector4(0.82, 0.77, 0.69, 0.07), Vector4(1.0, 0.3, 0.46, 0.13)], 6, _random.randf_range(-PI, PI))
 	mesh.position = at
 	mesh.scale = dimensions * Vector3(0.5, 1.0, 0.5)
-	if solid:
-		_collision(at + Vector3(0, 1.0, 0), Vector3(dimensions.x * 0.89, 2.0, dimensions.z * 0.94))
+	_collision(at + Vector3(0, dimensions.y * 0.5, 0), Vector3(dimensions.x * 0.89, dimensions.y, dimensions.z * 0.94))
 
 
 ## Quaternius rock standing in for an old lofted rock form. The legacy
@@ -801,6 +868,37 @@ func _rock_model(at: Vector3, dimensions: Vector3, mat: Material, yaw := NAN, sn
 	visual.rotation.y = spin if is_nan(yaw) else yaw
 	visual.scale = dimensions * Vector3(1.08, 1.0, 1.08)
 	add_child(visual)
+	_rock_body(visual)
+
+
+## A rock you can see is a rock you bump into: heroes, enemies, arrows and
+## spells stop at a convex hull of the very mesh that is drawn, scaled like it.
+func _rock_body(visual: MeshInstance3D) -> void:
+	if visual.mesh == null:
+		return
+	var hull: PackedVector3Array = _rock_hulls.get(visual.mesh, PackedVector3Array())
+	if hull.is_empty():
+		var convex := visual.mesh.create_convex_shape(true, true) as ConvexPolygonShape3D
+		if convex == null:
+			return
+		hull = convex.points
+		_rock_hulls[visual.mesh] = hull
+	var scaled := PackedVector3Array()
+	scaled.resize(hull.size())
+	for i in hull.size():
+		scaled[i] = hull[i] * visual.scale
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = scaled
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	var body := StaticBody3D.new()
+	body.name = "RockBody"
+	body.set_meta("rock", true)
+	body.collision_mask = 0
+	body.position = visual.position
+	body.rotation = visual.rotation
+	body.add_child(col)
+	add_child(body)
 
 
 func _fade_material(color: Color) -> ShaderMaterial:
@@ -967,7 +1065,7 @@ func _ground_foliage_mat(wind: float, bend: float) -> ShaderMaterial:
 func _add_multimesh(node_name: String, mesh: Mesh, frames: Array[Transform3D], mat: Material, shadows: bool) -> void:
 	# Wider curved clumps must leave the full path walkable and readable.
 	if "Grass" in node_name or "Fern" in node_name or "Shrub" in node_name or "Flower" in node_name:
-		frames = frames.filter(func(frame: Transform3D) -> bool: return _distance_to_route(frame.origin) > 2.1)
+		frames = frames.filter(func(frame: Transform3D) -> bool: return _distance_to_route(frame.origin) > 2.55)
 	if frames.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -1070,6 +1168,7 @@ func _climbing_landmarks() -> void:
 			_rock_model(Vector3(lx, float(f["shelf_h"]), lz), Vector3(rng.randf_range(2.0, 3.0), rng.randf_range(1.8, 2.7), rng.randf_range(2.0, 2.8)), _rock, ang, false)
 		LowPoly.box(self, cliff_mat, Vector3(1.1, 0.42, 1.1), summit + Vector3(0, 0.21, 0))
 		LowPoly.box(self, _rock, Vector3(0.68, 1.35, 0.68), summit + Vector3(0, 1.05, 0), Vector3(0, idx * 22.0, 0))
+		_collision(summit + Vector3(0, 0.85, 0), Vector3(1.1, 1.7, 1.1))
 		LowPoly.box(self, cairn_rune, Vector3(0.24, 0.24, 0.72), summit + Vector3(0, 1.28, 0), Vector3(0, idx * 22.0, 45))
 		var deposit_kind := "crystal" if idx % 2 == 0 else "iron"
 		_deposit(deposit_kind, summit + Vector3(1.9, 0.0, 1.2), 40 + idx, false)

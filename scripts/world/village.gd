@@ -13,7 +13,9 @@ const NATURE := "res://assets/third_party/quaternius-nature/"
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const VillageNpc = preload("res://scripts/world/village_npc.gd")
 const VillageDog = preload("res://scripts/world/village_dog.gd")
+const WildPlaces = preload("res://scripts/world/wild_places.gd")
 const CookingSpit = preload("res://scripts/world/cooking_spit.gd")
+const ResourceNode = preload("res://scripts/world/resource_node.gd")
 const CELL := 2.0
 const WALL_H := 3.12
 
@@ -87,6 +89,22 @@ func _collider(parent: Node3D, center: Vector3, size: Vector3) -> void:
 	body.position = center
 	body.add_child(col)
 	parent.add_child(body)
+
+
+## Box collider fitted to what a placed model draws (crates and the like).
+func _fitted_collider(model: Node3D) -> void:
+	var bounds := WildPlaces._model_bounds(model, Transform3D.IDENTITY)
+	if bounds.size == Vector3.ZERO:
+		return
+	var body := StaticBody3D.new()
+	body.collision_mask = 0
+	var shape := BoxShape3D.new()
+	shape.size = (bounds.size * model.scale).max(Vector3.ONE * 0.1)
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	body.transform = Transform3D(model.basis.orthonormalized(), model.transform * bounds.get_center())
+	body.add_child(col)
+	model.get_parent().add_child(body)
 
 
 # --- Houses -----------------------------------------------------------------
@@ -251,7 +269,9 @@ func _props() -> void:
 		["Prop_Crate", Vector3(4.2, 0, -9.6), 0.9],
 	]
 	for p: Array in props:
-		_piece(p[0], p[1], p[2])
+		var prop := _piece(p[0], p[1], p[2])
+		if prop != null and String(p[0]) == "Prop_Crate":
+			_fitted_collider(prop)
 	_collider(self, Vector3(8.5, 0.75, 3.5 - 1.1), Vector3(2.0, 1.5, 4.0))
 	# Garden fence behind the elder's house.
 	for i in 5:
@@ -414,8 +434,14 @@ func _outskirts() -> void:
 		var at := Vector3(cos(angle) * radius, 0, sin(angle) * radius * 0.92)
 		at.y = WorldTerrain.height_at(GameData.VILLAGE_CENTER.x + at.x, GameData.VILLAGE_CENTER.z + at.z) - GameData.VILLAGE_CENTER.y
 		var kind: String = kinds[_rng.randi() % kinds.size()]
-		_plant(kind, at, _rng.randf_range(6.0, 8.5), true)
-		_collider(self, at + Vector3(0, 1.0, 0), Vector3(0.8, 2.0, 0.8))
+		var tree_vis := _plant(kind, at, _rng.randf_range(6.0, 8.5), true)
+		if tree_vis != null:
+			var trunk_shape := CylinderShape3D.new()
+			trunk_shape.radius = 0.42
+			trunk_shape.height = 2.0
+			ResourceNode.wrap_visual(tree_vis, "wood", "VillageTree_%02d" % k, trunk_shape, Vector3(0, 1.0, 0), 4)
+		else:
+			_collider(self, at + Vector3(0, 1.0, 0), Vector3(0.8, 2.0, 0.8))
 		if _rng.randf() < 0.6:
 			var bush_at := at + Vector3(_rng.randf_range(-1.8, 1.8), 0, _rng.randf_range(-1.8, 1.8))
 			bush_at.y = WorldTerrain.height_at(GameData.VILLAGE_CENTER.x + bush_at.x, GameData.VILLAGE_CENTER.z + bush_at.z) - GameData.VILLAGE_CENTER.y

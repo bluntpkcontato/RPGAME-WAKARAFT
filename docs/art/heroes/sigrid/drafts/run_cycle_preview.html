@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sigrid · revisão da corrida</title>
+<style>
+body{margin:0;background:#172521;color:#eceddc;font:16px system-ui;padding:24px}main{max-width:1000px;margin:auto}h1{font-size:24px}p{line-height:1.5;color:#cbd1be}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:20px 0}button,select,input{font:inherit}button,select{padding:8px;border-radius:6px;border:1px solid #73846c;background:#26382f;color:inherit}.views{display:flex;flex-wrap:wrap;gap:20px}.stage{width:384px;height:384px;max-width:85vw;max-height:85vw;position:relative;background:#415247;border:1px solid #7b8d76;overflow:hidden}.sprite{position:absolute;inset:0;background-image:url('sigrid_run_ne_cycle6_attempt_02.png');background-size:300% 200%;background-repeat:no-repeat}.small{width:96px;height:96px;image-rendering:pixelated}.guide{position:absolute;left:50%;top:0;bottom:0;border-left:1px dashed #ffffff40;pointer-events:none}.label{font-variant-numeric:tabular-nums}a{color:#e1ce91}.note{max-width:750px}
+</style>
+<main>
+<h1>Sigrid · corrida NE · seis quadros candidatos</h1>
+<p class="note">Revisão de continuidade. As poses ainda precisam de aprovação em movimento: conferir alternância das pernas, apoio, mãos, arco e estabilidade do tronco. Esta prévia não altera o jogo.</p>
+<div class="controls">
+<button id="play">Pausar</button><button id="prev">← Quadro</button><button id="next">Quadro →</button>
+<label>Velocidade <input id="fps" type="range" min="1" max="12" value="6"> <span id="rate">6</span> fps</label>
+<label>Versão <select id="version"><option value="02">Correção 2</option><option value="01">Tentativa 1</option></select></label>
+<label>Quadro <input id="frame" type="range" min="0" max="5" value="0"></label><span class="label" id="status">1 / 6</span>
+</div>
+<div class="views"><div><p>Inspeção ampliada</p><div class="stage"><div class="sprite"></div><div class="guide"></div></div></div><div><p>Leitura reduzida (célula de 96 px)</p><div class="stage small"><div class="sprite"></div></div><p>Ordem: 1 → 2 → 3 → 4 → 5 → 6 → 1</p><p><a href="sigrid_run_ne_cycle6_attempt_02.png">Abrir prancha completa</a></p></div></div>
+<p class="note">A linha central ajuda a perceber oscilações. A redução usa o enquadramento original das células, sem corrigir escala ou posição por quadro; assim eventuais saltos permanecem visíveis.</p>
+</main>
+<script>
+const sprites=[...document.querySelectorAll('.sprite')], slider=document.querySelector('#frame'), status=document.querySelector('#status');
+let frame=0, playing=true, last=performance.now();
+function draw(){for(const s of sprites)s.style.backgroundPosition=`${frame%3*50}% ${Math.floor(frame/3)*100}%`;slider.value=frame;status.textContent=`${frame+1} / 6`;}
+function pause(){playing=false;document.querySelector('#play').textContent='Reproduzir';}
+document.querySelector('#play').onclick=()=>{playing=!playing;last=performance.now();document.querySelector('#play').textContent=playing?'Pausar':'Reproduzir';};
+document.querySelector('#next').onclick=()=>{pause();frame=(frame+1)%6;draw();};
+document.querySelector('#prev').onclick=()=>{pause();frame=(frame+5)%6;draw();};
+slider.oninput=()=>{pause();frame=Number(slider.value);draw();};
+document.querySelector('#fps').oninput=e=>{document.querySelector('#rate').textContent=e.target.value;};
+document.querySelector('#version').onchange=e=>{for(const s of sprites)s.style.backgroundImage=`url('sigrid_run_ne_cycle6_attempt_${e.target.value}.png')`;};
+function tick(now){if(playing&&now-last>=1000/Number(document.querySelector('#fps').value)){frame=(frame+1)%6;last=now;draw();}requestAnimationFrame(tick);}
+draw();requestAnimationFrame(tick);
+</script>
+</html>

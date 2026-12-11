@@ -8,7 +8,7 @@ Survival RPG prototype for up to four cooperative players, built with Godot 4.7.
 
 - Clareira 3D com trilha, acampamento e floresta ao redor / 3D clearing with a dirt trail, campsite and surrounding woodland
 - Personagem com movimento relativo à câmera isométrica e colisão / Camera-relative character movement and collision
-- Câmera de cima com mouse de action RPG: o mouse fica preso, mexer para os lados gira a visão em volta do herói (ele olha e ataca para onde a visão aponta), para cima/baixo inclina de bem de cima até quase de ombro, roda aproxima; segure Alt para soltar o cursor; V alterna para a câmera de ombro / Top-down camera with action-RPG mouse: captured mouse turns the view around the hero, up/down tilts from overhead to near-shoulder, wheel zooms; hold Alt to free the cursor; V toggles the shoulder camera
+- Câmera de cima com mira livre: o cursor fica escondido dentro da janela e vira uma retícula que vai a qualquer ponto da tela; o herói olha e ataca o que estiver debaixo dela (chão, barranco, mesa, inimigo). Arraste com o botão do meio para girar (lados) e inclinar (cima/baixo) a câmera, `,` e `.` giram 45°, a roda aproxima; segure Alt para o cursor normal; V alterna para a câmera sobre o ombro (over-the-shoulder): o herói fica à esquerda, a retícula no centro, e o mouse olha para os lados e para cima (até 50°) — a flecha vai onde a retícula está, inclusive para o alto
 - Controles `W`, `A`, `S`, `D`, setas e controle / `W`, `A`, `S`, `D`, arrow keys, and gamepad controls
 
 Em `scenes/world/starter_clearing.tscn`, selecione `Woodland` no Inspector para ajustar a semente, a densidade de árvores na borda, a densidade de arbustos e as cores. Execute a cena de novo após editar os parâmetros. Os pontos principais das árvores e das rochas estão em `scripts/world/woodland.gd`.
@@ -65,6 +65,8 @@ To verify local replication, run `godot --headless --path . --script res://tests
 |---|---|---|
 | Mover / Move | `WASD` ou setas | Analógico esquerdo |
 | Atacar / Attack | `J` ou clique esquerdo (segure para combo; mira no mouse) | `X` / Quadrado |
+| Mirar | Mover o mouse: a retícula vai a qualquer ponto da tela e a flecha ou o golpe vai até ela, inclusive em cima de uma mesa ou embaixo de um barranco | Analógico direito (a mira gira em volta do herói; empurrar mais leva a mira mais longe) |
+| Câmera | Arrastar com o botão do meio (lados giram, cima/baixo inclina), `,` / `.` giram 45°, roda aproxima; `V` câmera sobre o ombro (o mouse olha em volta e para cima); clique do meio sem arrastar troca o alvo travado | — |
 | Pular / Jump | `Espaço` (segure para um salto mais alto) | `A` / X |
 | Esquiva / Dodge | `Shift` ou clique direito | `LT` / L2 |
 | Comer fruta / Eat fruit | `G` | Clique no analógico direito / R3 |
@@ -127,6 +129,8 @@ All gameplay numbers (health, damage, cooldowns, costs, building spots, nightly 
 `godot --headless --path . --script res://tests/talents_smoke.gd` confere níveis, regras da árvore, subclasse, efeitos em combate, refazer, a janela e o salvamento (com janela e uma pasta depois de `--`, salva `talents.png`). `tests/trees_smoke.gd` confere as árvores do Guardião, do Arcanista e do Druida jogando com cada classe (com pasta, salva `talents_guardian.png`, `talents_arcanist.png` e `talents_druid.png`). / Checks levels, tree rules, combat effects, respec and saving; trees_smoke covers the other three classes.
 
 `godot --headless --path . --script res://tests/save_smoke.gd` confere o salvamento automático (amanhecer, sair da sala), o identificador do jogador, renomear e mundos antigos. / Checks autosave, player ids, renames and old saves.
+
+`godot --headless --path . --script res://tests/campaign_smoke.gd` confere o estado da campanha (capítulo, missão, marcos, guardiões e núcleos): mudanças só pelo anfitrião, salvar e reabrir, mundos antigos sem campanha e dados estragados.
 
 `godot --headless --path . --script res://tests/frontier_smoke.gd` verifica construção fora da clareira, progressão de minério e armaduras, incursões opcionais e retomada do mundo. / Checks building beyond the clearing, ore and armor progression, optional raids and resuming a save.
 

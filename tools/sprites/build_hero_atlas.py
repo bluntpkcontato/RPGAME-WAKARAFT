@@ -27,9 +27,12 @@ SHEET_ORDER = [(i, False) for i in range(8)]
 # Bjorn's axe sheet: S, (wind-up), E, (E), N, NE, E, SE: only right-facing views,
 # so the left side mirrors SE/E/NE.
 CHOP_RIGHT = [(0, False), (7, True), (6, True), (5, True), (4, False), (5, False), (6, False), (7, False)]
-# Haldor's sheets repeat the right-facing views in the left-facing slots:
+# Haldor's older sheets repeat the right-facing views in the left-facing slots:
 # keep S/N and the right side, mirror the right side to make the left side.
 RIGHT_MIRRORED = [(0, False), (1, True), (2, True), (3, True), (4, False), (3, False), (2, False), (1, False)]
+# Haldor's updated idle/walk/attack sheets have true SW (slot 1) and true W (slot 2)
+# keeping sword in right hand and shield on left arm; only NW mirrors NE (slot 5).
+HALDOR_TRUE_SW_W = [(0, False), (1, False), (2, False), (5, True), (4, False), (5, False), (6, False), (7, False)]
 # One row of 8, turning clockwise: S, SE, E, NE, N, NW, W, SW.
 ROW_CLOCKWISE = [(0, False), (7, False), (6, False), (5, False), (4, False), (3, False), (2, False), (1, False)]
 HEROES = {
@@ -37,35 +40,31 @@ HEROES = {
              # v1 stride A, v3 passing, v2 stride B, v3 passing
              "sequences": {"run": [0, 2, 1, 2]}},
     "haldor": {"default": RIGHT_MIRRORED,
-               # v1 stride A, v3 passing (legs together), v2 stride B, v3 passing
-               "sequences": {"run": [0, 2, 1, 2]},
+               # v1 stride A, v3 passing (legs together), v2 stride B, v3 passing;
+               # dodge_roll: v1 dive entry -> v2 mid-roll somersault -> v1 low exit.
+               "sequences": {"run": [0, 2, 1, 2], "dodge_roll": [0, 1, 1, 0]},
                "actions": {
-        # attack: cell 1 is a true down-left lunge, cell 6 the clean right profile.
-        "attack": [(0, False), (1, False), (6, True), (3, True), (4, False), (3, False), (6, False), (1, True)],
+        "idle": HALDOR_TRUE_SW_W,
+        "walk": HALDOR_TRUE_SW_W,
+        "attack": HALDOR_TRUE_SW_W,
+        "dodge_roll": SHEET_ORDER,
     }},
     # Druid sheets: 1x8 strips (2000x667), clockwise, faint haze on the jump strip,
-    # green spell arcs baked into the attack (ignored when finding the feet).
+    # green spell arcs stripped from attack (ignore_green kept as safety for feet anchor).
     # The idle staff rises well above his head, so the idle height (staff included)
-    # targets 78 px to keep his body as tall as the other heroes'. All six strips
+    # targets 74 px to keep his body as tall as the other heroes'. All strips
     # share one drawing scale (hair blob area matches within ~10%).
     "druid": {"default": ROW_CLOCKWISE, "actions": {"build": SHEET_ORDER, "mine": SHEET_ORDER, "chop": CHOP_RIGHT}, "layout": "row", "alpha_floor": 64,
               "ignore_green": True, "target_h": 74, "cell": (132, 112, 104),
               "match_area": True, "layouts": {"build": "grid_blobs", "mine": "grid_blobs", "chop": "grid_blobs"}},
-    # Sigrid (Ranger): 4x2 grids already in S, SW, W, NW, N, NE, E, SE order, true
-    # alpha with a faint glow around each figure (grey on the run sheet, brown on
-    # the others) that the alpha floor and haze filter drop. Two walk strides.
-    # Attack, three 2000x1333 sheets (canvas_norm keeps her size):
-    #   v1 bow drawn, aiming: front aiming right, 3/4 right, right, back-left, back,
-    #      back-left, left, front-left. No back view aims right, so NE mirrors the
-    #      back-left one (own order in "version_orders").
-    #   v2 arrow just released, v3 follow-through: same order as the idle sheet.
-    # A shot holds the aim for half the action, then release and follow-through.
-    # The generator draws slot 2 (meant as SW) facing right like slot 8 on every
-    # sheet but the aim one, so SW mirrors slot 2.
-    "sigrid": {"default": [(0, False), (1, True)] + [(i, False) for i in range(2, 8)], "alpha_floor": 64, "haze": True, "sharpen": 70, "canvas_norm": True,
-               "actions": {},
-               "version_orders": {"attack": {1: [(0, False), (7, False), (6, False), (5, False), (4, False), (3, True), (2, False), (1, False)]}},
-               "sequences": {"walk": [0, 1], "attack": [0, 0, 1, 2]}},
+    # Sigrid (Ranger): 4x2 grids in S, SW, W, NW, N, NE, E, SE order.
+    # Mild sharpen (20) preserves crisp outlines without turning dense outfit details
+    # into dark pixel noise at 68 px.
+    # Attack v1 (drawn bow) and dodge_roll v1/v2 are true 8-direction sheets (SHEET_ORDER).
+    "sigrid": {"default": [(0, False), (1, True)] + [(i, False) for i in range(2, 8)], "alpha_floor": 64, "haze": True, "sharpen": 20, "canvas_norm": True,
+               "actions": {"dodge_roll": SHEET_ORDER},
+               "version_orders": {"attack": {1: SHEET_ORDER}},
+               "sequences": {"walk": [0, 1], "attack": [0, 0, 1, 2], "dodge_roll": [0, 1, 1, 0]}},
     # Orchard Slime (enemy): 2000x1333 4x2 sheets with true alpha, already in
     # S, SW, W, NW, N, NE, E, SE order (no mirror). jump is the airborne hop of
     # its lunge; attack is the acid spit. Small: ~0.9 m. idle v2 = soft round

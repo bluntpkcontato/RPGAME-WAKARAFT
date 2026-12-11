@@ -1,0 +1,57 @@
+{
+	"actions": [
+		"attack",
+		"dodge_roll",
+		"idle",
+		"jump",
+		"run",
+		"walk"
+	],
+	"baseline": 264,
+	"cell": [
+		396,
+		288
+	],
+	"height_px": 204,
+	"hero": "sigrid",
+	"painted": true,
+	"rows": {
+		"attack": 3.0,
+		"dodge_roll": 2.0,
+		"idle": 1.0,
+		"jump": 1.0,
+		"run": 1.0,
+		"walk": 2.0
+	},
+	"sequences": {
+		"attack": [
+			0.0,
+			0.0,
+			1.0,
+			2.0
+		],
+		"dodge_roll": [
+			0.0,
+			1.0,
+			1.0,
+			0.0
+		],
+		"walk": [
+			0.0,
+			1.0
+		]
+	},
+	"soft": false,
+	"sources": [
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_attack_8dir_v1.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_attack_8dir_v2.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_attack_8dir_v3.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_dodge_roll_8dir_v1.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_dodge_roll_8dir_v2.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_idle_8dir_v1.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_jump_8dir_v1.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_run_8dir_v1.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_walk_8dir_v1.png",
+		"res://docs/art/heroes/sigrid/direction_sheets/sigrid_walk_8dir_v2.png"
+	]
+}

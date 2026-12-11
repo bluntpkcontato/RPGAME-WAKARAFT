@@ -1,0 +1,55 @@
+{
+	"actions": {
+		"normal/attack": {
+			"frames": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				3,
+				3,
+				6
+			],
+			"texture": "res://assets/characters/sprites/runa/painted/generated/normal_attack.png"
+		},
+		"normal/run": {
+			"frames": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				6,
+				0,
+				0
+			],
+			"texture": "res://assets/characters/sprites/runa/painted/generated/normal_run.png"
+		},
+		"topdown/idle": {
+			"frames": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1
+			],
+			"texture": "res://assets/characters/sprites/runa/painted/generated/topdown_idle.png"
+		}
+	},
+	"baseline": 264,
+	"cell": [
+		396,
+		288
+	],
+	"sources": [
+		"res://docs/art/heroes/runa/drafts/runa_idle_topdown_8dir_v3.png",
+		"res://docs/art/heroes/runa/drafts/runa_run_ne_cycle6_attempt_01.png",
+		"res://docs/art/heroes/runa/drafts/runa_attack_se_cycle6_attempt_01.png",
+		"res://docs/art/heroes/runa/drafts/runa_attack_back_side_phases3_v1.png"
+	],
+	"version": 2
+}

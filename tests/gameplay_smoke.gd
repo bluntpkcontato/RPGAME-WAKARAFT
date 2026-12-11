@@ -298,6 +298,8 @@ func _run() -> bool:
 	var both_back := await _wait_for(func() -> bool: return int(player.get("dodge_charges")) == full_charges, recharge + 0.5)
 	_check(both_back, "both charges back after two recharges")
 	await create_timer(0.6).timeout
+	player.set("downed", false)
+	player.set("health", player.get("max_health"))
 	Input.action_press("special")
 	await _frames(2)
 	Input.action_release("special")

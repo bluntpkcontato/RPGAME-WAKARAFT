@@ -53,6 +53,7 @@ func setup(kind_resource: String, mesh: Mesh, material: Material, collider_shape
 		var body := StaticBody3D.new()
 		body.collision_layer = 1
 		body.collision_mask = 0
+		body.set_meta("resource_node", self)
 		_collider = CollisionShape3D.new()
 		_collider.shape = collider_shape
 		_collider.position = offset
@@ -150,6 +151,23 @@ func request_harvest() -> void:
 		amount += 2
 	_director.call("add_resource", resource, amount, global_position + Vector3(0, 1.6, 0))
 	_sync.rpc(hits_left, hits_left <= 0, true)
+
+
+## Server: weapon swings and projectiles can also chop trees and break rocks.
+func hit_from_attack(player: Node3D) -> bool:
+	if not multiplayer.is_server() or depleted or _get_director() == null or not _director.call("is_running"):
+		return false
+	if resource not in ["wood", "stone", "copper", "iron", "crystal"]:
+		return false
+	if not _has_tool(player):
+		return false
+	hits_left -= 1
+	var amount := harvest_yield + (int(_director.call("harvest_bonus", player, resource)) if player != null else 0)
+	if hits_left <= 0 and max_hits > 1:
+		amount += 2
+	_director.call("add_resource", resource, amount, global_position + Vector3(0, 1.6, 0))
+	_sync.rpc(hits_left, hits_left <= 0, true)
+	return true
 
 
 @rpc("authority", "call_local", "reliable")

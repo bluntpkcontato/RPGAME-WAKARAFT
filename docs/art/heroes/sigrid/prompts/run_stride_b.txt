@@ -1,0 +1,15 @@
+Asset: Ecos do Ermo / Sigrid / run stride B / eight directions.
+Tool: built-in image generation, edit mode, transparent_background=true.
+Status: attempted; blocked by usage_limit_reached. Not generated or approved.
+
+Input 1 (edit target): docs/art/heroes/sigrid/direction_sheets/sigrid_run_8dir_v1.png
+Input 2 (identity reference): user's attached Sigrid eight-view idle sheet.
+Suggested new filename after review: sigrid_run_8dir_v2.png
+
+Create the opposite-leg RUN animation keyframe of Sigrid, the exact existing blonde ranger from these references, for game sprite continuity. Image 1 is run frame A. Preserve its 4-column 2-row composition, same eight camera-facing views and exact slot order. Image 2 is identity/costume reference only.
+
+Produce frame B: for every corresponding figure switch which anatomical leg reaches forward and which bends behind, and counter-swing the free arm. This must visibly alternate the stride when A and B play. Do not mirror the whole character: bow remains in the same anatomical hand; quiver, rope, dagger and bags stay on their original anatomical sides.
+
+Preserve face, blonde braided ponytail, green tie, green embroidered mantle and tabard, gold brooch, leather boots and gloves, all equipment, hand-painted fantasy chibi style, line weight, warm palette, light direction, body volumes and camera elevation. Match the running lean, character scale and torso position of image 1 in every cell. Exactly eight complete figures, separated with margins, no crops, missing or extra limbs. Same 1536x1024 canvas as image 1 if supported. True transparent RGBA background, without grey haze, floor, shadows, text, labels, checkerboard or backdrop. This is a second run frame, not a redesign or idle turnaround.
+
+Acceptance: inspect all eight leg alternations and anatomical equipment sides; verify actual canvas size and alpha; align using the existing atlas pipeline; inspect A/B playback at native scale and in game before approval.

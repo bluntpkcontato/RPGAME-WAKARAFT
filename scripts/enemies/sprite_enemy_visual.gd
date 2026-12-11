@@ -155,10 +155,20 @@ func _place(bob: int) -> void:
 	var view := cam.global_basis.orthonormalized() if cam != null else Basis.IDENTITY
 	var hop := HOP_HEIGHT * sin(PI * clampf(_lunge_t / GameData.LUNGE_TIME, 0.0, 1.0)) if _lunge_t > 0.0 and _textures.has("jump") else 0.0
 	var feet := global_position + Vector3(0, bob * PIXEL_SIZE + hop, 0)
+	var base_basis := view
+	var height_comp := 1.0
 	if cam != null and cam.projection == Camera3D.PROJECTION_ORTHOGONAL:
 		feet += view.z * DEPTH_LIFT
+	elif cam != null:
+		var cam_z := Vector3(view.z.x, 0.0, view.z.z)
+		cam_z = cam_z.normalized() if cam_z.length_squared() > 0.0001 else Vector3.BACK
+		var cam_x := Vector3.UP.cross(cam_z).normalized()
+		base_basis = Basis(cam_x, Vector3.UP, cam_z)
+		var pitch_cos := clampf(absf(view.y.dot(Vector3.UP)), 0.45, 1.0)
+		height_comp = clampf(1.0 / lerpf(1.0, pitch_cos, 0.72), 1.0, 1.52)
 	var parent_scale: float = (get_parent() as Node3D).scale.x if get_parent() is Node3D else 1.0
-	var scaled_basis := view.scaled(Vector3.ONE * maxf(parent_scale, 0.05))
+	var s := maxf(parent_scale, 0.05)
+	var scaled_basis := base_basis * Basis.from_scale(Vector3(s, s * height_comp, s))
 	_sprite.global_transform = Transform3D(scaled_basis, feet)
 
 

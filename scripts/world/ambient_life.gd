@@ -35,6 +35,9 @@ var _ripple_time: Array[float] = []
 
 
 func _ready() -> void:
+	# Ambient insects/birds animate every render frame in _process(), so disable
+	# physics interpolation to avoid MultiMesh interpolation warnings.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_rng.randomize()
 	_butterflies = _multimesh(_wing_mesh(0.13), BUTTERFLIES, _vertex_material(), true)
 	_dragonflies = _multimesh(_dragonfly_mesh(), DRAGONFLIES, _vertex_material(), true)

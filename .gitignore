@@ -11,3 +11,9 @@ exports/
 *.log
 .DS_Store
 Thumbs.db
+
+# Throwaway art backups and local visual-capture scratch renders
+docs/art/**/backup_*.png
+docs/art/painted-validation/
+docs/art/generated-integration/
+docs/art/rolls/

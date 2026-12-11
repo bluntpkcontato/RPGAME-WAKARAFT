@@ -1,0 +1,57 @@
+{
+	"actions": [
+		"attack",
+		"build",
+		"craft",
+		"dodge_blink",
+		"eat",
+		"idle",
+		"jump",
+		"run",
+		"sit",
+		"walk"
+	],
+	"baseline": 264,
+	"cell": [
+		396,
+		288
+	],
+	"height_px": 204,
+	"hero": "runa",
+	"painted": true,
+	"rows": {
+		"attack": 1.0,
+		"build": 1.0,
+		"craft": 1.0,
+		"dodge_blink": 1.0,
+		"eat": 1.0,
+		"idle": 1.0,
+		"jump": 1.0,
+		"run": 3.0,
+		"sit": 1.0,
+		"walk": 1.0
+	},
+	"sequences": {
+		"run": [
+			0.0,
+			2.0,
+			1.0,
+			2.0
+		]
+	},
+	"soft": false,
+	"sources": [
+		"res://docs/art/heroes/runa/direction_sheets/runa_attack_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_build_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_craft_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_dodge_blink_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_eat_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_idle_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_jump_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_run_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_run_8dir_v2.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_run_8dir_v3.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_sit_8dir_v1.png",
+		"res://docs/art/heroes/runa/direction_sheets/runa_walk_8dir_v1.png"
+	]
+}

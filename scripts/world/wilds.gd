@@ -10,6 +10,8 @@ extends Node3D
 ## Trees and boulders get static colliders; grass, flowers and pebbles not.
 
 const Data = preload("res://scripts/game/game_data.gd")
+const Fx = preload("res://scripts/combat/fx.gd")
+const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const MeshBuilder = preload("res://scripts/world/woodland_meshes.gd")
 const WildPlaces = preload("res://scripts/world/wild_places.gd")
@@ -29,6 +31,16 @@ const SMALL_RANGE := 48.0
 const TREE_RANGE := 110.0
 const RIVER_X := -45.0
 const POND := Vector3(105, 0, 52)
+const HARVEST_CELL_SIZE := 8.0
+## Every tree, fallen log, boulder and stone batched in Wilds is destructible
+## and harvestable via E or weapon/spell hits (wood or stone).
+const HARVESTABLE_RESOURCE := {
+	"oak_a": "wood", "oak_b": "wood", "oak_c": "wood",
+	"pine_a": "wood", "pine_b": "wood", "pine_c": "wood",
+	"blossom": "wood", "autumn": "wood", "birch": "wood",
+	"dead": "wood", "log": "wood",
+	"boulder": "stone", "stone": "stone",
+}
 
 ## Kept clear: camp, landmarks, rift and encounter spots (centre, radius).
 var _clear: Array[Vector4] = []
@@ -55,6 +67,11 @@ var _life: Node3D
 ## decoration can be cleared from under a new building.
 var _chunk_instances := {}
 var _chunk_colliders := {}
+var _wilds_body: StaticBody3D
+var _harvestables := {}      # key -> entry dict
+var _harvest_cells := {}     # Vector2i -> Array[String] keys
+var _remains_root: Node3D
+var _director: Node
 
 
 func setup(route_distance: Callable) -> void:
@@ -91,6 +108,9 @@ func _ready() -> void:
 	_life.meadow_spots = meadow_spots
 	_life.water_spots = water_spots
 	add_child(_life)
+	_remains_root = Node3D.new()
+	_remains_root.name = "WildRemains"
+	add_child(_remains_root)
 
 
 ## Hides decoration (and its colliders) inside a circle, e.g. under a new
@@ -111,6 +131,18 @@ func clear_area(center: Vector3, radius: float) -> void:
 			for col: CollisionShape3D in _chunk_colliders.get(chunk, []):
 				if flat.distance_to(Vector2(col.position.x, col.position.z)) < radius + 0.4:
 					col.disabled = true
+	var c_lo := _harvest_cell(center - Vector3(radius + 1.0, 0, radius + 1.0))
+	var c_hi := _harvest_cell(center + Vector3(radius + 1.0, 0, radius + 1.0))
+	for hx in range(c_lo.x, c_hi.x + 1):
+		for hz in range(c_lo.y, c_hi.y + 1):
+			for key: String in _harvest_cells.get(Vector2i(hx, hz), []):
+				var entry: Dictionary = _harvestables[key]
+				var pos: Vector3 = entry["pos"]
+				if flat.distance_to(Vector2(pos.x, pos.z)) < radius:
+					entry["cleared"] = true
+					entry["depleted"] = true
+					if entry["remains"] != null and is_instance_valid(entry["remains"]):
+						(entry["remains"] as Node3D).visible = false
 
 
 func set_night(amount: float) -> void:
@@ -509,12 +541,13 @@ func _put(kind: String, at: Vector3, size: float, yaw: float) -> void:
 		if not is_rock and WorldTerrain.slope_deg(at.x, at.z) > 35.0:
 			return
 		at.y += gy
-	if kind.begins_with("grass"):
-		# A broad density field changes clump width/height gradually, avoiding
-		# evenly sized spikes across the whole landscape.
-		var patch := _meadow.get_noise_2d(at.x * 2.7, at.z * 2.7)
-		size *= lerpf(0.60, 1.10, smoothstep(-0.28, 0.25, patch))
-		if _route_distance.is_valid() and float(_route_distance.call(at)) < 2.1:
+	if kind.begins_with("grass") or kind.begins_with("flower") or kind in ["fern", "shrub", "shrub_berry", "clover"]:
+		if kind.begins_with("grass"):
+			# A broad density field changes clump width/height gradually, avoiding
+			# evenly sized spikes across the whole landscape.
+			var patch := _meadow.get_noise_2d(at.x * 2.7, at.z * 2.7)
+			size *= lerpf(0.60, 1.10, smoothstep(-0.28, 0.25, patch))
+		if _route_distance.is_valid() and float(_route_distance.call(at)) < 2.55:
 			return
 	var chunk := Vector2i(floori(at.x / CHUNK), floori(at.z / CHUNK))
 	var by_chunk: Dictionary = _batches[kind]
@@ -531,9 +564,11 @@ func _flush() -> void:
 	# Building placement ignores these: decoration gives way to structures.
 	body.add_to_group("wilds_colliders")
 	add_child(body)
+	_wilds_body = body
 	var count := 0
 	for kind: String in _batches:
 		var by_chunk: Dictionary = _batches[kind]
+		var harvest_res: String = HARVESTABLE_RESOURCE.get(kind, "")
 		for chunk: Vector2i in by_chunk:
 			var frames: Array = by_chunk[chunk]
 			var mm := MultiMesh.new()
@@ -563,18 +598,289 @@ func _flush() -> void:
 			(_chunk_instances[chunk] as Array).append(inst)
 			count += frames.size()
 			var radius: float = _colliders[kind]
-			if radius > 0.0:
-				for frame: Transform3D in frames:
+			for i in frames.size():
+				var frame: Transform3D = frames[i]
+				var s := frame.basis.get_scale().x
+				var col: CollisionShape3D = null
+				var col_r := radius
+				if col_r <= 0.0 and kind == "stone" and s >= 0.48:
+					col_r = 0.50
+				elif col_r <= 0.0 and kind == "log":
+					col_r = 0.32
+				if col_r > 0.0:
 					var shape := CylinderShape3D.new()
-					var s := frame.basis.get_scale().x
-					shape.radius = radius * s
-					shape.height = 1.8
-					var col := CollisionShape3D.new()
+					shape.radius = col_r * s
+					shape.height = 0.75 if kind in ["stone", "log"] else 1.8
+					col = CollisionShape3D.new()
 					col.shape = shape
-					col.position = frame.origin + Vector3(0, 0.9, 0)
+					col.position = frame.origin + Vector3(0, shape.height * 0.5, 0)
 					body.add_child(col)
 					(_chunk_colliders[chunk] as Array).append(col)
-	print_verbose("Wilds: %d instances" % count)
+				if not harvest_res.is_empty():
+					var key := "%s_%d_%d_%d" % [kind, chunk.x, chunk.y, i]
+					if col != null:
+						col.set_meta("wild_key", key)
+					var max_hits := 3 if kind in ["dead", "log"] else (4 if harvest_res == "wood" else (5 if kind == "boulder" and s >= 0.85 else (3 if s >= 0.48 else 1)))
+					var interact_r := 1.65 if harvest_res == "wood" else (1.8 if s >= 0.48 else 1.25)
+					_harvestables[key] = {
+						"key": key,
+						"kind": kind,
+						"resource": harvest_res,
+						"fallen": kind == "log",
+						"pos": frame.origin,
+						"frame": frame,
+						"scale": s,
+						"mm": mm,
+						"idx": i,
+						"collider": col,
+						"radius": interact_r,
+						"max_hits": max_hits,
+						"hits_left": max_hits,
+						"depleted": false,
+						"cleared": false,
+						"remains": null,
+					}
+					var cell := _harvest_cell(frame.origin)
+					if not _harvest_cells.has(cell):
+						_harvest_cells[cell] = []
+					(_harvest_cells[cell] as Array).append(key)
+	print_verbose("Wilds: %d instances (%d destructible)" % [count, _harvestables.size()])
+
+
+# --- Destructible / Harvestable Wilds ---------------------------------------------------
+
+func _harvest_cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / HARVEST_CELL_SIZE), floori(at.z / HARVEST_CELL_SIZE))
+
+
+func _get_director() -> Node:
+	if _director == null and is_inside_tree():
+		_director = get_tree().get_first_node_in_group("director")
+	return _director
+
+
+## Closest non-depleted tree/log/rock/boulder within interaction reach of `pos`.
+func nearest_harvestable(pos: Vector3) -> Dictionary:
+	var center := _harvest_cell(pos)
+	var best := {}
+	var best_dist := INF
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			for key: String in _harvest_cells.get(center + Vector2i(x, z), []):
+				var entry: Dictionary = _harvestables[key]
+				if bool(entry["depleted"]) or bool(entry["cleared"]):
+					continue
+				var d := pos.distance_to(entry["pos"] as Vector3)
+				if d <= float(entry["radius"]) and d < best_dist:
+					best_dist = d
+					best = entry
+	return best
+
+
+func interaction_info_for(entry: Dictionary) -> Dictionary:
+	if entry.is_empty() or bool(entry.get("depleted", true)) or _get_director() == null or not bool(_director.call("is_running")):
+		return {}
+	var res: String = entry["resource"]
+	var label := "Quebrar rocha / Mine rock"
+	if res == "wood":
+		label = "Recolher madeira do tronco / Gather wood from log" if bool(entry["fallen"]) else "Cortar árvore / Chop tree"
+	return {
+		"kind": "wild_harvest",
+		"key": str(entry["key"]),
+		"resource": res,
+		"pos": entry["pos"],
+		"radius": float(entry["radius"]),
+		"priority": 0,
+		"hold": 0.55,
+		"text": label,
+		"ok": true,
+	}
+
+
+func key_for_hit(collider: Object, shape_idx: int) -> String:
+	if collider != _wilds_body or _wilds_body == null or shape_idx < 0:
+		return ""
+	var owner_id := _wilds_body.shape_find_owner(shape_idx)
+	if owner_id < 0:
+		return ""
+	var owner := _wilds_body.shape_owner_get_owner(owner_id)
+	if owner != null and owner.has_meta("wild_key"):
+		return str(owner.get_meta("wild_key"))
+	return ""
+
+
+## Harvestable wild trees/rocks inside a melee swing arc (server).
+func find_harvestables_in_arc(origin: Vector3, aim: Vector3, reach: float, half_arc_deg: float, limit := 2) -> Array[String]:
+	var center := _harvest_cell(origin)
+	var found: Array = []
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			for key: String in _harvest_cells.get(center + Vector2i(x, z), []):
+				var entry: Dictionary = _harvestables[key]
+				if bool(entry["depleted"]) or bool(entry["cleared"]):
+					continue
+				var rel := (entry["pos"] as Vector3) - origin
+				if absf(rel.y) > 2.2:
+					continue
+				rel.y = 0.0
+				var dist := rel.length()
+				if dist > reach + 0.65:
+					continue
+				if dist > 0.35 and rad_to_deg(aim.angle_to(rel)) > half_arc_deg:
+					continue
+				found.append([dist, key])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	var out: Array[String] = []
+	for pair: Array in found.slice(0, maxi(limit, 1)):
+		out.append(str(pair[1]))
+	return out
+
+
+@rpc("any_peer", "call_local", "reliable")
+func request_wild_harvest(key: String) -> void:
+	if not multiplayer.is_server() or not _harvestables.has(key) or _get_director() == null or not bool(_director.call("is_running")):
+		return
+	var entry: Dictionary = _harvestables[key]
+	if bool(entry["depleted"]) or bool(entry["cleared"]):
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	var player: Node3D = _director.call("player_for_peer", sender)
+	if player == null or not player.call("is_alive"):
+		return
+	if player.global_position.distance_to(entry["pos"] as Vector3) > float(entry["radius"]) + 1.2:
+		return
+	hit_from_server(key, player)
+
+
+func hit_from_server(key: String, player: Node3D) -> bool:
+	if not multiplayer.is_server() or not _harvestables.has(key) or _get_director() == null or not bool(_director.call("is_running")):
+		return false
+	var entry: Dictionary = _harvestables[key]
+	if bool(entry["depleted"]) or bool(entry["cleared"]):
+		return false
+	var res: String = entry["resource"]
+	var hits_left := int(entry["hits_left"]) - 1
+	var max_hits := int(entry["max_hits"])
+	var amount := 1 + (int(_director.call("harvest_bonus", player, res)) if player != null else 0)
+	if hits_left <= 0 and max_hits > 1:
+		amount += 2
+	_director.call("add_resource", res, amount, (entry["pos"] as Vector3) + Vector3(0, 1.6, 0))
+	_sync_wild.rpc(key, hits_left, hits_left <= 0, true)
+	return true
+
+
+@rpc("authority", "call_local", "reliable")
+func _sync_wild(key: String, hits: int, now_depleted: bool, with_fx: bool) -> void:
+	if not _harvestables.has(key):
+		return
+	var entry: Dictionary = _harvestables[key]
+	if bool(entry["cleared"]):
+		return
+	var was_depleted := bool(entry["depleted"])
+	entry["hits_left"] = hits
+	entry["depleted"] = now_depleted
+	var mm: MultiMesh = entry["mm"]
+	var idx: int = int(entry["idx"])
+	var pos: Vector3 = entry["pos"]
+	var col: CollisionShape3D = entry["collider"]
+	var res: String = entry["resource"]
+	if now_depleted:
+		mm.set_instance_transform(idx, Transform3D(Basis().scaled(Vector3.ONE * 0.0001), Vector3(pos.x, -100.0, pos.z)))
+		if col != null:
+			col.set_deferred("disabled", true)
+		_show_remains(entry, true)
+	else:
+		mm.set_instance_transform(idx, entry["frame"] as Transform3D)
+		if col != null:
+			col.set_deferred("disabled", false)
+		_show_remains(entry, false)
+	if with_fx:
+		var fx_kind := "wood" if res == "wood" else "stone"
+		PixelFx.emit(self, pos + Vector3(0, 0.9, 0), fx_kind)
+		if res == "wood" and not now_depleted:
+			PixelFx.emit(self, pos + Vector3(0, 2.2, 0), "wood")
+		if not now_depleted:
+			var base_frame: Transform3D = entry["frame"]
+			var tilt := 0.08 * (1.0 if randf() < 0.5 else -1.0)
+			var tween := create_tween()
+			tween.tween_method(func(a: float) -> void:
+				if not bool(entry["depleted"]) and not bool(entry["cleared"]):
+					mm.set_instance_transform(idx, Transform3D(base_frame.basis.rotated(Vector3.FORWARD, a), base_frame.origin))
+			, 0.0, tilt, 0.06)
+			tween.tween_method(func(a: float) -> void:
+				if not bool(entry["depleted"]) and not bool(entry["cleared"]):
+					mm.set_instance_transform(idx, Transform3D(base_frame.basis.rotated(Vector3.FORWARD, a), base_frame.origin))
+			, tilt, 0.0, 0.12)
+		elif not was_depleted:
+			var chip := Color(0.35, 0.55, 0.3) if res == "wood" else Color("#9ba3ad")
+			Fx.burst(self, pos + Vector3(0, 1.3, 0), chip, 22, 4.0, 0.15)
+
+
+func _show_remains(entry: Dictionary, show: bool) -> void:
+	if not show:
+		if entry["remains"] != null and is_instance_valid(entry["remains"]):
+			(entry["remains"] as Node3D).visible = false
+		return
+	if entry["remains"] == null or not is_instance_valid(entry["remains"]):
+		if _remains_root == null:
+			return
+		var stump := Node3D.new()
+		stump.position = entry["pos"] as Vector3
+		_remains_root.add_child(stump)
+		if str(entry["resource"]) == "wood" and not bool(entry["fallen"]):
+			var bark := LowPoly.material("#5e422e")
+			var ring := LowPoly.material("#c9a77a")
+			LowPoly.loft(stump, bark, [Vector4(0.0, 0.26, 0.26, 0), Vector4(0.28, 0.22, 0.22, 0)], 7)
+			LowPoly.loft(stump, ring, [Vector4(0.28, 0.2, 0.2, 0), Vector4(0.3, 0.19, 0.19, 0)], 7)
+		elif str(entry["resource"]) == "stone" and float(entry["scale"]) >= 0.45:
+			var gravel := LowPoly.material("#7d8187")
+			for i in 4:
+				LowPoly.box(stump, gravel, Vector3(0.22, 0.12, 0.2), Vector3(cos(i * 1.7) * 0.3, 0.05, sin(i * 1.7) * 0.3), Vector3(0, i * 37.0, 8.0))
+		entry["remains"] = stump
+	(entry["remains"] as Node3D).visible = true
+
+
+func regrow_all() -> void:
+	if not multiplayer.is_server():
+		return
+	for key: String in _harvestables:
+		var entry: Dictionary = _harvestables[key]
+		if bool(entry["cleared"]):
+			continue
+		if bool(entry["depleted"]) or int(entry["hits_left"]) < int(entry["max_hits"]):
+			_sync_wild.rpc(key, int(entry["max_hits"]), false, false)
+
+
+func reset_all() -> void:
+	for key: String in _harvestables:
+		var entry: Dictionary = _harvestables[key]
+		if bool(entry["cleared"]):
+			continue
+		if bool(entry["depleted"]) or int(entry["hits_left"]) < int(entry["max_hits"]):
+			_sync_wild(key, int(entry["max_hits"]), false, false)
+
+
+func depleted_keys() -> Array[String]:
+	var out: Array[String] = []
+	for key: String in _harvestables:
+		var entry: Dictionary = _harvestables[key]
+		if bool(entry["depleted"]) and not bool(entry["cleared"]):
+			out.append(key)
+	return out
+
+
+func apply_depleted(keys: Array) -> void:
+	var wanted := {}
+	for k: Variant in keys:
+		if k is String:
+			wanted[k] = true
+	for key: String in _harvestables:
+		var entry: Dictionary = _harvestables[key]
+		if bool(entry["cleared"]):
+			continue
+		var dep: bool = wanted.has(key)
+		if dep != bool(entry["depleted"]):
+			_sync_wild(key, 0 if dep else int(entry["max_hits"]), dep, false)
 
 
 # --- Procedural meshes ------------------------------------------------------------------

@@ -202,17 +202,18 @@ func _beehives(p: Node3D) -> void:
 			LowPoly.limb(p, straw if k % 2 == 0 else straw_dark, at + Vector3(0, 0.42 + k * 0.11, 0), at + Vector3(0, 0.53 + k * 0.11, 0), r, r - 0.04, 8)
 		LowPoly.box(p, LowPoly.material("#2c2016"), Vector3(0.12, 0.08, 0.04), at + Vector3(0, 0.5, 0.34))
 		_solid(p, at, 0.45)
-	_glb(p, "survival-kit/fence.glb", Vector3(0, 0, -1.6), 1.3, 0.0)
-	_glb(p, "survival-kit/fence.glb", Vector3(2.6, 0, -1.6), 1.3, 0.0)
+	_solid_model(p, _glb(p, "survival-kit/fence.glb", Vector3(0, 0, -1.6), 1.3, 0.0))
+	_solid_model(p, _glb(p, "survival-kit/fence.glb", Vector3(2.6, 0, -1.6), 1.3, 0.0))
 
 
 func _ruined_hut(p: Node3D) -> void:
 	var wall := _glb(p, "fantasy-town-kit/wall.glb", Vector3(0, 0, -1.6), 1.6, 0.0)
 	wall.rotation_degrees.z = -3.0
-	_glb(p, "fantasy-town-kit/wall-window-shutters.glb", Vector3(-1.6, 0, 0), 1.6, PI * 0.5)
-	_glb(p, "fantasy-town-kit/chimney.glb", Vector3(1.4, 0, -1.4), 1.4, 0.0)
-	_solid(p, Vector3(0, 0, -1.6), 0.9)
-	_solid(p, Vector3(-1.6, 0, 0), 0.9)
+	# Each standing piece blocks along its whole width, not just a post in
+	# the middle (the wall ends used to let heroes and arrows through).
+	_solid_model(p, wall)
+	_solid_model(p, _glb(p, "fantasy-town-kit/wall-window-shutters.glb", Vector3(-1.6, 0, 0), 1.6, PI * 0.5))
+	_solid_model(p, _glb(p, "fantasy-town-kit/chimney.glb", Vector3(1.4, 0, -1.4), 1.4, 0.0))
 	# Rubble, a fallen beam and weeds where the floor was.
 	for i in 7:
 		var at := Vector3(_rng.randf_range(-0.8, 2.2), 0.1, _rng.randf_range(-0.6, 2.0))
@@ -251,6 +252,33 @@ func _glb(p: Node3D, path: String, at: Vector3, size: float, yaw: float) -> Node
 	model.rotation.y = yaw
 	p.add_child(model)
 	return model
+
+
+## A box collider fitted to everything a model draws, turned and scaled
+## like the model (scale is baked into the box, never put on the shape).
+func _solid_model(p: Node3D, model: Node3D) -> void:
+	var bounds := _model_bounds(model, Transform3D.IDENTITY)
+	if bounds.size == Vector3.ZERO:
+		return
+	var frame := p.transform * model.transform
+	var shape := BoxShape3D.new()
+	shape.size = (bounds.size * frame.basis.get_scale()).max(Vector3.ONE * 0.1)
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.transform = Transform3D(frame.basis.orthonormalized(), frame * bounds.get_center())
+	_body.add_child(col)
+
+
+static func _model_bounds(node: Node, frame: Transform3D) -> AABB:
+	var bounds := AABB()
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		bounds = frame * (node as MeshInstance3D).mesh.get_aabb()
+	for child in node.get_children():
+		if child is Node3D:
+			var sub := _model_bounds(child, frame * (child as Node3D).transform)
+			if sub.size != Vector3.ZERO:
+				bounds = sub if bounds.size == Vector3.ZERO else bounds.merge(sub)
+	return bounds
 
 
 func _solid(p: Node3D, local: Vector3, radius: float) -> void:

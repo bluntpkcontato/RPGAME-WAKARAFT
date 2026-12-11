@@ -72,6 +72,7 @@ func _run() -> void:
 	var last_angle := 0.0
 	var most_ghosts := 0
 	var highest := 0.0
+	var roll_rows := {}
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < 620:
 		await RenderingServer.frame_post_draw
@@ -79,6 +80,8 @@ func _run() -> void:
 		var angle := atan2(up.dot(cam.global_basis.x), up.dot(cam.global_basis.y))
 		turned += absf(wrapf(angle - last_angle, -PI, PI))
 		last_angle = angle
+		if sprite.texture != null and sprite.texture.resource_path.contains("dodge"):
+			roll_rows[int(sprite.frame / sprite.hframes)] = true
 		most_ghosts = maxi(most_ghosts, (sprite_hero.get("_ghosts") as Array).size())
 		highest = maxf(highest, sprite.global_position.distance_to(player.global_position))
 		most_fx = maxi(most_fx, get_nodes_in_group("pixel_fx").size())
@@ -95,7 +98,11 @@ func _run() -> void:
 	await create_timer(0.4).timeout
 
 	var travelled := Vector2(roll_end.x - start.x, roll_end.z - start.z).length()
-	_check(turned > deg_to_rad(330.0), "the roll turns a full circle (%.0f deg)" % rad_to_deg(turned))
+	var uses_frames := bool(sprite_hero.call("uses_frame_roll")) if sprite_hero.has_method("uses_frame_roll") else false
+	if uses_frames:
+		_check(roll_rows.size() >= 2, "the multi-frame roll plays its frames (%d rows seen)" % roll_rows.size())
+	else:
+		_check(turned > deg_to_rad(330.0), "the roll turns a full circle (%.0f deg)" % rad_to_deg(turned))
 	_check(most_ghosts >= 4, "after-images trail the roll (%d at once)" % most_ghosts)
 	_check(most_fx > fx_before, "dust is kicked up (%d puffs)" % (most_fx - fx_before))
 	_check(travelled > 3.0, "the dodge moves the hero (%.1f m)" % travelled)

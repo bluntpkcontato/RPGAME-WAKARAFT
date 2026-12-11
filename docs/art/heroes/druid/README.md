@@ -6,7 +6,8 @@ The hero is Bjorn Rotarson (name confirmed 2026-12-10); files keep the id `druid
 
 `direction_sheets/druid_<action>_8dir_v1.png`: 2000x667 strips sent in chat on 2026-12-10, **one row of 8 figures turning clockwise** (S, SE, E, NE, N, NW, W, SW), unlike the 4x2 grids of Runa and Haldor.
 
-Actions: `idle`, `walk`, `run`, `attack` (green spell arcs baked in), `jump` (faint white haze in the alpha), `dodge_roll` (dust baked in).
+Actions: `idle`, `walk`, `run`, `attack` (baked green spell arcs cleaned out), `jump` (faint white haze in the alpha), `dodge_roll` (baked ground dust cleaned out).
+HD portrait: `druid_starter_seed_v1.png` (aligned to Runa/Haldor's 40° isometric cel-shaded style) feeds `assets/characters/portraits/druid.png` on the Hero Select screen.
 `build` (work crouch) and `mine` (pickaxe) came later as **4x2 grids** in the Runa order (S, SW, W, NW / N, NE, E, SE); the builder splits them by blobs (`layouts`) and keeps that order. Building and repairing use `build`; mining uses `mine`; chopping uses `chop` (axe), a 4x2 grid with only right-facing views (S, wind-up, E, E / N, NE, E, SE): the left side mirrors SE, E and NE (`CHOP_RIGHT`). A second axe sheet with a black, non-transparent background was not used.
 Missing: `craft`, `eat`, `sit` (idle is shown), extra run frames.
 

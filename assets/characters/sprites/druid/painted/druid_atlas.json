@@ -1,0 +1,45 @@
+{
+	"actions": [
+		"attack",
+		"build",
+		"chop",
+		"dodge_roll",
+		"idle",
+		"jump",
+		"mine",
+		"run",
+		"walk"
+	],
+	"baseline": 312,
+	"cell": [
+		396,
+		336
+	],
+	"height_px": 222,
+	"hero": "druid",
+	"painted": true,
+	"rows": {
+		"attack": 1.0,
+		"build": 1.0,
+		"chop": 1.0,
+		"dodge_roll": 1.0,
+		"idle": 1.0,
+		"jump": 1.0,
+		"mine": 1.0,
+		"run": 1.0,
+		"walk": 1.0
+	},
+	"sequences": {},
+	"soft": false,
+	"sources": [
+		"res://docs/art/heroes/druid/direction_sheets/druid_attack_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_build_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_chop_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_dodge_roll_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_idle_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_jump_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_mine_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_run_8dir_v1.png",
+		"res://docs/art/heroes/druid/direction_sheets/druid_walk_8dir_v1.png"
+	]
+}

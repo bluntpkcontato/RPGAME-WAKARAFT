@@ -492,6 +492,17 @@ static func structure_data(entry: Dictionary) -> Dictionary:
 	return data
 
 
+## Returns 50% (floored) of a buildable's cost when dismantling a structure.
+static func dismantle_refund(kind: String) -> Dictionary:
+	var cost: Dictionary = BUILDABLES.get(kind, {}).get("cost", {})
+	var refund := {}
+	for res: String in cost:
+		var back := int(cost[res]) / 2
+		if back > 0:
+			refund[res] = back
+	return refund
+
+
 static func class_kit(class_id: String) -> Dictionary:
 	return CLASSES.get(class_id, CLASSES["guardian"])
 

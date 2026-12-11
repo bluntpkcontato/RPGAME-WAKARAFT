@@ -252,8 +252,11 @@ func _collect_nearby_fruit() -> void:
 		_draw_drops()
 
 
+## Eats `item` when given (the backpack's "Comer" on one food), otherwise the
+## best food for the moment (key G). Fruit comes from the bag, the rest from
+## the group stash.
 @rpc("any_peer", "call_local", "reliable")
-func request_eat() -> void:
+func request_eat(item := "") -> void:
 	if not multiplayer.is_server() or not _director.call("is_running"):
 		return
 	var peer := multiplayer.get_remote_sender_id()
@@ -265,6 +268,8 @@ func request_eat() -> void:
 		return
 	var class_perks: Dictionary = Data.class_perks(str(player.get("class_id")))
 	var food := best_food(peer, float(player.get("max_health")) - float(player.get("health")))
+	if not item.is_empty():
+		food = item if food_available(peer, item) > 0 else ""
 	if food.is_empty():
 		return
 	var info: Dictionary = Data.FOODS[food]
@@ -306,6 +311,16 @@ func best_food(peer: int, missing_health: float) -> String:
 			best_score = score
 			best = food
 	return best
+
+
+## How many of one food the player can eat: fruit from the own bag, the rest
+## from the group stash. 0 for anything that is not food.
+func food_available(peer: int, food: String) -> int:
+	if not Data.FOODS.has(food):
+		return 0
+	if food == "fruit":
+		return int(status(peer).get("fruit", 0))
+	return int((_director.get("stash") as Dictionary).get(food, 0))
 
 
 ## Food the player can eat: bag fruit plus every food in the group stash.

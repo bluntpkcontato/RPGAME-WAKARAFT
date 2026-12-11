@@ -1,0 +1,74 @@
+[
+  {
+    "hero": "haldor",
+    "action": "idle",
+    "file": "haldor/drafts/haldor_idle_se_cycle6_attempt_01.png",
+    "width": 1536,
+    "height": 1024,
+    "corner_alpha": 0,
+    "gutter_alpha": 0,
+    "status": "candidate_not_integrated",
+    "tool": "built-in image generation",
+    "source": "exec-7f06650b-44ae-4e45-b5e3-ab4edf940100.png"
+  },
+  {
+    "hero": "haldor",
+    "action": "attack",
+    "file": "haldor/drafts/haldor_attack_se_cycle6_attempt_01.png",
+    "width": 1536,
+    "height": 1024,
+    "corner_alpha": 1,
+    "gutter_alpha": 0,
+    "status": "candidate_not_integrated",
+    "tool": "built-in image generation",
+    "source": "exec-a899c547-4b13-4665-aab6-ba712551336e.png"
+  },
+  {
+    "hero": "haldor",
+    "action": "run",
+    "file": "haldor/drafts/haldor_run_se_cycle6_attempt_01.png",
+    "width": 1536,
+    "height": 1024,
+    "corner_alpha": 0,
+    "gutter_alpha": 0,
+    "status": "candidate_not_integrated",
+    "tool": "built-in image generation",
+    "source": "exec-cc1f21a5-9cb3-4adf-879a-df58d6bf4b37.png"
+  },
+  {
+    "hero": "runa",
+    "action": "attack",
+    "file": "runa/drafts/runa_attack_se_cycle6_attempt_01.png",
+    "width": 1536,
+    "height": 1024,
+    "corner_alpha": 0,
+    "gutter_alpha": 0,
+    "status": "candidate_not_integrated",
+    "tool": "built-in image generation",
+    "source": "exec-5fdb96af-2afa-43ed-944c-178f609dd367.png"
+  },
+  {
+    "hero": "sigrid",
+    "action": "attack",
+    "file": "sigrid/drafts/sigrid_attack_se_cycle6_attempt_01.png",
+    "width": 1536,
+    "height": 1024,
+    "corner_alpha": 0,
+    "gutter_alpha": 0,
+    "status": "candidate_not_integrated",
+    "tool": "built-in image generation",
+    "source": "exec-41973f4c-3c5f-4cca-bde9-bf41e03f2f74.png"
+  },
+  {
+    "hero": "druid",
+    "action": "attack",
+    "file": "druid/drafts/druid_attack_se_cycle6_attempt_01.png",
+    "width": 1536,
+    "height": 1024,
+    "corner_alpha": 0,
+    "gutter_alpha": 0,
+    "status": "candidate_not_integrated",
+    "tool": "built-in image generation",
+    "source": "exec-330edbbc-53fd-4ac6-9ac9-d426f3652d5d.png"
+  }
+]

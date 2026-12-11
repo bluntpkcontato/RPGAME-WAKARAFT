@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
 
 global uniform vec3 occlusion_focus;
+// Build mode: piece being placed (xyz), see-through radius (w; 0 = off).
+global uniform vec4 build_focus;
 #include "res://shaders/foliage_interaction.gdshaderinc"
 uniform sampler2D albedo_texture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec4 tint : source_color = vec4(1.0);
@@ -49,6 +51,11 @@ void fragment() {
 		vec3 focus = (VIEW_MATRIX * vec4(occlusion_focus, 1.0)).xyz;
 		float mask = step(0.3, VERTEX.z - focus.z) * (1.0 - smoothstep(0.85, 1.85, length(VERTEX.xy - focus.xy)));
 		mask *= step(1.15, world_pos.y) * 0.96;
+		if (build_focus.w > 0.0) {
+			vec3 site = (VIEW_MATRIX * vec4(build_focus.xyz, 1.0)).xyz;
+			float site_mask = step(0.3, VERTEX.z - site.z) * (1.0 - smoothstep(build_focus.w * 0.6, build_focus.w, length(VERTEX.xy - site.xy)));
+			mask = max(mask, site_mask * step(1.15, world_pos.y) * 0.96);
+		}
 		float dither = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
 		if (mask > dither) { discard; }
 	}

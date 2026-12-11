@@ -51,6 +51,7 @@ var _clock_title: Label
 var _clock_icon: TextureRect
 var _clock_bar: Kit.Meter
 var _clock_hint: Label
+var _camera_badge: Label
 var _hearth_bar: Kit.Meter
 var _hearth_label: Label
 var _hearth_row: Control
@@ -242,6 +243,9 @@ func _build_clock() -> void:
 	_clock_hint = Kit.label("", UiTheme.FONT_CAPTION, UiTheme.TEXT_DIM)
 	_clock_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_clock_hint)
+	_camera_badge = Kit.label("V · Isométrica", UiTheme.FONT_CAPTION, UiTheme.TEXT_MUTED)
+	_camera_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_camera_badge)
 	var hearth_row := HBoxContainer.new()
 	hearth_row.add_theme_constant_override("separation", 6)
 	box.add_child(hearth_row)
@@ -457,51 +461,73 @@ func _build_boss_bar() -> void:
 
 
 func _build_reticle() -> void:
+	# Refined, discreet reticle: delicate pinpoint + airy broken ring so it
+	# stays crisp on grass, sand, water and night without overpowering the art.
 	_reticle = Control.new()
 	_reticle.name = "ActionReticle"
 	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reticle.size = Vector2(24, 24)
-	var dot := ColorRect.new()
-	dot.color = Color(0.98, 0.94, 0.82, 0.85)
-	dot.position = Vector2(10, 10)
-	dot.size = Vector2(4, 4)
-	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_reticle.add_child(dot)
-	for spec: Array in [[11, 2, 2, 5], [11, 17, 2, 5], [2, 11, 5, 2], [17, 11, 5, 2]]:
-		var tick := ColorRect.new()
-		tick.color = Color(0.92, 0.78, 0.44, 0.55)
-		tick.position = Vector2(spec[0], spec[1])
-		tick.size = Vector2(spec[2], spec[3])
-		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_reticle.add_child(tick)
+	_reticle.draw.connect(_draw_reticle)
 	_reticle.visible = false
 	add_child(_reticle)
+
+
+func _draw_reticle() -> void:
+	var c := _reticle.size * 0.5
+	var unit := _reticle.size.x / 24.0
+	var shadow := Color(0.05, 0.05, 0.04, 0.42)
+	var soft_ring := Color(1.0, 1.0, 1.0, 0.58)
+	var crisp := Color(1.0, 1.0, 1.0, 0.88)
+	# Four delicate curved arcs with clean breathing gaps at the cardinal axes.
+	var r := 6.6 * unit
+	var gap := 0.34
+	for q in 4:
+		var a0 := float(q) * PI * 0.5 + gap
+		var a1 := float(q + 1) * PI * 0.5 - gap
+		_reticle.draw_arc(c, r, a0, a1, 10, shadow, 2.2 * unit, true)
+		_reticle.draw_arc(c, r, a0, a1, 10, soft_ring, 1.05 * unit, true)
+	# Tiny subtle pinpoint center dot.
+	_reticle.draw_circle(c, 2.2 * unit, shadow, true, -1.0, true)
+	_reticle.draw_circle(c, 1.35 * unit, crisp, true, -1.0, true)
 
 
 func _update_reticle() -> void:
 	if _reticle == null:
 		return
+	var rig := get_tree().get_first_node_in_group("game_camera")
+	var cam := get_viewport().get_camera_3d()
+	var in_action: bool = rig != null and bool(rig.get("action_camera"))
+	if _camera_badge != null:
+		_camera_badge.text = "V · Câmera Ombro" if in_action else "V · Isométrica (W→Mira)"
 	var captured := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-	_reticle.visible = captured
-	if not captured:
+	# Top-down view: the game hides the system cursor and the reticle IS the
+	# cursor — it goes anywhere on the screen and the hero aims at what is under it.
+	var aiming: bool = rig != null and rig.has_method("is_topdown_aiming") and bool(rig.call("is_topdown_aiming"))
+	# Gamepad right stick: the reticle circles the hero where the stick points.
+	var pad_aim: Vector3 = _player.call("_pad_aim_offset") if _player != null and _player.has_method("_pad_aim_offset") and not captured else Vector3.ZERO
+	_reticle.visible = captured or in_action or aiming or pad_aim != Vector3.ZERO
+	if not _reticle.visible:
 		return
 	var screen_point := get_viewport().get_visible_rect().size * 0.5
 	var locked: Node3D = _player.get("locked_target") if _player != null else null
 	var has_lock: bool = is_instance_valid(locked) and bool(locked.call("is_alive"))
-	# Top-down view: the reticle sits on the ground where attacks go (or on the
-	# locked enemy) instead of the screen center, which is the hero itself.
-	var rig := get_tree().get_first_node_in_group("game_camera")
-	var cam := get_viewport().get_camera_3d()
-	if rig != null and rig.has_method("is_topdown_captured") and bool(rig.call("is_topdown_captured")) and cam != null and _player is Node3D:
-		var aim_at: Vector3
-		if has_lock:
-			aim_at = locked.global_position + Vector3(0, 0.6, 0)
-		else:
-			aim_at = (_player as Node3D).global_position + (rig.call("view_forward") as Vector3) * 4.5 + Vector3(0, 0.1, 0)
-		if not cam.is_position_behind(aim_at):
+	if aiming and pad_aim == Vector3.ZERO:
+		screen_point = get_viewport().get_mouse_position()
+	elif pad_aim != Vector3.ZERO and cam != null and _player is Node3D:
+		var aim_at: Vector3 = _player.call("aim_point")
+		if aim_at.is_finite() and not cam.is_position_behind(aim_at):
 			screen_point = cam.unproject_position(aim_at)
+	elif has_lock and cam != null and not captured:
+		# Without a mouse cursor to follow, the reticle marks the locked enemy.
+		var lock_at := locked.global_position + Vector3(0, 0.6, 0)
+		if not cam.is_position_behind(lock_at):
+			screen_point = cam.unproject_position(lock_at)
+	var side := roundf(clampf(get_viewport().get_visible_rect().size.y / 768.0, 1.0, 1.5) * 24.0)
+	if not is_equal_approx(_reticle.size.x, side):
+		_reticle.size = Vector2(side, side)
+		_reticle.queue_redraw()
 	_reticle.position = screen_point - _reticle.size * 0.5
-	_reticle.modulate = Color(1.0, 0.72, 0.34, 1.0) if has_lock else Color(1.0, 1.0, 1.0, 0.82)
+	_reticle.modulate = Color(1.0, 0.80, 0.44, 0.86) if has_lock else Color(0.98, 0.95, 0.88, 0.72)
 
 
 func _build_banner() -> void:
@@ -775,15 +801,19 @@ func _refresh_objectives() -> void:
 			training_objective = "Volte à fogueira para aprender sua técnica"
 			if str(_director.call("technique_learning_problem", peer, _player.global_position)).is_empty():
 				training_objective = "Abra a mochila (Tab) para aprender sua técnica"
-	var key := str(plan["title"]) + str(list) + ruin_objective + training_objective
+	var campaign: Node = _director.get("campaign")
+	var mission: Dictionary = campaign.call("current_mission") if _director.get("expedition") and campaign != null else {}
+	var key := str(plan["title"]) + str(list) + ruin_objective + training_objective + str(mission.get("id", ""))
 	if key == _objective_cache:
 		return
 	_objective_cache = key
 	var day_title := "Exploração" if _director.get("expedition") else str(plan["title"]).split(" / ")[0]
+	if not mission.is_empty():
+		day_title = str(mission["title"])
 	_menu_title.text = day_title
 	if ruin_objective.is_empty():
 		_objective_title.text = day_title
-		_objective_tag.text = "Objetivo"
+		_objective_tag.text = str(campaign.call("chapter_title")) if not mission.is_empty() else "Objetivo"
 		_current_objective.text = training_objective if not training_objective.is_empty() else _pick_current(list)
 	else:
 		_objective_title.text = "Ruínas do Marco"
@@ -793,6 +823,10 @@ func _refresh_objectives() -> void:
 	_objective_title.visible = _objective_title.text != _menu_title.text
 	for child in _objective_rows.get_children():
 		child.queue_free()
+	if not str(mission.get("intro", "")).is_empty():
+		var intro := Kit.label(str(mission["intro"]), UiTheme.FONT_SMALL, UiTheme.TEXT_DIM)
+		intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_objective_rows.add_child(intro)
 	for objective: Dictionary in list:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", UiTheme.SPACE_S)
@@ -1053,6 +1087,9 @@ func _on_event(kind: String, text: String) -> void:
 			hold = 1.8
 		"dawn", "victory", "levelup":
 			color = UiTheme.GOLD.lightened(0.15)
+		"campaign":
+			color = UiTheme.GOLD.lightened(0.15)
+			hold = 5.0
 	_banner.text = main
 	_banner.add_theme_color_override("font_color", color)
 	_banner.add_theme_font_size_override("font_size", UiTheme.FONT_DISPLAY if kind in ["night", "day", "dawn", "boss", "hearth_out", "victory"] else UiTheme.FONT_TITLE - 2)

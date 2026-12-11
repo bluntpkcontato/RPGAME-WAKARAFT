@@ -2,12 +2,18 @@ extends Node3D
 ## 2D sprite preview of a hero (Runa, Haldor, Sigrid, Bjorn) inside the 3D world: a camera-facing
 ## pixel sprite that picks one of 8 directions from the hero's facing and the camera.
 ##
-## Only directional KEY POSES exist so far (one frame per action and direction,
-## built by tools/sprites/build_hero_atlas.py). Motion is faked by alternating
-## poses and snapping a 1-pixel bob; real in-between frames are still to be drawn.
+## Original directional atlases plus generated temporal clips for supported
+## facings. Elevated idle art is selected from the actual camera pitch.
 
 const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
+const ARMOR_SHADER = preload("res://shaders/sprite_hero_armor.gdshader")
 const ATLAS_ROOT := "res://assets/characters/sprites/"
+## Armor tier visual highlights on 2D hero sprites (0 = starter, 1 = leather, 2 = iron, 3 = runic).
+const ARMOR_STYLES := {
+	1: {"rim": Color("#e09b52"), "edge": Color("#543118"), "rim_strength": 0.65, "bevel": 0.45, "metal": 0.08, "pulse": 0.0},
+	2: {"rim": Color("#dceaf7"), "edge": Color("#384a5e"), "rim_strength": 0.80, "bevel": 0.62, "metal": 0.24, "pulse": 1.2},
+	3: {"rim": Color("#75f0d6"), "edge": Color("#1d5952"), "rim_strength": 0.95, "bevel": 0.78, "metal": 0.22, "pulse": 3.0},
+}
 const ACTIONS := ["idle", "walk", "run", "jump", "attack", "dodge_blink", "dodge_roll", "build", "mine", "chop", "craft", "eat", "sit"]
 ## When a hero has no sheet for a pose, try these before falling back to idle
 ## (no axe sheet yet: chopping swings the pickaxe; without it, the work crouch).
@@ -21,6 +27,16 @@ const DIRECTIONS := 8
 ## art pixel is one screen pixel at 720p with the exploration camera (ortho size 19).
 const HERO_HEIGHT := 1.78
 const HEIGHT_PX := 68.0
+## Real standing height (m) of each hero: the men are taller than the women,
+## even though their stocky sprites are drawn with shorter proportions.
+const HERO_STATURE := {"haldor": 1.86, "druid": 1.84, "sigrid": 1.70, "runa": 1.66}
+## Every sheet (and every direction in it) is drawn at its own size, so the
+## drawn feet-to-head height is measured and scaled to the hero's stature.
+## Value: share of the standing height a pose really reaches (a runner leans).
+## Poses not listed (jump, roll, sit, work...) keep the scale of the idle sheet.
+const POSE_STANCE := {"idle": 1.0, "walk": 0.99, "run": 0.97, "attack": 0.95}
+## Measured heights per texture path: PackedFloat32Array, one per direction.
+static var _stature_cache := {}
 const BASELINE_PX := 88.0
 const CELL_H := 96.0
 ## Painted sprites carry their own light: keep them unshaded and only dim at night.
@@ -61,9 +77,22 @@ var fallen := false
 
 var _sprite: Sprite3D
 var _shadow: MeshInstance3D
+var _armor_mat: ShaderMaterial
+var _armor_tier := 0
 var _textures: Dictionary = {}
 var _rows: Dictionary = {}       # pose -> frames stacked in its atlas
 var _sequences: Dictionary = {}  # pose -> row playback order (from <hero>_atlas.json)
+var _generated: Dictionary = {}
+var _generated_textures: Dictionary = {}
+var _active_generated: Dictionary = {}
+var elevated_view := false
+var _using_elevated_art := false
+## Elevated art only exists for standing still: while moving or acting every
+## frame (the walk/idle alternation included) stays in the normal projection,
+## or the hero would flicker between two camera angles on each step.
+var _still := true
+const ELEVATED_ENTER_DEG := 40.0
+const ELEVATED_EXIT_DEG := 34.0
 var _row := 0
 var _action := ""
 var _action_left := 0.0
@@ -76,6 +105,9 @@ var _day_night: Node
 var _cell := Vector2(132, 96)
 var _baseline := BASELINE_PX
 var _soft := false
+var _painted := false
+var _generated_cell := Vector2(132, 96)
+var _generated_baseline := 88.0
 var _action_len := 0.5
 var _spin_left := 0.0
 var _spin_total := 0.0
@@ -85,6 +117,8 @@ var _roll_radius := 0.0      # half the height of the curled dodge pose (m)
 var _ghost_clock := 0.0
 var _ghosts: Array = []      # [Sprite3D, age]
 var _shadow_base := 1.0
+var _pose_name := "idle"        # pose actually shown (after fallbacks)
+var _pose_profile := PackedFloat32Array()  # its drawn height per direction (px)
 var _roll_from := Vector3.ZERO
 var _roll_turn := 0.0        # spin reached so far (rad), kept when the roll is blocked
 ## Dodge distance of this hero's class (m), set by the avatar: the roll turns one
@@ -124,7 +158,14 @@ func set_hero(id: String) -> void:
 	_textures.clear()
 	_rows.clear()
 	_sequences.clear()
-	var meta_path := ATLAS_ROOT + "%s/%s_atlas.json" % [id, id]
+	_generated.clear()
+	_generated_textures.clear()
+	_active_generated.clear()
+	var family := ATLAS_ROOT + id + "/"
+	_painted = FileAccess.file_exists(family + "painted/" + id + "_atlas.json")
+	if _painted:
+		family += "painted/"
+	var meta_path := family + id + "_atlas.json"
 	if FileAccess.file_exists(meta_path):
 		var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
 		if meta is Dictionary:
@@ -135,24 +176,42 @@ func set_hero(id: String) -> void:
 			_baseline = float(meta.get("baseline", BASELINE_PX))
 			_soft = bool(meta.get("soft", false))
 	for pose: String in ACTIONS:
-		var path := ATLAS_ROOT + "%s/%s_%s.png" % [id, id, pose]
+		var path := family + "%s_%s.png" % [id, pose]
 		if ResourceLoader.exists(path):
 			_textures[pose] = load(path)
-	# One dodge sheet per hero: the Arcanist blinks, the Guardian rolls.
+	var generated_path := family + "generated/manifest.json"
+	if FileAccess.file_exists(generated_path):
+		var generated_meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(generated_path))
+		if generated_meta is Dictionary:
+			var generated_size: Array = generated_meta.get("cell", [132, 96])
+			_generated_cell = Vector2(float(generated_size[0]), float(generated_size[1]))
+			_generated_baseline = float(generated_meta.get("baseline", 88.0))
+			_generated = generated_meta.get("actions", {})
+			for key: String in _generated:
+				var texture_path: String = _generated[key].get("texture", "")
+				if ResourceLoader.exists(texture_path):
+					_generated_textures[key] = load(texture_path)
+	# One dodge sheet per hero: the Arcanist blinks, the others roll.
 	for pose: String in ["dodge_roll", "dodge_blink"]:
 		if _textures.has(pose):
 			_textures["dodge"] = _textures[pose]
 			_rows["dodge"] = _rows.get(pose, 1)
+			if _sequences.has(pose):
+				_sequences["dodge"] = _sequences[pose]
 	if _sprite != null:
+		_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if _painted else BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		_sprite.offset = Vector2(0, _baseline - _cell.y * 0.5)
 		# Painted spirits keep their soft glow; pixel heroes keep a hard edge.
 		_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED if _soft else SpriteBase3D.ALPHA_CUT_DISCARD
 		if _shadow != null:
-			_shadow_base = _cell.x / 132.0
+			_shadow_base = 1.0 if _painted else _cell.x / 132.0
 			_shadow.scale = Vector3.ONE * _shadow_base
+		_pixel = _stature() / _idle_reference(0)
+		_sprite.pixel_size = _pixel
 		_roll_radius = _curled_radius()
 		_sprite.texture = null
 		_set_pose("idle")
+		_apply_armor_material()
 
 
 func action(name: String, _step := 0, length := 0.5) -> void:
@@ -187,7 +246,61 @@ func set_party_color(_color: Color) -> void:
 	pass
 
 
+func set_armor_tier(tier: int) -> void:
+	_armor_tier = clampi(tier, 0, 3)
+	_apply_armor_material()
+
+
+func uses_frame_roll() -> bool:
+	return int(_rows.get("dodge", 1)) > 1 and _sequences.get("dodge", []).size() > 1
+
+
+func _apply_armor_material() -> void:
+	if _sprite == null:
+		return
+	var has_armor := _armor_tier > 0 and ARMOR_STYLES.has(_armor_tier)
+	# Painted sprites always use the shader so their camera-facing quad writes
+	# upright vertical depth (no clipping into bridge railings/walls behind them).
+	if (not has_armor and not _painted) or _soft:
+		_sprite.material_override = null
+		return
+	if _armor_mat == null:
+		_armor_mat = ShaderMaterial.new()
+		_armor_mat.shader = ARMOR_SHADER
+	if has_armor:
+		var style: Dictionary = ARMOR_STYLES[_armor_tier]
+		_armor_mat.set_shader_parameter("rim_color", style["rim"])
+		_armor_mat.set_shader_parameter("edge_color", style["edge"])
+		_armor_mat.set_shader_parameter("rim_strength", float(style["rim_strength"]))
+		_armor_mat.set_shader_parameter("bevel_strength", float(style["bevel"]))
+		_armor_mat.set_shader_parameter("metallic_contrast", float(style["metal"]))
+		_armor_mat.set_shader_parameter("pulse_speed", float(style["pulse"]))
+	else:
+		_armor_mat.set_shader_parameter("rim_strength", 0.0)
+		_armor_mat.set_shader_parameter("bevel_strength", 0.0)
+		_armor_mat.set_shader_parameter("metallic_contrast", 0.0)
+		_armor_mat.set_shader_parameter("pulse_speed", 0.0)
+	_armor_mat.set_shader_parameter("art_texel_scale", _cell.y / CELL_H)
+	_armor_mat.set_shader_parameter("upright_depth", 1.0 if _painted else 0.0)
+	_sprite.material_override = _armor_mat
+	_sync_armor_uniforms(_sprite.modulate)
+
+
+func _sync_armor_uniforms(tint: Color) -> void:
+	if _sprite == null or _sprite.material_override != _armor_mat or _armor_mat == null or _sprite.texture == null:
+		return
+	var col := _sprite.frame % DIRECTIONS
+	var vrows := maxi(1, _sprite.vframes)
+	var r_idx := clampi(_sprite.frame / DIRECTIONS, 0, vrows - 1)
+	_armor_mat.set_shader_parameter("albedo_tex", _sprite.texture)
+	_armor_mat.set_shader_parameter("tint", tint)
+	_armor_mat.set_shader_parameter("cell_uv_min", Vector2(float(col) / DIRECTIONS, float(r_idx) / vrows))
+	_armor_mat.set_shader_parameter("cell_uv_max", Vector2(float(col + 1) / DIRECTIONS, float(r_idx + 1) / vrows))
+	_armor_mat.set_shader_parameter("upright_depth", 1.0 if _painted and _spin_left <= 0.0 else 0.0)
+
+
 func _process(delta: float) -> void:
+	_update_camera_view()
 	if _hold > 0.0:
 		_hold -= delta
 		return
@@ -218,11 +331,11 @@ func _process(delta: float) -> void:
 	elif ratio > 0.72:
 		pose = "run"
 		var sequence: Array = _sequences.get("run", [])
-		if sequence.size() > 1:
+		if sequence.size() > 1 or not _generated_key("run", _direction_index()).is_empty():
 			# Real run cycle: RUN_FPS frames per second through the atlas rows,
 			# lifting a pixel on the passing/contact frames.
 			var step := int(_clock * RUN_FPS)
-			row = int(sequence[step % sequence.size()])
+			row = int(sequence[step % sequence.size()]) if not sequence.is_empty() else 0
 			bob = 1 if step % 2 == 1 else 0
 		else:
 			# Single run key: alternate it with the walk key on each stride.
@@ -233,13 +346,26 @@ func _process(delta: float) -> void:
 		bob = 1 if fmod(_clock, 0.23) < 0.115 else 0
 	else:
 		bob = 1 if fmod(_clock, 1.6) < 0.8 else 0 # breathing: one pixel
+	_still = pose == "idle" and ratio <= 0.06 and _action_left <= 0.0 and not airborne and not fallen
 	_set_pose(pose)
+	var direction := _direction_index()
+	if not _active_generated.is_empty():
+		var count := int(_active_generated.frames[direction])
+		if _action_left > 0.0:
+			var phase := clampf(1.0 - _action_left / maxf(_action_len, 0.01), 0.0, 0.999)
+			row = int(phase * count)
+		else:
+			var fps := RUN_FPS if ratio > 0.72 else (WALK_FPS if ratio > 0.06 else 2.0)
+			row = int(_clock * fps) % maxi(count, 1)
 	_row = clampi(row, 0, _sprite.vframes - 1)
-	_sprite.frame = _row * DIRECTIONS + _direction_index()
+	_sprite.frame = _row * DIRECTIONS + direction
+	_update_scale(direction)
 	_place(delta, bob)
 	_flash = maxf(0.0, _flash - delta * 4.0)
 	var base := Color.WHITE.lerp(NIGHT_TINT, _night())
-	_sprite.modulate = base.lerp(_flash_color * 1.6, clampf(_flash, 0.0, 1.0) * 0.7)
+	var tint := base.lerp(_flash_color * 1.6, clampf(_flash, 0.0, 1.0) * 0.7)
+	_sprite.modulate = tint
+	_sync_armor_uniforms(tint)
 	_shadow.visible = not airborne
 	_update_ghosts(delta)
 
@@ -250,10 +376,28 @@ func _process(delta: float) -> void:
 func _place(delta: float, bob: int) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var view := cam.global_basis.orthonormalized() if cam != null else Basis.IDENTITY
-	var feet := global_position + Vector3(0, bob * _pixel, 0)
-	if cam != null and cam.projection == Camera3D.PROJECTION_ORTHOGONAL:
+	# Painted animation already contains vertical motion. Translating the whole
+	# card for "breathing" made planted boots float above the selection ring.
+	var feet := global_position + Vector3(0, 0 if _painted else bob * _pixel, 0)
+	var base_basis := view
+	var height_comp := 1.0
+	if cam != null and _painted:
+		# Both painted view families already contain perspective. A second
+		# projection plus vertical compensation made thin, stretched silhouettes.
+		# Keep the drawing's aspect ratio and its feet pivot at every camera angle.
+		pass
+	elif cam != null and cam.projection == Camera3D.PROJECTION_ORTHOGONAL:
 		feet += view.z * DEPTH_LIFT
-	var turned := view
+	elif cam != null:
+		# Upright Y-axis billboard in perspective view: feet-to-head stays strictly
+		# inside the vertical collision capsule so the sprite never tilts backward
+		# through bridge railings, walls, fences or cliffs.
+		var cam_z := Vector3(view.z.x, 0.0, view.z.z)
+		cam_z = cam_z.normalized() if cam_z.length_squared() > 0.0001 else Vector3.BACK
+		var cam_x := Vector3.UP.cross(cam_z).normalized()
+		base_basis = Basis(cam_x, Vector3.UP, cam_z)
+		height_comp = _height_comp(_view_cos())
+	var turned := base_basis
 	var squash := Vector2.ONE
 	var hop := 0.0
 	if _spin_left > 0.0:
@@ -262,43 +406,49 @@ func _place(delta: float, bob: int) -> void:
 		if _spin_sign == 0.0:
 			# Clockwise on screen when moving right, counter-clockwise when moving
 			# left; straight toward/away from the camera it tumbles clockwise.
-			_spin_sign = -1.0 if (-global_basis.z).dot(view.x) >= 0.0 else 1.0
-		var r := _roll_radius
+			_spin_sign = -1.0 if (-global_basis.z).dot(base_basis.x) >= 0.0 else 1.0
+		var r := _roll_radius * height_comp
 		if t < ROLL_PUSH:
 			# Push-off: crouch into the roll.
 			var k := sin(t / ROLL_PUSH * PI * 0.5)
 			squash = Vector2(1.0 + 0.14 * k, 1.0 - 0.2 * k)
 		elif t < ROLL_LAND:
-			# The body turns as far as it really travels: a free roll makes one full
-			# turn, a roll stopped by a wall or a tree stops turning with it.
 			var moved := Vector2(global_position.x - _roll_from.x, global_position.z - _roll_from.z).length()
 			var p := clampf(moved / maxf(roll_distance * 0.93, 0.5), 0.0, 1.0)
-			_roll_turn = maxf(_roll_turn, TAU * p)
-			turned = view.rotated(view.z, _spin_sign * _roll_turn)
-			# Gravity arc over the same progress: no hop without travel.
-			hop = ROLL_HOP * 4.0 * p * (1.0 - p)
-			# Rotate around the centre of the curled body, lifted by the hop.
-			feet += view.y * (r + hop) - turned.y * r
+			if uses_frame_roll():
+				# Real multi-frame roll animation: hop cleanly along travel progress
+				# with a subtle forward lean instead of spinning the sprite upside-down.
+				hop = ROLL_HOP * 4.0 * p * (1.0 - p)
+				var lean := deg_to_rad(8.0) * sin(p * PI)
+				turned = base_basis.rotated(base_basis.z, _spin_sign * lean)
+				feet += base_basis.y * hop
+			else:
+				# Single-frame roll fallback: turn one full circle over real travel.
+				_roll_turn = maxf(_roll_turn, TAU * p)
+				turned = base_basis.rotated(base_basis.z, _spin_sign * _roll_turn)
+				hop = ROLL_HOP * 4.0 * p * (1.0 - p)
+				feet += base_basis.y * (r + hop) - turned.y * r
 			_ghost_clock -= delta
 			if _ghost_clock <= 0.0 and p > 0.02 and p < 0.98:
 				_ghost_clock = GHOST_EVERY
-				_spawn_ghost(Transform3D(turned, feet))
+				_spawn_ghost(Transform3D(turned * Basis.from_scale(Vector3(1.0, height_comp, 1.0)), feet))
 		else:
 			if not _landed:
 				_landed = true
 				_land_impact()
 			# Landing: squash on contact, small overshoot, back to rest.
 			var v := (t - ROLL_LAND) / (1.0 - ROLL_LAND)
-			# A roll cut short settles quickly to the nearest upright angle.
-			var rest := roundf(_roll_turn / TAU) * TAU
-			if absf(rest - _roll_turn) > 0.01:
-				var settle := view.rotated(view.z, _spin_sign * lerpf(_roll_turn, rest, smoothstep(0.0, 0.6, v)))
-				var r2 := _roll_radius
-				feet += view.y * r2 - settle.y * r2
-				turned = settle
+			if not uses_frame_roll():
+				# A roll cut short settles quickly to the nearest upright angle.
+				var rest := roundf(_roll_turn / TAU) * TAU
+				if absf(rest - _roll_turn) > 0.01:
+					var settle := base_basis.rotated(base_basis.z, _spin_sign * lerpf(_roll_turn, rest, smoothstep(0.0, 0.6, v)))
+					var r2 := _roll_radius * height_comp
+					feet += base_basis.y * r2 - settle.y * r2
+					turned = settle
 			var k := sin(v * PI) * (1.0 - v * 0.5)
 			squash = Vector2(1.0 + 0.16 * k, 1.0 - 0.22 * k + 0.06 * sin(v * TAU) * v)
-	_sprite.global_transform = Transform3D(turned * Basis.from_scale(Vector3(squash.x, squash.y, 1.0)), feet)
+	_sprite.global_transform = Transform3D(turned * Basis.from_scale(Vector3(squash.x, squash.y * height_comp, 1.0)), feet)
 	if _shadow != null:
 		# The shadow shrinks and fades a little while the body is in the air.
 		_shadow.scale = Vector3.ONE * _shadow_base * (1.0 - 0.3 * hop / ROLL_HOP)
@@ -329,7 +479,7 @@ func _spawn_ghost(at: Transform3D) -> void:
 	ghost.offset = _sprite.offset
 	ghost.centered = true
 	ghost.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-	ghost.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	ghost.texture_filter = _sprite.texture_filter
 	ghost.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
 	ghost.shaded = false
 	ghost.double_sided = true
@@ -372,6 +522,129 @@ func _curled_radius() -> float:
 	return fallback if used.size.y <= 0 else used.size.y * 0.5 * _pixel
 
 
+func _stature() -> float:
+	return float(HERO_STATURE.get(hero, HERO_HEIGHT))
+
+
+## Drawn feet-to-head height of the hero's idle sheet in one direction (px):
+## the scale reference for poses that are not standing (jump, roll, work...).
+func _idle_reference(direction: int) -> float:
+	if not HERO_STATURE.has(hero):
+		return HEIGHT_PX
+	var tex: Texture2D = _textures.get("idle", _textures.get("walk"))
+	var profile := _stature_profile(tex, _cell, _baseline)
+	var h := profile[direction] if direction < profile.size() else 0.0
+	if h <= 0.0:
+		for v: float in profile:
+			h = maxf(h, v)
+	return h if h > HEIGHT_PX * 0.6 else HEIGHT_PX
+
+
+## Per direction (column), the median height from the feet line to the top of
+## the drawing over every non-empty frame of the sheet. Cached per texture.
+static func _stature_profile(tex: Texture2D, cell: Vector2, baseline: float) -> PackedFloat32Array:
+	var result := PackedFloat32Array()
+	result.resize(DIRECTIONS)
+	if tex == null:
+		return result
+	var cache_key := "%s|%d" % [tex.resource_path if not tex.resource_path.is_empty() else str(tex.get_instance_id()), int(cell.y)]
+	if _stature_cache.has(cache_key):
+		return _stature_cache[cache_key]
+	var image := tex.get_image()
+	if image != null and not image.is_empty():
+		if image.is_compressed():
+			image.decompress()
+		var cw := int(cell.x)
+		var ch := int(cell.y)
+		var rows := image.get_height() / maxi(ch, 1)
+		for column in mini(DIRECTIONS, image.get_width() / maxi(cw, 1)):
+			var heights: Array[float] = []
+			for r in rows:
+				var used := image.get_region(Rect2i(column * cw, r * ch, cw, ch)).get_used_rect()
+				if used.size.y > 4:
+					heights.append(baseline - float(used.position.y))
+			if not heights.is_empty():
+				heights.sort()
+				result[column] = heights[heights.size() / 2]
+	_stature_cache[cache_key] = result
+	return result
+
+
+## How tall an upright sprite looks on screen relative to its real height under
+## the current camera (perspective foreshortening times the stretch in _place).
+## Cosine of the angle the camera looks down at the hero's chest from: the
+## line of sight, not the camera's own tilt (the shoulder camera sees the hero
+## off-centre, from a lower angle than it is pointed at).
+func _view_cos() -> float:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return 1.0
+	var eye := cam.global_position - (global_position + Vector3(0, 0.9, 0))
+	if cam.projection == Camera3D.PROJECTION_ORTHOGONAL or eye.length_squared() < 0.01:
+		eye = cam.global_basis.z
+	return clampf(Vector2(eye.x, eye.z).length() / maxf(eye.length(), 0.001), 0.0, 1.0)
+
+
+## How long the hero looks on screen as an upright sprite (with the stretch
+## _place gives it), as a share of the length a camera-facing drawing needs
+## to look the same, measured through the camera.
+func _upright_vs_facing() -> float:
+	var view_cos := _view_cos()
+	var fallback := maxf(view_cos * _height_comp(view_cos), 0.35)
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.projection == Camera3D.PROJECTION_ORTHOGONAL or cam.is_position_behind(global_position):
+		return fallback
+	# Whole-body lengths, not one metre: a near camera's perspective is not
+	# linear over the figure. Second pass with the facing length it implies.
+	var feet := cam.unproject_position(global_position)
+	var tall := _stature()
+	var up := cam.global_basis.orthonormalized().y
+	var upright := feet.distance_to(cam.unproject_position(global_position + Vector3.UP * tall * _height_comp(view_cos)))
+	var ratio := fallback
+	for i in 2:
+		var facing := feet.distance_to(cam.unproject_position(global_position + up * tall * ratio))
+		if facing < 0.5:
+			return fallback
+		ratio = clampf(ratio * upright / facing, 0.35, 1.2)
+	return ratio
+
+
+static func _height_comp(pitch_cos: float) -> float:
+	return clampf(1.0 / lerpf(1.0, clampf(pitch_cos, 0.45, 1.0), 0.72), 1.0, 1.52)
+
+
+## World size of one art pixel for the frame shown now, so the hero keeps one
+## stature whatever sheet, direction or camera view is on screen.
+func _update_scale(direction: int) -> void:
+	if not HERO_STATURE.has(hero):
+		return
+	if _painted:
+		var measured := _pose_profile[direction] if direction < _pose_profile.size() else 0.0
+		var reference := _idle_reference(direction)
+		# Uniform size only: never stretch one axis to make an image meet a
+		# collision capsule. Lower poses retain their authored crouch/jump.
+		var drawn := measured if measured > 0.0 and POSE_STANCE.has(_pose_name) else reference
+		var stance := float(POSE_STANCE.get(_pose_name, 1.0))
+		var pitch := rad_to_deg(acos(_view_cos()))
+		var projection := lerpf(1.0, 0.78, smoothstep(15.0, 50.0, pitch))
+		_pixel = _stature() * stance * projection / maxf(drawn, 1.0)
+		_sprite.pixel_size = _pixel
+		return
+	var reference := _idle_reference(direction)
+	var drawn := reference
+	var measured := _pose_profile[direction] if direction < _pose_profile.size() else 0.0
+	if measured > 0.0:
+		if _using_elevated_art:
+			# Elevated drawings already carry the camera's foreshortening and face
+			# the camera: size them like an upright sprite seen from this pitch.
+			var screen := _upright_vs_facing()
+			drawn = clampf(measured / screen, reference * 0.8, reference * 1.3)
+		elif POSE_STANCE.has(_pose_name):
+			drawn = clampf(measured / float(POSE_STANCE[_pose_name]), reference * 0.85, reference * 1.2)
+	_pixel = _stature() / drawn
+	_sprite.pixel_size = _pixel
+
+
 func spinning() -> bool:
 	return _spin_left > 0.0
 
@@ -385,6 +658,33 @@ func _night() -> float:
 	return float(_day_night.call("night_amount")) if _day_night.has_method("night_amount") else 0.0
 
 
+func _update_camera_view() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	# How steeply the camera looks down at the hero itself (line of sight to
+	# the chest), so the shoulder camera switches only when it is really above.
+	var pitch := rad_to_deg(acos(_view_cos()))
+	if cam.projection != Camera3D.PROJECTION_ORTHOGONAL and cam.global_position.y < global_position.y + 0.9:
+		pitch = -pitch
+	if elevated_view:
+		elevated_view = pitch > ELEVATED_EXIT_DEG
+	else:
+		elevated_view = pitch >= ELEVATED_ENTER_DEG
+
+
+func _generated_key(pose: String, direction: int) -> String:
+	var views: Array = ["topdown", "normal"] if elevated_view and _still else ["normal"]
+	for view: String in views:
+		var key := view + "/" + pose
+		if not _generated_textures.has(key):
+			continue
+		var frames: Array = _generated[key].get("frames", [])
+		if direction >= 0 and direction < frames.size() and int(frames[direction]) > 0:
+			return key
+	return ""
+
+
 func _set_pose(pose: String) -> void:
 	# Missing sheets fall back: run -> walk, anything -> idle -> walk (spirits have no idle).
 	while not _textures.has(pose) and POSE_FALLBACK.has(pose):
@@ -392,10 +692,24 @@ func _set_pose(pose: String) -> void:
 	if not _textures.has(pose):
 		pose = "idle" if _textures.has("idle") else "walk"
 	var tex: Texture2D = _textures.get(pose)
+	var frames := maxi(1, int(_rows.get(pose, 1)))
+	var key := _generated_key(pose, _direction_index())
+	_using_elevated_art = key.begins_with("topdown/")
+	_active_generated = {}
+	_pose_name = pose
+	if not key.is_empty():
+		_active_generated = _generated[key]
+		tex = _generated_textures[key]
+		frames = maxi(1, tex.get_height() / int(_generated_cell.y))
+		_sprite.offset = Vector2(0, _generated_baseline - _generated_cell.y * 0.5)
+		_pose_profile = _stature_profile(tex, _generated_cell, _generated_baseline)
+	else:
+		_sprite.offset = Vector2(0, _baseline - _cell.y * 0.5)
+		_pose_profile = _stature_profile(tex, _cell, _baseline)
 	if _sprite.texture != tex:
 		_sprite.frame = 0
 		_sprite.texture = tex
-		_sprite.vframes = maxi(1, int(_rows.get(pose, 1)))
+		_sprite.vframes = frames
 
 
 ## Facing of the hero relative to the screen, snapped to 8 sheet columns.

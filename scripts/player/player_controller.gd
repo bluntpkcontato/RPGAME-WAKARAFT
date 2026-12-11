@@ -113,9 +113,19 @@ var _dodge_dir := Vector3.ZERO
 ## the facing back to the movement direction.
 var mouse_look := false
 const MOUSE_LOOK_MIN := 0.45
+## Shots aim at the chest height above the ground under the cursor.
+const AIM_HEIGHT := 1.1
+## Physics layers the cursor ray meets: scenery (1) and enemies (4).
+const AIM_RAY_MASK := 1 | 4
+## Gamepad right stick: aim distance from the hero at a light and a full push.
+const PAD_AIM_RANGE := Vector2(2.5, 10.0)
+const PAD_AIM_DEADZONE := 0.28
 const MOUSE_TURN_SPEED := 22.0
 ## Speed multiplier when walking straight away from where the hero looks.
 const BACKPEDAL_SPEED := 0.72
+## Remembered horizontal aim direction for mouse-directed W movement in top-down
+## mode so walking over the cursor never spins the hero in place.
+var _mouse_move_forward := Vector3.ZERO
 var _dodge_distance := 0.0
 var _invulnerable := 0.0
 var _guard := 0.0
@@ -129,6 +139,9 @@ var _door_interacted := false
 var _regen_timer := 0.0
 var _dodge_buffer := 0.0
 var _special_buffer := 0.0
+## A left click is remembered for a moment: a quick tap that presses and
+## releases between two physics frames still shoots.
+var _attack_buffer := 0.0
 var _bar: ShaderMaterial
 var _ground_ring: MeshInstance3D
 var _ring_mat: StandardMaterial3D
@@ -253,14 +266,21 @@ func _input(event: InputEvent) -> void:
 			clear_target()
 			get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_MIDDLE:
-			cycle_target()
-			get_viewport().set_input_as_handled()
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
+		if event.button_index == MOUSE_BUTTON_LEFT and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or _topdown_aiming()):
+			var over := get_viewport().gui_get_hovered_control()
+			if not (over is BaseButton):
+				_attack_buffer = INPUT_BUFFER_TIME
+		if event.button_index == MOUSE_BUTTON_RIGHT:
 			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				target_enemy_in_crosshair()
 			else:
 				target_enemy_under_cursor()
+	elif event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE:
+		# Dragging with the middle button turns the camera; a plain click
+		# still cycles the target.
+		var rig := get_tree().get_first_node_in_group("game_camera")
+		if rig == null or float(rig.get("last_orbit_drag")) < 8.0:
+			cycle_target()
 
 
 func _physics_process(delta: float) -> void:
@@ -272,7 +292,7 @@ func _physics_process(delta: float) -> void:
 	var typing := _is_ui_text_focused()
 	if not typing and not downed and not inventory_open:
 		input_vector = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var move_direction := _get_camera_relative_direction(input_vector)
+	var move_direction := _get_move_direction(input_vector)
 	# Hold Alt: walk to the mouse cursor (picks up fruit drops on the way).
 	if move_direction == Vector3.ZERO and not typing and not downed and not inventory_open and Input.is_physical_key_pressed(KEY_ALT):
 		move_direction = _cursor_direction(0.8)
@@ -287,7 +307,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("eat"):
 			var director := _get_director()
 			if director != null:
-				director.get_node("Survival").rpc_id(1, "request_eat")
+				director.get_node("Survival").rpc_id(1, "request_eat", "")
 		if Input.is_action_just_pressed("aid"):
 			var director := _get_director()
 			if director != null:
@@ -311,9 +331,12 @@ func _physics_process(delta: float) -> void:
 	else:
 		var look := Vector3.ZERO
 		if not inventory_open and not downed and interaction_progress <= 0.0:
-			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-				look = _topdown_view_forward()
-			elif mouse_look:
+			var pad := _pad_aim_offset()
+			if pad != Vector3.ZERO:
+				look = pad.normalized()
+			elif Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				look = _captured_view_forward()
+			elif mouse_look or _topdown_aiming():
 				look = _cursor_direction()
 		var speed := move_speed * (0.35 if _attack_lock > 0.0 else 1.0)
 		if interaction_progress > 0.0:
@@ -378,8 +401,8 @@ func _physics_process(delta: float) -> void:
 		_dodge_buffer = 0.0
 		_special_buffer = 0.0
 		return
-	var left_click_attack := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	if _dodge_time <= 0.0 and (Input.is_action_pressed("attack") or left_click_attack):
+	var left_click_attack := (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or _topdown_aiming()) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if _dodge_time <= 0.0 and (Input.is_action_pressed("attack") or left_click_attack or _attack_buffer > 0.0):
 		_try_attack()
 	if _special_buffer > 0.0 or Input.is_action_just_pressed("special"):
 		if _try_special():
@@ -444,6 +467,7 @@ func _tick_timers(delta: float) -> void:
 	technique_window = maxf(0.0, technique_window - delta)
 	_dodge_buffer = maxf(0.0, _dodge_buffer - delta)
 	_special_buffer = maxf(0.0, _special_buffer - delta)
+	_attack_buffer = maxf(0.0, _attack_buffer - delta)
 	_combo_timer = maxf(0.0, _combo_timer - delta)
 	_attack_lock = maxf(0.0, _attack_lock - delta)
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
@@ -459,31 +483,232 @@ func _face(direction: Vector3, delta: float, instant := false) -> void:
 	visual_root.rotation.y = target_yaw if instant else lerp_angle(visual_root.rotation.y, target_yaw, 1.0 - exp(-turn_speed * delta))
 
 
-## Where the top-down view points while the mouse is captured; ZERO in the
-## 3rd-person camera or without a camera rig.
+## Where the view points while the mouse is captured (both over-the-shoulder
+## TPS camera and legacy captured top-down); ZERO otherwise.
+func _captured_view_forward() -> Vector3:
+	var rig := get_tree().get_first_node_in_group("game_camera")
+	if rig == null or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		return Vector3.ZERO
+	if rig.has_method("view_forward"):
+		return rig.call("view_forward")
+	return Vector3.ZERO
+
+
+func _is_action_camera() -> bool:
+	var rig := get_tree().get_first_node_in_group("game_camera")
+	return rig != null and bool(rig.get("action_camera"))
+
+
+## Where the view points while the mouse is captured in the top-down view
+## (legacy steering); ZERO otherwise.
 func _topdown_view_forward() -> Vector3:
 	var rig := get_tree().get_first_node_in_group("game_camera")
-	if rig == null or not rig.has_method("is_topdown_captured") or not bool(rig.call("is_topdown_captured")):
+	if rig == null or not rig.has_method("is_topdown_captured") or not bool(rig.call("is_topdown_captured")) \
+			or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return Vector3.ZERO
 	return rig.call("view_forward")
+
+
+## Top-down view with the game's hidden, free cursor: the hero aims at it.
+func _topdown_aiming() -> bool:
+	var rig := get_tree().get_first_node_in_group("game_camera")
+	return rig != null and rig.has_method("is_topdown_aiming") and bool(rig.call("is_topdown_aiming"))
+
+
+## Right stick on a gamepad: a flat offset from the hero to the aim point,
+## ZERO in the dead zone. The stick follows the camera like the left one.
+func _pad_aim_offset() -> Vector3:
+	if not is_multiplayer_authority() or Input.get_connected_joypads().is_empty():
+		return Vector3.ZERO
+	var stick := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if stick.length() < PAD_AIM_DEADZONE:
+		return Vector3.ZERO
+	var dir := _get_camera_relative_direction(stick.normalized())
+	if dir == Vector3.ZERO:
+		return Vector3.ZERO
+	var push := clampf((stick.length() - PAD_AIM_DEADZONE) / (1.0 - PAD_AIM_DEADZONE), 0.0, 1.0)
+	return dir.normalized() * lerpf(PAD_AIM_RANGE.x, PAD_AIM_RANGE.y, push)
+
+
+## What lies under the mouse cursor: {"point", "normal", "enemy"} from a ray
+## through the camera against the scenery (terrain, trees, rocks, structures)
+## and the enemies; {} when the ray meets nothing (sky, outside the map).
+## `screen` overrides the mouse position (tests).
+func cursor_hit(screen := Vector2.INF) -> Dictionary:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or not is_inside_tree():
+		return {}
+	var mouse := get_viewport().get_mouse_position() if not screen.is_finite() else screen
+	var from := camera.project_ray_origin(mouse)
+	var query := PhysicsRayQueryParameters3D.create(from, from + camera.project_ray_normal(mouse) * 400.0, AIM_RAY_MASK)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return {}
+	var enemy: Node3D = null
+	var collider: Object = hit.get("collider")
+	if collider is Node3D and (collider as Node).is_in_group("enemies"):
+		enemy = collider as Node3D
+	return {"point": hit["position"], "normal": hit["normal"], "enemy": enemy}
+
+
+## Shoulder camera: what the crosshair in the middle of the screen covers —
+## an enemy, a ledge, a tree, the ground or the sky — so shots always converge
+## dead-on through the center reticle with zero shoulder-parallax drift.
+const CROSSHAIR_RANGE := 80.0
+func crosshair_aim_point() -> Vector3:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or not is_inside_tree():
+		return Vector3.INF
+	var centre := get_viewport().get_visible_rect().size * 0.5
+	var from := camera.project_ray_origin(centre)
+	var dir := camera.project_ray_normal(centre).normalized()
+	var muzzle := global_position + Vector3(0, AIM_HEIGHT, 0)
+	var hero_depth := maxf((muzzle - from).dot(dir), 0.0)
+	var weapon_range := clampf(float(kit.get("basic", {}).get("range", 14.0)), 12.0, 26.0)
+	var space := get_world_3d().direct_space_state
+
+	# 1) Find nearest blocking scenery in front of the hero's depth plane so
+	#    walls or trunks behind the hero never steal the crosshair ray.
+	var scenery_hit_pos := Vector3.INF
+	var scenery_t := CROSSHAIR_RANGE
+	var exclude: Array[RID] = [get_rid()]
+	for _attempt in 5:
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * (hero_depth + CROSSHAIR_RANGE), 1)
+		q.exclude = exclude
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			break
+		var hit_pos: Vector3 = hit["position"]
+		var along := (hit_pos - from).dot(dir)
+		if along < hero_depth + 0.15:
+			exclude.append(hit["rid"])
+			continue
+		scenery_hit_pos = hit_pos
+		scenery_t = along
+		break
+
+	# 2) Direct enemy physics ray along the crosshair up to the blocking wall.
+	var enemy_start := from + dir * maxf(hero_depth - 0.35, 0.0)
+	var enemy_end := from + dir * minf(scenery_t + 0.25, hero_depth + CROSSHAIR_RANGE)
+	var eq := PhysicsRayQueryParameters3D.create(enemy_start, enemy_end, 4)
+	eq.exclude = [get_rid()]
+	var ehit := space.intersect_ray(eq)
+	if not ehit.is_empty():
+		var col: Object = ehit.get("collider")
+		if col is Node3D and (col as Node).is_in_group("enemies"):
+			var enemy := col as Node3D
+			return enemy.global_position + Vector3(0, 0.6 + float(enemy.get("radius")) * 0.6, 0)
+
+	# 3) Silhouette-matched enemy aim check along the crosshair ray (2D sprites
+	#    read slightly wider than their 0.8*r physics capsule).
+	var best_enemy: Node3D = null
+	var best_miss := INF
+	for node: Node in get_tree().get_nodes_in_group("enemies"):
+		if not (node is Node3D) or not node.call("is_alive"):
+			continue
+		var enemy := node as Node3D
+		var r := maxf(float(enemy.get("radius")), 0.45)
+		var body_pos := enemy.global_position + Vector3(0, 0.6 + r * 0.6, 0)
+		var t := (body_pos - from).dot(dir)
+		if t < hero_depth - 0.2 or t > minf(scenery_t + 0.35, hero_depth + weapon_range + 6.0):
+			continue
+		var miss := (body_pos - (from + dir * t)).length()
+		if miss <= maxf(r * 1.15, 0.58) and miss < best_miss:
+			best_miss = miss
+			best_enemy = enemy
+	if best_enemy != null:
+		return best_enemy.global_position + Vector3(0, 0.6 + float(best_enemy.get("radius")) * 0.6, 0)
+
+	# 4) Scenery point directly under the crosshair, or converge cleanly at
+	#    weapon range on the crosshair ray when aiming at open sky/horizon.
+	if scenery_hit_pos.is_finite():
+		var from_muzzle := scenery_hit_pos - muzzle
+		if Vector2(from_muzzle.x, from_muzzle.z).length() >= 1.1:
+			return scenery_hit_pos
+	return from + dir * (hero_depth + weapon_range)
+
+
+## The world point the mouse aims at: an enemy's body, or chest height above
+## the ground / ledge / slope under the cursor (so arrows fly over the ground
+## toward it instead of diving into it). Falls back to the hero's ground plane.
+func cursor_aim_point(screen := Vector2.INF) -> Vector3:
+	var hit := cursor_hit(screen)
+	if not hit.is_empty():
+		var enemy: Node3D = hit["enemy"]
+		if enemy != null:
+			return enemy.global_position + Vector3(0, 0.6 + float(enemy.get("radius")) * 0.6, 0)
+		var point: Vector3 = hit["point"]
+		var normal: Vector3 = hit["normal"]
+		# Ground-like surfaces get the shot height on top; walls and trunks are
+		# aimed at where the cursor touches them.
+		return point + Vector3(0, AIM_HEIGHT, 0) if normal.y > 0.5 else point
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return Vector3.INF
+	var mouse := get_viewport().get_mouse_position() if not screen.is_finite() else screen
+	var from := camera.project_ray_origin(mouse)
+	var dir := camera.project_ray_normal(mouse)
+	if absf(dir.y) < 0.001:
+		return Vector3.INF
+	var plane_y := global_position.y
+	var on_plane := from + dir * ((plane_y - from.y) / dir.y)
+	if (on_plane - from).dot(dir) < 0.0:
+		return Vector3.INF
+	return on_plane + Vector3(0, AIM_HEIGHT, 0)
+
+
+## The world point attacks go to (sent to the host with every shot):
+## locked target, then the action camera's centre line, the gamepad stick, the
+## mouse cursor, and finally where the hero walks or faces.
+func aim_point() -> Vector3:
+	var chest := global_position + Vector3(0, AIM_HEIGHT, 0)
+	var in_action := _is_action_camera()
+	if is_instance_valid(locked_target) and locked_target.call("is_alive"):
+		var lock_body := locked_target.global_position + Vector3(0, 0.6 + float(locked_target.get("radius")) * 0.6, 0)
+		# In over-the-shoulder mode, only curve to a locked target if it is
+		# still roughly in front of the crosshair; otherwise always shoot where
+		# the player is aiming.
+		if not in_action:
+			return lock_body
+		var cam := get_viewport().get_camera_3d()
+		if cam != null:
+			var cam_fwd := -cam.global_basis.z.normalized()
+			var to_lock := (lock_body - cam.global_position).normalized()
+			if cam_fwd.dot(to_lock) > 0.88:
+				return lock_body
+	if in_action or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var centre := crosshair_aim_point()
+		if centre.is_finite():
+			return centre
+	var pad := _pad_aim_offset()
+	if pad != Vector3.ZERO:
+		var spot := global_position + pad
+		return Vector3(spot.x, WorldTerrain.height_at(spot.x, spot.z) + AIM_HEIGHT, spot.z)
+	if _topdown_aiming() or mouse_look or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		var at_cursor := cursor_aim_point()
+		if at_cursor.is_finite():
+			var flat := at_cursor - global_position
+			flat.y = 0.0
+			if flat.length() > 0.2:
+				return at_cursor
+	var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var moving := _get_camera_relative_direction(input_vector)
+	var ahead := moving.normalized() if moving.length_squared() > 0.01 else _facing()
+	ahead.y = 0.0
+	return chest + ahead.normalized() * 8.0
 
 
 func _facing() -> Vector3:
 	return -visual_root.global_basis.z.normalized()
 
 
-## Flat direction from the hero to the mouse cursor on the hero's ground plane,
-## or ZERO when the cursor sits on the hero (no stable direction).
+## Flat direction from the hero to what the mouse cursor points at (terrain,
+## ledge, enemy), or ZERO when the cursor sits on the hero.
 func _cursor_direction(min_distance := MOUSE_LOOK_MIN) -> Vector3:
-	var camera := get_viewport().get_camera_3d()
-	if camera == null:
+	var point := cursor_aim_point()
+	if not point.is_finite():
 		return Vector3.ZERO
-	var mouse := get_viewport().get_mouse_position()
-	var from := camera.project_ray_origin(mouse)
-	var dir := camera.project_ray_normal(mouse)
-	if absf(dir.y) < 0.001:
-		return Vector3.ZERO
-	var point := from + dir * ((global_position.y - from.y) / dir.y)
 	var flat := point - global_position
 	flat.y = 0.0
 	return flat.normalized() if flat.length() > min_distance else Vector3.ZERO
@@ -493,27 +718,20 @@ func _cursor_direction(min_distance := MOUSE_LOOK_MIN) -> Vector3:
 ## mode (Black Desert / Aion 2), aim follows the center camera reticle;
 ## in isometric mode mouse aims at cursor on the ground.
 func _aim_direction() -> Vector3:
-	if is_instance_valid(locked_target) and locked_target.call("is_alive"):
-		var to_target := locked_target.global_position - global_position
-		to_target.y = 0.0
-		if to_target.length_squared() > 0.01:
-			return to_target.normalized()
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var cam := get_viewport().get_camera_3d()
-		if cam != null:
-			var cam_fwd := -cam.global_transform.basis.z
-			cam_fwd.y = 0.0
-			if cam_fwd.length_squared() > 0.001:
-				return cam_fwd.normalized()
-	if mouse_look or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-		var at_cursor := _cursor_direction(0.2)
-		if at_cursor != Vector3.ZERO:
-			return at_cursor
-	var input_vector := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var moving := _get_camera_relative_direction(input_vector)
-	if moving.length_squared() > 0.01:
-		return moving.normalized()
-	return _facing()
+	return _flat_toward(aim_point())
+
+
+## Flat direction from the hero to `point`, or the facing when it is on top of
+## the hero (or not a point).
+func _flat_toward(point: Vector3) -> Vector3:
+	if point.is_finite():
+		var flat := point - global_position
+		flat.y = 0.0
+		if flat.length_squared() > 0.01:
+			return flat.normalized()
+	var facing := _facing()
+	facing.y = 0.0
+	return facing.normalized() if facing.length_squared() > 0.0001 else Vector3.FORWARD
 
 
 ## Locks the enemy closest to the center camera aim line (Action 3rd-person).
@@ -580,6 +798,13 @@ func target_enemy_under_cursor() -> Node3D:
 	if absf(dir.y) < 0.001:
 		return null
 	var ground_hit := from + dir * ((global_position.y - from.y) / dir.y)
+	var under := cursor_hit()
+	if not under.is_empty() and under["enemy"] != null and global_position.distance_to((under["enemy"] as Node3D).global_position) <= TARGET_RANGE:
+		locked_target = under["enemy"]
+		_ensure_target_ring()
+		return locked_target
+	if not under.is_empty():
+		ground_hit = under["point"]
 	var best: Node3D = null
 	var best_dist := 2.4
 	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
@@ -666,12 +891,14 @@ func _update_target_lock(delta: float) -> void:
 func _try_attack() -> void:
 	if attack_cooldown > 0.0 or _dodge_time > 0.0 or interaction_progress > 0.0:
 		return
+	_attack_buffer = 0.0
 	var basic: Dictionary = kit["basic"]
 	var steps: Array = basic["steps"]
 	if _combo_timer <= 0.0:
 		_combo_step = 0
 	var step: Dictionary = steps[_combo_step]
-	var aim := _aim_direction()
+	var target := aim_point()
+	var aim := _flat_toward(target)
 	_face(aim, 0.0, true)
 	attack_cooldown = float(step["time"])
 	_attack_lock = float(step["time"]) * 0.8
@@ -683,7 +910,7 @@ func _try_attack() -> void:
 		# Action RPG step-in lunge on melee swings for crisp impact feel.
 		_walk = aim * (move_speed * 0.65)
 	_rpc_action.rpc(action, _combo_step)
-	_server_attack.rpc_id(1, _combo_step, global_position, aim)
+	_server_attack.rpc_id(1, _combo_step, global_position, aim, target)
 	action_used.emit("attack")
 	_combo_step = (_combo_step + 1) % steps.size()
 
@@ -751,9 +978,10 @@ func _try_technique() -> void:
 		return
 	if class_id in ["ranger", "arcanist"] and technique_window <= 0.0:
 		return
-	var aim := _aim_direction()
+	var target := aim_point()
+	var aim := _flat_toward(target)
 	_face(aim, 0.0, true)
-	director.rpc_id(1, "request_technique", aim)
+	director.rpc_id(1, "request_technique", aim, target)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -768,12 +996,17 @@ func _technique_started(cooldown: float) -> void:
 
 
 @rpc("any_peer", "call_local", "reliable")
-func _server_attack(step: int, origin: Vector3, aim: Vector3) -> void:
+func _server_attack(step: int, origin: Vector3, aim: Vector3, target := Vector3.INF) -> void:
 	if not multiplayer.is_server() or multiplayer.get_remote_sender_id() != get_multiplayer_authority() or downed:
 		return
+	if not origin.is_finite() or not aim.is_finite():
+		return
+	# The shot starts where the host sees the hero, not anywhere the client says.
+	if origin.distance_to(global_position) > 3.0:
+		origin = global_position
 	var director := _get_director()
 	if director != null:
-		director.call("resolve_attack", self, step, origin, aim)
+		director.call("resolve_attack", self, step, origin, aim, target)
 
 
 @rpc("any_peer", "call_local", "reliable")
@@ -1052,13 +1285,24 @@ func _update_interaction(delta: float, holding: bool) -> void:
 		return
 	# While the button is held, stay on the same target so a blueprint that
 	# just became affordable does not steal the swing.
-	if holding and _interact_target != null and is_instance_valid(_interact_target) and _interact_target.has_method("interaction_info"):
-		var still: Dictionary = _interact_target.call("interaction_info", self)
-		var near := float(_interact_target.call("distance_to", global_position)) <= float(_interact_target.call("interaction_radius")) + 0.3
-		if near and not still.is_empty() and still["kind"] == interaction.get("kind", ""):
-			interaction = still
-			_run_interaction(delta)
-			return
+	if holding and _interact_target != null and is_instance_valid(_interact_target):
+		if interaction.get("kind", "") == "wild_harvest" and _interact_target.has_method("interaction_info_for"):
+			var key := str(interaction.get("key", ""))
+			var hmap: Dictionary = _interact_target.get("_harvestables")
+			var entry: Dictionary = hmap.get(key, {})
+			var still_w: Dictionary = _interact_target.call("interaction_info_for", entry)
+			var near_w := not still_w.is_empty() and global_position.distance_to(still_w["pos"] as Vector3) <= float(still_w["radius"]) + 0.3
+			if near_w:
+				interaction = still_w
+				_run_interaction(delta)
+				return
+		elif _interact_target.has_method("interaction_info"):
+			var still: Dictionary = _interact_target.call("interaction_info", self)
+			var near := float(_interact_target.call("distance_to", global_position)) <= float(_interact_target.call("interaction_radius")) + 0.3
+			if near and not still.is_empty() and still["kind"] == interaction.get("kind", ""):
+				interaction = still
+				_run_interaction(delta)
+				return
 	_interact_target = null
 	interaction = {}
 	var best_priority := -1
@@ -1081,6 +1325,20 @@ func _update_interaction(delta: float, holding: bool) -> void:
 			best_dist = dist
 			_interact_target = node
 			interaction = info
+	# All batched wild trees, logs, boulders and stones are also harvestable.
+	var wilds := get_tree().get_first_node_in_group("wilds")
+	if wilds != null and wilds.has_method("nearest_harvestable"):
+		var wild_entry: Dictionary = wilds.call("nearest_harvestable", global_position)
+		if not wild_entry.is_empty():
+			var winfo: Dictionary = wilds.call("interaction_info_for", wild_entry)
+			if not winfo.is_empty():
+				var wdist := global_position.distance_to(winfo["pos"] as Vector3)
+				var wprio := int(winfo["priority"])
+				if wprio > best_priority or (wprio == best_priority and wdist < best_dist):
+					best_priority = wprio
+					best_dist = wdist
+					_interact_target = wilds
+					interaction = winfo
 	# Downed allies come first.
 	for player: Node in get_tree().get_nodes_in_group("players"):
 		if player == self or not player.get("downed"):
@@ -1105,7 +1363,8 @@ func _run_interaction(delta: float) -> void:
 	if kind == "door" and _door_interacted:
 		return
 	interaction_hold = float(interaction["hold"])
-	var to_target := (_interact_target as Node3D).global_position - global_position
+	var target_pos: Vector3 = interaction["pos"] if kind == "wild_harvest" and interaction.has("pos") else (_interact_target as Node3D).global_position
+	var to_target := target_pos - global_position
 	to_target.y = 0.0
 	if to_target.length() > 0.1:
 		_face(to_target.normalized(), delta)
@@ -1123,6 +1382,19 @@ func _run_interaction(delta: float) -> void:
 					var tier: int = director.call("pick_visual_tier", peer_id()) if director != null else 0
 					_rpc_action.rpc("mine", tier)
 				_interact_target.rpc_id(1, "request_harvest")
+		"wild_harvest":
+			_harvest_timer -= delta
+			interaction_progress = 1.0 - clampf(_harvest_timer / interaction_hold, 0.0, 1.0)
+			if _harvest_timer <= 0.0:
+				_harvest_timer = interaction_hold
+				var wres := str(interaction.get("resource", "wood"))
+				if wres == "wood":
+					_rpc_action.rpc("chop", 0)
+				else:
+					var director := _get_director()
+					var tier: int = director.call("pick_visual_tier", peer_id()) if director != null else 0
+					_rpc_action.rpc("mine", tier)
+				_interact_target.rpc_id(1, "request_wild_harvest", str(interaction.get("key", "")))
 		"craft":
 			interaction_progress += delta
 			if interaction_progress >= interaction_hold:
@@ -1168,6 +1440,24 @@ func _run_interaction(delta: float) -> void:
 
 
 # --- Movement helpers -------------------------------------------------------------
+
+## Resolves WASD / stick movement. In top-down mouse mode (not building), W
+## walks straight toward where the mouse reticle points (S retreats, A/D strafe);
+## in over-the-shoulder, build mode, or gamepad play it moves camera-relative.
+func _get_move_direction(input_vector: Vector2) -> Vector3:
+	if input_vector.is_zero_approx():
+		return Vector3.ZERO
+	if not _is_action_camera() and not building and (mouse_look or _topdown_aiming()) and _pad_aim_offset() == Vector3.ZERO:
+		var cur := _cursor_direction(0.55)
+		if cur != Vector3.ZERO:
+			_mouse_move_forward = cur
+		if _mouse_move_forward != Vector3.ZERO:
+			var forward := _mouse_move_forward
+			var right := forward.cross(Vector3.UP).normalized()
+			var dir := right * input_vector.x - forward * input_vector.y
+			return dir.normalized() if dir.length_squared() > 1.0 else dir
+	return _get_camera_relative_direction(input_vector)
+
 
 func _get_camera_relative_direction(input_vector: Vector2) -> Vector3:
 	if input_vector.is_zero_approx():

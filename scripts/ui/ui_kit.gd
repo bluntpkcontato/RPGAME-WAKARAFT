@@ -440,7 +440,7 @@ class AbilitySlot:
 	var _title_font: Font = UiTheme.title_font()
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(EDGE + 10.0, EDGE + 27.0)
+		custom_minimum_size = Vector2(EDGE + 18.0, EDGE + 27.0)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func set_cooldown(left: float, full: float) -> void:
@@ -521,5 +521,8 @@ class AbilitySlot:
 		kb.set_corner_radius_all(4)
 		draw_style_box(kb, kr)
 		draw_string(font_body, Vector2(kr.position.x, kr.position.y + 12.5), key, HORIZONTAL_ALIGNMENT_CENTER, kw, 11, UiTheme.GOLD)
-		draw_string_outline(font_body, Vector2(0, size.y - 2), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, 3, Color(0, 0, 0, 0.6))
-		draw_string(font_body, Vector2(0, size.y - 2), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, 12, UiTheme.TEXT if not disabled else UiTheme.TEXT_MUTED)
+		var title_size := 12
+		while title_size > 9 and font_body.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > size.x - 2.0:
+			title_size -= 1
+		draw_string_outline(font_body, Vector2(0, size.y - 2), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, title_size, 3, Color(0, 0, 0, 0.6))
+		draw_string(font_body, Vector2(0, size.y - 2), title, HORIZONTAL_ALIGNMENT_CENTER, size.x, title_size, UiTheme.TEXT if not disabled else UiTheme.TEXT_MUTED)

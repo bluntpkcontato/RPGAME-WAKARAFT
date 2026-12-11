@@ -31,9 +31,10 @@ func _setup(shape: String, origin: Vector3, yaw: float, params: Dictionary, dura
 	_material.shader = SHADER
 	_material.set_shader_parameter("shape", SHAPES.get(shape, 0))
 	if friendly:
-		var tint: Color = params.get("color", Color(0.45, 0.95, 1.0))
-		_material.set_shader_parameter("edge_color", Color(tint, 0.9))
-		_material.set_shader_parameter("fill_color", Color(tint.darkened(0.15), 0.28))
+		var tint: Color = params.get("color", Color(0.48, 0.90, 0.82))
+		_material.set_shader_parameter("edge_color", Color(tint, 0.62))
+		_material.set_shader_parameter("fill_color", Color(tint.darkened(0.18), 0.12))
+		_material.set_shader_parameter("crest_color", Color(tint.lightened(0.25), 0.55))
 	var plane := PlaneMesh.new()
 	_mesh = MeshInstance3D.new()
 	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -41,16 +42,16 @@ func _setup(shape: String, origin: Vector3, yaw: float, params: Dictionary, dura
 	match shape:
 		"circle":
 			var radius: float = params.get("radius", 1.0)
-			plane.size = Vector2.ONE * radius * 2.0
+			plane.size = Vector2.ONE * radius * 2.04
 			_mesh.position = Vector3(0, 0, -float(params.get("offset", 0.0)))
 		"cone":
 			var reach: float = params.get("range", 2.0)
-			plane.size = Vector2.ONE * reach * 2.0
+			plane.size = Vector2.ONE * reach * 2.04
 			_material.set_shader_parameter("half_angle", deg_to_rad(float(params.get("angle", 90.0)) * 0.5))
 		"line":
 			var length: float = params.get("length", 3.0)
-			plane.size = Vector2.ONE * length * 2.0
-			_material.set_shader_parameter("line_ratio", float(params.get("width", 1.0)) * 0.5 / length)
+			plane.size = Vector2.ONE * length * 2.04
+			_material.set_shader_parameter("line_ratio", float(params.get("width", 1.0)) * 0.5 / maxf(length, 0.1))
 	_mesh.mesh = plane
 	add_child(_mesh)
 
@@ -58,12 +59,15 @@ func _setup(shape: String, origin: Vector3, yaw: float, params: Dictionary, dura
 func _process(delta: float) -> void:
 	_elapsed += delta
 	var t := clampf(_elapsed / _duration, 0.0, 1.0)
+	var fade_in := smoothstep(0.0, 0.09, _elapsed)
 	_material.set_shader_parameter("progress", t)
-	_material.set_shader_parameter("pulse", smoothstep(0.6, 1.0, t))
+	_material.set_shader_parameter("pulse", smoothstep(0.72, 1.0, t))
 	if _elapsed >= _duration:
-		# Short flash on impact, then fade.
-		var fade := 1.0 - clampf((_elapsed - _duration) / 0.18, 0.0, 1.0)
-		_material.set_shader_parameter("fade", fade)
+		# Graceful golden-ember fade after impact.
+		var fade := 1.0 - clampf((_elapsed - _duration) / 0.22, 0.0, 1.0)
+		_material.set_shader_parameter("fade", fade * fade)
 		_material.set_shader_parameter("progress", 1.0)
 		if fade <= 0.0:
 			queue_free()
+	else:
+		_material.set_shader_parameter("fade", fade_in)

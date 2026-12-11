@@ -356,6 +356,8 @@ func _add_jewel(id: String, holder: Node3D, size: float) -> void:
 
 func _banner_post(at: Vector3, side: float) -> void:
 	var banner_root := LowPoly.group("Banner", self, at)
+	# Pole and plinth are solid; the cloth hangs from a pole you can't walk through.
+	_collision(at + Vector3(0, 1.76, 0), Vector3(0.36, 3.52, 0.36))
 	LowPoly.loft(banner_root, _slate, [Vector4(0, 0.53, 0.48, 0), Vector4(0.25, 0.53, 0.48, 0), Vector4(0.32, 0.32, 0.28, 0)], 6)
 	LowPoly.limb(banner_root, _timber, Vector3(0, 0.30, 0), Vector3(0, 3.52, 0), 0.098, 0.071, 6)
 	LowPoly.limb(banner_root, _timber, Vector3(-0.81, 3.34, 0), Vector3(0.81, 3.34, 0), 0.049, 0.047, 6)

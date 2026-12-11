@@ -18,7 +18,7 @@ func _initialize() -> void:
 	var mesh_node := ground.get_node_or_null("MeshInstance3D") as MeshInstance3D if ground != null else null
 	var col_node := ground.get_node_or_null("CollisionShape3D") as CollisionShape3D if ground != null else null
 	_check(mesh_node != null and mesh_node.mesh is ArrayMesh, "Ground uses sculpted ArrayMesh")
-	_check(col_node != null and col_node.shape is HeightMapShape3D, "Ground uses HeightMapShape3D collider")
+	_check(col_node != null and col_node.shape is ConcavePolygonShape3D, "Ground collider is the drawn terrain mesh (trimesh)")
 
 	var space := ground.get_world_3d().direct_space_state
 	var spots := [

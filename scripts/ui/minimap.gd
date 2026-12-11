@@ -93,7 +93,7 @@ func _draw() -> void:
 		draw_colored_polygon(tri, Color(0.68, 0.64, 0.56, 0.92))
 		draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0.92, 0.88, 0.78, 0.9), 1.0, true)
 
-	# Dirt trail silhouette.
+	# Dirt trail silhouette: dark casing + bright sand core so routes pop on the minimap.
 	var paths := _routes.duplicate()
 	if _trail_points.size() >= 2:
 		paths.append(_trail_points)
@@ -101,16 +101,45 @@ func _draw() -> void:
 		var poly := PackedVector2Array()
 		for p: Vector3 in path:
 			poly.append(_world_to_map(p, center, radius))
-		draw_polyline(poly, Color(0.64, 0.54, 0.36, 0.82), 2.1, true)
+		draw_polyline(poly, Color(0.18, 0.14, 0.09, 0.85), 4.0, true)
+		draw_polyline(poly, Color(0.86, 0.75, 0.50, 0.94), 2.4, true)
 	var bank := GameData.WORLD_HALF_EXTENTS.y
 	var river := PackedVector2Array([_world_to_map(Vector3(-45, 0, -bank), center, radius), _world_to_map(Vector3(-45, 0, bank), center, radius)])
 	draw_polyline(river, Color("#54949f"), 4.0, true)
+	var placed_labels: Array[Rect2] = []
+	var label_font := get_theme_default_font()
 	for landmark: String in GameData.MAP_LANDMARKS:
 		if landmark.begins_with("Ponte"):
 			continue
 		var icon := _world_to_map(GameData.MAP_LANDMARKS[landmark], center, radius)
 		draw_circle(icon, 2.8, UiTheme.GOLD)
-		draw_string(get_theme_default_font(), icon + Vector2(-9, -5), landmark.get_slice(" / ", 0), HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UiTheme.TEXT)
+		var short_name := landmark.get_slice(" / ", 0)
+		var text_sz := label_font.get_string_size(short_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 9)
+		var best_pos := icon + Vector2(-text_sz.x * 0.5, -5.0)
+		var offsets: Array[Vector2] = [
+			Vector2(-text_sz.x * 0.5, -5.0),
+			Vector2(-text_sz.x * 0.5, 12.0),
+			Vector2(5.0, 3.0),
+			Vector2(-text_sz.x - 5.0, 3.0),
+			Vector2(-text_sz.x * 0.5, -14.0),
+			Vector2(-text_sz.x * 0.5, 21.0),
+		]
+		for off: Vector2 in offsets:
+			var cand := icon + off
+			var rect := Rect2(cand.x - 2.0, cand.y - text_sz.y, text_sz.x + 4.0, text_sz.y + 2.0)
+			if rect.get_center().distance_to(center) > radius - 6.0:
+				continue
+			var hits := false
+			for prev: Rect2 in placed_labels:
+				if prev.intersects(rect):
+					hits = true
+					break
+			if not hits:
+				best_pos = cand
+				break
+		placed_labels.append(Rect2(best_pos.x - 2.0, best_pos.y - text_sz.y, text_sz.x + 4.0, text_sz.y + 2.0))
+		draw_string_outline(label_font, best_pos, short_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0.03, 0.05, 0.04, 0.9))
+		draw_string(label_font, best_pos, short_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, UiTheme.TEXT)
 
 	# Built structures.
 	if _director != null:

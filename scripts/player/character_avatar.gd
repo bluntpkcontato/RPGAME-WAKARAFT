@@ -147,6 +147,8 @@ func set_armor_tier(tier: int) -> void:
 		_armor_layers[i].visible = i + 1 == _armor_tier
 	if _modular != null:
 		_modular.set_armor_tier(_armor_tier)
+	if _sprite_hero != null:
+		_sprite_hero.set_armor_tier(_armor_tier)
 
 
 func _build_armor_layers() -> void:
@@ -183,6 +185,7 @@ func _process(delta: float) -> void:
 		_sprite_hero = SpriteHeroVisual.new()
 		_sprite_hero.name = "SpriteHero"
 		add_child(_sprite_hero)
+		_sprite_hero.set_armor_tier(_armor_tier)
 	if _sprite_hero != null:
 		_sprite_hero.visible = use_sprite
 		if use_sprite:

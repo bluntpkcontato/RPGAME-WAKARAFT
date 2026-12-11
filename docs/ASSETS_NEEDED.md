@@ -1,6 +1,26 @@
-# Assets de personagem a produzir — Ecos do Ermo
+# Assets de personagem — Ecos do Ermo
 
-Este documento registra a auditoria do personagem atual, a decisão de parar a modelagem procedural e a lista exata de peças GLB que precisam ser produzidas. O contrato técnico (escala, rig, sockets, materiais e shape keys) está em [CHARACTER_PIPELINE.md](CHARACTER_PIPELINE.md). O registro de novas peças sem código está em [ASSET_CATALOG.md](ASSET_CATALOG.md).
+> **Decisão de direção (atualizada em 10/12/2026):** O pipeline oficial de personagens do jogo é o de **heróis 2D/2.5D em `Sprite3D`** (Runa, Haldor, Sigrid e Bjorn Rotarson) com **retratos HD** em `assets/characters/portraits/` na tela de seleção (`scripts/ui/hero_select.gd`) e realce de armadura por tier no shader `shaders/sprite_hero_armor.gdshader`. O sistema 3D modular (`modular_hero.glb` / `character_avatar.gd`) permanece apenas como modo legado (`F8` em jogo), sem novas peças previstas.
+
+## 0. Estado atual dos Sprites 2D e pendências de geração
+
+### Concluído
+- **Retratos HD normalizados (512×560, alpha limpo):** `assets/characters/portraits/{runa,haldor,sigrid,druid}.png` usados como destaque principal na tela de escolha de herói (com o sprite 1x em jogo girando no canto inferior esquerdo).
+- **Haldor:** vistas esquerdas verdadeiras (SW e W, mantendo espada na mão direita e escudo no braço esquerdo) em `idle`, `walk` e `attack`; **rolamento real de 2 quadros / 8 direções verdadeiras** (`haldor_dodge_roll_8dir_v1/v2.png`, sequência `[0, 1, 1, 0]`, sem giro 360° artificial).
+- **Sigrid:** folha de mira `sigrid_attack_8dir_v1.png` refeita em 8 direções verdadeiras (arco na mão esquerda, corda limpa, sem flechas flutuantes); flechas soltas removidas de `sigrid_attack_8dir_v2.png`; **rolamento real de 2 quadros / 8 direções verdadeiras** (`sigrid_dodge_roll_8dir_v1/v2.png`); nitidez de redução ajustada (`sharpen: 20`) para evitar ruído escuro em 68 px.
+- **Bjorn (Druida):** arcos verdes de magia removidos de `druid_attack_8dir_v1.png` e poeira de chão removida de `druid_dodge_roll_8dir_v1.png`; retrato HD `druid_starter_seed_v1.png` alinhado à câmera isométrica 40° de Runa e Haldor.
+- **Armaduras visíveis em 2D:** `character_avatar.gd` encaminha `set_armor_tier(1..3)` para `sprite_hero_visual.gd`, ativando o contorno/brilho de tier (Couro, Ferro, Rúnica) via `shaders/sprite_hero_armor.gdshader`.
+
+### Fila pendente de geração (aguardando reset de cota de geração de imagem)
+- **Bjorn (Druida):** gerar novas folhas 4×2 na câmera isométrica 40° (usando `docs/art/heroes/druid/druid_starter_seed_v1.png` como referência) para `idle`, `walk`, ciclo de corrida `run_v1/v2/v3` e rolamento real `dodge_roll_v1/v2/v3`.
+- **Haldor:** gerar vistas esquerdas verdadeiras (`SW, W, NW`) para `run_v1/v2/v3` e vista `NW` para `idle`/`walk`/`attack`.
+- **Sigrid:** gerar `run_8dir_v2/v3` (ciclo real de corrida), vista `SW` verdadeira de `idle`, e folhas de ações de trabalho (`build`, `mine`, `chop`, `craft`, `eat`, `sit`).
+
+---
+
+## Histórico legado — Auditoria 3D modular (referência)
+
+Este bloco registra a auditoria do personagem 3D legado, a decisão de parar a modelagem procedural e a especificação antiga caso o modo 3D seja retomado no futuro. O contrato técnico 3D está em [CHARACTER_PIPELINE.md](CHARACTER_PIPELINE.md). O registro de peças está em [ASSET_CATALOG.md](ASSET_CATALOG.md).
 
 Para conferir o estado a qualquer momento:
 

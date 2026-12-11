@@ -17,7 +17,8 @@ const Style = preload("res://scripts/ui/front_style.gd")
 
 const SPRITES := "res://assets/characters/sprites/%s/%s_%s.png"
 const ATLAS := "res://assets/characters/sprites/%s/%s_atlas.json"
-## Screen pixels per art pixel in the big portrait and on the small cards.
+const PORTRAITS := "res://assets/characters/portraits/%s.png"
+## Screen pixels per art pixel in the fallback portrait and on the small cards.
 const PORTRAIT_ZOOM := 3.0
 const CARD_ZOOM := 1.0
 ## Column order of the atlases: S, SW, W, NW, N, NE, E, SE. The turntable shows
@@ -74,9 +75,12 @@ var _selected := "runa"
 var _editable := true
 var _cards: Dictionary = {}
 var _portrait: TextureRect
+var _hd_portrait: TextureRect
+var _preview_caption: Label
 var _spirit: TextureRect
 var _spirit_caption: Label
 var _turn_clock := 0.0
+var _portraits_cache: Dictionary = {}
 var _name: Label
 var _title: Label
 var _role: Label
@@ -136,14 +140,34 @@ func select_hero(id: String) -> void:
 	_fill_abilities(hero)
 	_fill_paths(hero)
 	_perk.text = str(GameData.class_perks(hero["class"]).get("perk", ""))
+	var has_hd := _portrait_hd(id) != null
+	_hd_portrait.visible = has_hd
+	_hd_portrait.texture = _portrait_hd(id) if has_hd else null
+	_preview_caption.visible = has_hd
 	var meta := _meta(id)
 	var cell: Array = meta.get("cell", [132, 96])
-	# Feet 8 cell pixels above the cell bottom in every atlas: put them on the floor.
-	var size := Vector2(float(cell[0]), float(cell[1])) * PORTRAIT_ZOOM
-	_portrait.offset_left = -size.x * 0.5
-	_portrait.offset_right = size.x * 0.5
-	_portrait.offset_bottom = -26.0 + (float(cell[1]) - float(meta.get("baseline", 88))) * PORTRAIT_ZOOM - 8.0 * PORTRAIT_ZOOM
-	_portrait.offset_top = _portrait.offset_bottom - size.y
+	if has_hd:
+		# Show the live 1x in-game pixel sprite turning in the bottom-left corner,
+		# while the crisp HD illustration owns the center stage.
+		_portrait.anchor_left = 0.0
+		_portrait.anchor_right = 0.0
+		_portrait.anchor_top = 1.0
+		_portrait.anchor_bottom = 1.0
+		_portrait.offset_left = 4.0
+		_portrait.offset_right = 4.0 + float(cell[0])
+		_portrait.offset_bottom = -20.0
+		_portrait.offset_top = _portrait.offset_bottom - float(cell[1])
+	else:
+		# Fallback: 3x pixel sprite centered on the stage floor.
+		var size := Vector2(float(cell[0]), float(cell[1])) * PORTRAIT_ZOOM
+		_portrait.anchor_left = 0.5
+		_portrait.anchor_right = 0.5
+		_portrait.anchor_top = 1.0
+		_portrait.anchor_bottom = 1.0
+		_portrait.offset_left = -size.x * 0.5
+		_portrait.offset_right = size.x * 0.5
+		_portrait.offset_bottom = -26.0 + (float(cell[1]) - float(meta.get("baseline", 88))) * PORTRAIT_ZOOM - 8.0 * PORTRAIT_ZOOM
+		_portrait.offset_top = _portrait.offset_bottom - size.y
 	_turn_clock = 0.0
 	_spirit.visible = id == "druid" and ResourceLoader.exists(SPRITES % ["wolf", "wolf", "walk"])
 	_spirit_caption.visible = _spirit.visible
@@ -199,6 +223,15 @@ func _frame(hero: String, pose: String, column: int, row: int) -> Texture2D:
 	atlas.region = Rect2(column * float(cell[0]), row * float(cell[1]), float(cell[0]), float(cell[1]))
 	_textures[key] = atlas
 	return atlas
+
+
+func _portrait_hd(hero: String) -> Texture2D:
+	if _portraits_cache.has(hero):
+		return _portraits_cache[hero]
+	var path := PORTRAITS % hero
+	var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
+	_portraits_cache[hero] = tex
+	return tex
 
 
 ## The front idle frame cut to the same 80x80 window above the feet, so every
@@ -386,17 +419,42 @@ func _build() -> void:
 	floor_glow.anchor_right = 0.5
 	floor_glow.anchor_top = 1.0
 	floor_glow.anchor_bottom = 1.0
-	floor_glow.offset_left = -130
-	floor_glow.offset_right = 130
-	floor_glow.offset_top = -64
-	floor_glow.offset_bottom = -4
+	floor_glow.offset_left = -150
+	floor_glow.offset_right = 150
+	floor_glow.offset_top = -68
+	floor_glow.offset_bottom = -6
 	stage_area.add_child(floor_glow)
+	_hd_portrait = TextureRect.new()
+	_hd_portrait.name = "PortraitHD"
+	_hd_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_hd_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hd_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_hd_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hd_portrait.anchor_left = 0.0
+	_hd_portrait.anchor_right = 1.0
+	_hd_portrait.anchor_top = 0.0
+	_hd_portrait.anchor_bottom = 1.0
+	_hd_portrait.offset_left = 18
+	_hd_portrait.offset_right = -18
+	_hd_portrait.offset_top = 10
+	_hd_portrait.offset_bottom = -28
+	stage_area.add_child(_hd_portrait)
 	_portrait = _sprite_rect("Portrait")
 	_portrait.anchor_left = 0.5
 	_portrait.anchor_right = 0.5
 	_portrait.anchor_top = 1.0
 	_portrait.anchor_bottom = 1.0
 	stage_area.add_child(_portrait)
+	_preview_caption = Style.label("Em jogo / In-game", 12, Style.MUTED)
+	_preview_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_preview_caption.anchor_left = 0.0
+	_preview_caption.anchor_right = 0.0
+	_preview_caption.anchor_top = 1.0
+	_preview_caption.anchor_bottom = 1.0
+	_preview_caption.offset_left = 4
+	_preview_caption.offset_right = 136
+	_preview_caption.offset_top = -22
+	stage_area.add_child(_preview_caption)
 	_spirit = _sprite_rect("Spirit")
 	_spirit.modulate = Color(1, 1, 1, 0.92)
 	_spirit.anchor_left = 1.0

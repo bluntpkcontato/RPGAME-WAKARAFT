@@ -181,13 +181,14 @@ static func build_ground(ground_body: StaticBody3D, material: Material = null) -
 			mesh_node.material_override = resolved_mat
 
 	if col_node != null:
-		var hm := HeightMapShape3D.new()
-		hm.map_width = GRID_W
-		hm.map_depth = GRID_D
-		hm.map_data = _grid
-		col_node.shape = hm
-		col_node.position = GRID_CENTER
-		col_node.scale = Vector3(CELL_SIZE, 1.0, CELL_SIZE)
+		# The physical floor is made of the very triangles that are drawn. A
+		# HeightMapShape3D of this (non-square) grid is rebuilt by Jolt with its
+		# own triangulation, which split cliff cells along the other diagonal:
+		# the floor sat up to 2 m below the drawn ground and feet sank into
+		# slopes. A trimesh of the drawn mesh cannot disagree with it.
+		col_node.shape = mesh.create_trimesh_shape()
+		col_node.position = Vector3.ZERO
+		col_node.scale = Vector3.ONE
 
 
 static func _build_terrain_mesh() -> ArrayMesh:

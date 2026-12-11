@@ -261,6 +261,10 @@ func _refresh() -> void:
 		buff_state.append(int(needs.get(aid, 0)))
 	for key: String in ["poison", "bandage"]:
 		buff_state.append(ceili(float(_director.call("buff_left", peer, key))))
+	var stash: Dictionary = _director.get("stash")
+	for food: String in Data.FOODS:
+		if food != "fruit":
+			buff_state.append(int(stash.get(food, 0)))
 	var state := [buff_state, needs["fruit"], needs["health_potion"], hunger >= 99.5, full_hp, learned, worn.duplicate(), owned.duplicate(), reason, _selected_id]
 	if state == _cache:
 		return
@@ -306,6 +310,22 @@ func _refresh() -> void:
 		"badge": "x%d" % int(needs["fruit"]), "equipped": false,
 		"action": "Comer · G / Eat · G", "can_act": int(needs["fruit"]) > 0 and hunger < 99.5,
 	})
+	# Food gathered, fished, hunted or cooked lives in the group stash: it shows
+	# here too, so the backpack lists everything the hero can eat.
+	for food: String in Data.FOODS:
+		var count := int(stash.get(food, 0))
+		if food == "fruit" or count <= 0:
+			continue
+		var info: Dictionary = Data.FOODS[food]
+		var effect := "Fome +%d" % int(info["hunger"])
+		if float(info["heal"]) > 0.0:
+			effect += " · Vida +%d" % int(info["heal"])
+		entries.append({
+			"id": food, "name": str(Data.RESOURCES[food]["name"]), "kind": "Comida · estoque do grupo",
+			"desc": "%s\nFica no estoque do grupo: qualquer jogador pode comer." % effect, "count": count,
+			"badge": "x%d" % count, "equipped": false,
+			"action": "Comer" if hunger < 99.5 else "Sem fome", "can_act": hunger < 99.5,
+		})
 	entries.append({
 		"id": "health_potion", "name": "Poção de Cura / Healing Potion", "kind": "Consumível / Consumable",
 		"desc": "Restaura 42 de vida · Atalho H / Restores 42 health · Key H", "count": int(needs["health_potion"]),
@@ -335,6 +355,7 @@ func _refresh() -> void:
 			"action": "Usar · Z / Use · Z" if usable or count == 0 else ("Sem veneno / Not poisoned" if aid == "antidote" else "Vida cheia / Full health"),
 			"can_act": count > 0 and usable,
 		})
+	var first_gear := entries.size()
 	for item_id: String in owned:
 		var recipe: Dictionary = Data.RECIPES.get(item_id, {})
 		if recipe.is_empty():
@@ -353,7 +374,7 @@ func _refresh() -> void:
 		})
 
 	if _selected_id.is_empty() or not entries.any(func(e: Dictionary) -> bool: return e["id"] == _selected_id):
-		_selected_id = entries[6]["id"] if entries.size() > 6 else "fruit"
+		_selected_id = entries[first_gear]["id"] if entries.size() > first_gear else "fruit"
 
 	for child in _grid.get_children():
 		child.queue_free()
@@ -467,8 +488,8 @@ func _make_grid_slot(entry: Dictionary, selected: bool) -> Button:
 
 
 func _on_detail_action() -> void:
-	if _selected_id == "fruit":
-		_eat_pressed()
+	if Data.FOODS.has(_selected_id):
+		_survival.rpc_id(1, "request_eat", _selected_id)
 	elif _selected_id == "health_potion":
 		_drink_pressed()
 	elif Data.AID_ITEMS.has(_selected_id):
@@ -568,10 +589,6 @@ func _icon_rect(item_id: String, edge: float) -> TextureRect:
 
 func _equip(slot: String, item: String) -> void:
 	_director.rpc_id(1, "request_equip", slot, item)
-
-
-func _eat_pressed() -> void:
-	_survival.rpc_id(1, "request_eat")
 
 
 func _drink_pressed() -> void:

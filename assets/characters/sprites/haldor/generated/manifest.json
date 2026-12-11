@@ -1,0 +1,66 @@
+{
+	"actions": {
+		"normal/attack": {
+			"frames": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				3,
+				3,
+				6
+			],
+			"texture": "res://assets/characters/sprites/haldor/generated/normal_attack.png"
+		},
+		"normal/idle": {
+			"frames": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				6
+			],
+			"texture": "res://assets/characters/sprites/haldor/generated/normal_idle.png"
+		},
+		"normal/run": {
+			"frames": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				6,
+				0,
+				6
+			],
+			"texture": "res://assets/characters/sprites/haldor/generated/normal_run.png"
+		},
+		"topdown/idle": {
+			"frames": [
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1
+			],
+			"texture": "res://assets/characters/sprites/haldor/generated/topdown_idle.png"
+		}
+	},
+	"sources": [
+		"res://docs/art/heroes/haldor/drafts/haldor_idle_topdown48_8dir_candidate_v1.png",
+		"res://docs/art/heroes/haldor/drafts/haldor_idle_shoulder_8dir_candidate_v1.png",
+		"res://docs/art/heroes/haldor/drafts/haldor_idle_se_cycle6_attempt_01.png",
+		"res://docs/art/heroes/haldor/drafts/haldor_run_se_cycle6_attempt_01.png",
+		"res://docs/art/heroes/haldor/drafts/haldor_run_ne_cycle6_attempt_01.png",
+		"res://docs/art/heroes/haldor/drafts/haldor_attack_se_cycle6_attempt_01.png",
+		"res://docs/art/heroes/haldor/drafts/haldor_attack_back_side_phases3_v1.png"
+	],
+	"version": 1
+}

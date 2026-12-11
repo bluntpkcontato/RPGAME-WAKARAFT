@@ -107,7 +107,7 @@ Um conjunto único para lobby, HUD, menus e textos flutuantes:
 
 ## Perguntas em aberto para o Leo
 
-- 10 níveis bastam para pontos livres, ou subimos para 20 depois?
+- ~~10 níveis bastam para pontos livres, ou subimos para 20 depois?~~ **Decidido em 10/12/2026: nível máximo 40** (jogo longo, uma faixa de níveis por capítulo/guardião). Como a árvore cresce: ver `campanha_capitulo_terra.md` §3.3.1.
 - Como se ganha experiência: só combate, ou também coletar, construir e fabricar? (Por enquanto: abates e amanheceres, para o grupo todo.)
 - Equipamento fabricado se perde ao morrer, desgasta, ou é permanente?
 - Encantar é exclusivo do Arcanista ou qualquer um encanta pior?

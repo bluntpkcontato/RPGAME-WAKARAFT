@@ -7,7 +7,7 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 static var _cache: Dictionary = {}
 const PAINTED := "res://assets/ui/icons/%s.png"
 ## Items drawn with another item's painting until they get their own.
-const STAND_IN := {"alchemy": "health_potion", "hearth": "campfire"}
+const STAND_IN := {"alchemy": "health_potion", "hearth": "campfire", "honey": "honeycomb", "meat": "roasted_meat"}
 
 const RARITY := {
 	"clothes": Color("#8b9485"),

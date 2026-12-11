@@ -14,6 +14,7 @@ const LowPoly = preload("res://scripts/core/low_poly.gd")
 const WorldSave = preload("res://scripts/game/world_save.gd")
 const Talents = preload("res://scripts/game/talents.gd")
 const Spirits = preload("res://scripts/game/spirits.gd")
+const Campaign = preload("res://scripts/game/campaign.gd")
 const RpgRandom = preload("res://scripts/game/rpg_random.gd")
 const ENEMY_SCENE: PackedScene = preload("res://scenes/enemies/enemy.tscn")
 
@@ -102,11 +103,17 @@ const RESOURCE_CELL_SIZE := 8.0
 @onready var survival: Node3D = $Survival
 ## Druid Summoner spirits (scripts/game/spirits.gd), made in _ready on every peer.
 var spirits: Node3D
+## Estado da campanha (scripts/game/campaign.gd), criado em _enter_tree em todas as máquinas.
+var campaign: Node
 @onready var waystone: Node3D = $"../Frontier/Waystone"
 
 
 func _enter_tree() -> void:
 	add_to_group("director")
+	if campaign == null:
+		campaign = Campaign.new()
+		campaign.name = "Campaign"
+		add_child(campaign)
 
 
 func _ready() -> void:
@@ -167,6 +174,9 @@ func _on_session_ended(_reason: String) -> void:
 		enemy.queue_free()
 	for node in get_tree().get_nodes_in_group("resource_nodes"):
 		node.call("apply_state", [node.get("max_hits"), false])
+	var wilds := get_tree().get_first_node_in_group("wilds")
+	if wilds != null and wilds.has_method("reset_all"):
+		wilds.call("reset_all")
 	for rift: Node in _rifts:
 		rift.call("set_open", false)
 	_apply_state_visuals()
@@ -209,8 +219,12 @@ func _on_player_joined(peer_id: int, info: Dictionary) -> void:
 		return
 	_sync_state.rpc_id(peer_id, _state_dict())
 	_sync_resources.rpc_id(peer_id, _resource_states())
+	var wilds := get_tree().get_first_node_in_group("wilds")
+	if wilds != null and wilds.has_method("depleted_keys"):
+		_sync_wilds.rpc_id(peer_id, wilds.call("depleted_keys"))
 	survival.call("send_to", peer_id)
 	waystone.call("send_to", peer_id)
+	campaign.call("send_to", peer_id)
 	_rpc_rifts.rpc_id(peer_id, (not expedition or not raid_target.is_empty()) and phase in ["dusk", "night"])
 	for trap_id in _traps:
 		_fx_trap.rpc_id(peer_id, trap_id, _traps[trap_id]["pos"], true)
@@ -248,6 +262,7 @@ func _reset_state() -> void:
 	_frost_fields.clear()
 	survival.call("reset")
 	waystone.call("reset_state")
+	campaign.call("reset_state")
 	_characters.clear()
 	_player_keys.clear()
 	raid_target = ""
@@ -366,9 +381,10 @@ func save_world() -> Error:
 		"version": WorldSave.VERSION, "day": day + (0 if phase == "day" else 1),
 		"time": phase_time if phase == "day" else 0.0, "stash": stash, "collected": collected,
 		"structures": structures, "structure_counter": _structure_counter, "resources": _resource_states(),
+		"wilds_depleted": _wilds_depleted_keys(),
 		"hearth_hp": hearth_hp, "hearth_max": hearth_max, "boss_defeated": boss_defeated, "characters": _characters,
 		"host": NetworkManager.get_player_info(1), "food_drops": survival.call("retained_drops"),
-		"waystone": waystone.call("snapshot"),
+		"waystone": waystone.call("snapshot"), "campaign": campaign.call("snapshot"),
 	})
 
 
@@ -383,8 +399,10 @@ func _restore_world(snapshot: Dictionary) -> void:
 	_characters = snapshot["characters"]
 	survival.call("restore_drops", snapshot.get("food_drops", {}))
 	waystone.call("restore", snapshot.get("waystone", {}))
+	campaign.call("restore", snapshot.get("campaign", {}))
 	phase_time = clampf(float(snapshot.get("time", 0.0)), 0.0, phase_length - 0.1)
 	_sync_resources(snapshot["resources"])
+	_sync_wilds(snapshot.get("wilds_depleted", []))
 	_apply_state_visuals()
 	_dirty = true
 
@@ -394,6 +412,13 @@ func _resource_states() -> Dictionary:
 	for node in get_tree().get_nodes_in_group("resource_nodes"):
 		resources[node.call("state_key")] = node.call("state")
 	return resources
+
+
+func _wilds_depleted_keys() -> Array:
+	var wilds := get_tree().get_first_node_in_group("wilds")
+	if wilds != null and wilds.has_method("depleted_keys"):
+		return wilds.call("depleted_keys")
+	return []
 
 
 func nearby_resources(at: Vector3) -> Array:
@@ -480,6 +505,9 @@ func _enter_phase(next: String) -> void:
 			_done_objectives.clear()
 			for node in get_tree().get_nodes_in_group("resource_nodes"):
 				node.call("regrow")
+			var wilds := get_tree().get_first_node_in_group("wilds")
+			if wilds != null and wilds.has_method("regrow_all"):
+				wilds.call("regrow_all")
 			daily_omen = RpgRandom.roll_daily_omen(_rpg_rng, day)
 			var plan := GameData.day_plan(day)
 			var omen_title := str(daily_omen.get("name", "")).split(" / ")[0]
@@ -733,10 +761,18 @@ func add_resource(res: String, amount: int, at: Vector3) -> void:
 	var kept := mini(amount, room)
 	stash[res] = int(stash.get(res, 0)) + kept
 	collected[res] = int(collected.get(res, 0)) + amount
+	var label := str(GameData.RESOURCES[res]["name"]).get_slice(" / ", 0).to_lower()
+	var food: bool = GameData.RESOURCES[res].get("food", false)
 	if kept < amount:
-		_fx_text.rpc(at, "Estoque cheio! Construa um baú", "hurt")
+		# Say what was lost, so food never vanishes without the player noticing.
+		_fx_text.rpc(at, "Estoque cheio: %s x%d não coube · construa um baú" % [label, amount - kept], "hurt")
+		if kept > 0:
+			_fx_text.rpc(at + Vector3(0, 0.45, 0), "+%d %s" % [kept, label], res)
+	elif food:
+		# Food goes to the group stash: eat it from the backpack (Tab) or with G.
+		_fx_text.rpc(at, "+%d %s (estoque do grupo)" % [kept, label], res)
 	else:
-		_fx_text.rpc(at, "+%d %s" % [kept, str(GameData.RESOURCES[res]["name"]).get_slice(" / ", 0).to_lower()], res)
+		_fx_text.rpc(at, "+%d %s" % [kept, label], res)
 	_dirty = true
 
 
@@ -1188,6 +1224,58 @@ func request_place(kind: String, pos: Vector3, yaw: float) -> void:
 	_apply_state_visuals()
 
 
+func dismantle_problem(id: String, builder: Vector3) -> String:
+	if not running:
+		return "Sem partida / No session"
+	if id == "hearth":
+		return "A fogueira inicial não pode ser desmontada / Starting hearth cannot be dismantled"
+	if not structures.has(id) or not _sites.has(id):
+		return "Estrutura não encontrada / Structure not found"
+	if not bool(structures[id].get("built", false)):
+		return "Ainda não construída / Not built yet"
+	var site: Node = _sites[id]
+	if float(site.call("distance_to", builder)) > GameData.BUILD_REACH + 1.5:
+		return "Longe demais para desmontar / Too far to dismantle"
+	return ""
+
+
+## Host: removes a player-built structure and refunds 50% of its build cost.
+@rpc("any_peer", "call_local", "reliable")
+func request_dismantle(id: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var player := player_for_peer(multiplayer.get_remote_sender_id())
+	if player == null or bool(player.get("downed")):
+		return
+	if not dismantle_problem(id, player.global_position).is_empty():
+		return
+	var state: Dictionary = structures[id]
+	var kind := str(state.get("kind", ""))
+	var pos: Vector3 = (_sites[id] as Node3D).global_position
+	var data: Dictionary = GameData.BUILDABLES.get(kind, {})
+	var refund := GameData.dismantle_refund(kind)
+	if raid_target == id:
+		raid_target = ""
+	structures.erase(id)
+	var cap := stash_cap()
+	var parts: PackedStringArray = []
+	for res: String in refund:
+		var amount := int(refund[res])
+		var room := amount if res == "essence" else maxi(cap - int(stash.get(res, 0)), 0)
+		var kept := mini(amount, room)
+		stash[res] = int(stash.get(res, 0)) + kept
+		if kept > 0:
+			var label := str(GameData.RESOURCES[res]["name"]).get_slice(" / ", 0).to_lower()
+			parts.append("+%d %s" % [kept, label])
+	_fx_burst.rpc(pos + Vector3(0, 0.8, 0), Color(0.80, 0.60, 0.36), 22, 3.6)
+	if not parts.is_empty():
+		_fx_text.rpc(pos + Vector3(0, 1.8, 0), " · ".join(parts), "info")
+	var display_name := str(data.get("name", kind)).split(" / ")[0]
+	_rpc_event.rpc("built", "%s desmontada (50%% devolvido) / dismantled (50%% refunded)" % display_name)
+	_dirty = true
+	_apply_state_visuals()
+
+
 func count_built(kind: String) -> int:
 	var count := 0
 	for id: String in structures:
@@ -1349,8 +1437,12 @@ func get_enemies() -> Array:
 	return out
 
 
-func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vector3) -> void:
-	if not running:
+## `aim` is the flat direction the hero faces; `target` the world point under the
+## player's cursor (Vector3.INF when there is none). Projectiles fly from the
+## hero's chest toward `target`, so enemies on a ledge or below a bank can be
+## hit; the host validates it and limits the climb.
+func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vector3, target := Vector3.INF) -> void:
+	if not running or not origin.is_finite() or not aim.is_finite():
 		return
 	var kit := GameData.class_kit(str(player.get("class_id")))
 	var perks := GameData.race_perks(str(player.get("race_id")))
@@ -1375,8 +1467,12 @@ func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vecto
 				continue
 			if dist > 0.4 and rad_to_deg(aim.angle_to(rel)) > half_arc:
 				continue
+			if not clear_line(origin + CHEST, enemy):
+				continue # the blade stops at the tree, rock or wall
 			var knock := rel.normalized() * float(step.get("knockback", 1.2)) * 3.0
 			_hit_enemy(enemy, damage, player, knock, step_index % 3 == 2)
+		# Melee swings also chop trees and shatter rocks in the arc.
+		_damage_destructibles_in_arc(player, origin, aim, reach, half_arc)
 		return
 	var count := int(step.get("count", 1))
 	var shooter := int(player.call("peer_id"))
@@ -1386,16 +1482,18 @@ func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vecto
 	var spread := float(step.get("spread", 0.0)) * (1.0 + 0.12 * maxf(count - int(step.get("count", 1)), 0))
 	var speed := float(step.get("speed", 15.0))
 	var reach := float(basic["range"])
+	var muzzle := origin + Vector3(0, PROJECTILE_HEIGHT, 0)
+	var shot := shot_direction(muzzle, aim, target)
 	for i in count:
-		var dir := aim
+		var dir := shot
 		if count > 1:
-			dir = aim.rotated(Vector3.UP, deg_to_rad(spread) * (float(i) / (count - 1) - 0.5))
-		var hits := _cast_ray_all(origin, dir, reach, 1 + pierce)
-		var travel := reach
+			dir = shot.rotated(Vector3.UP, deg_to_rad(spread) * (float(i) / (count - 1) - 0.5))
+		var blocked := scenery_hit(muzzle, dir, reach)
+		var clear := reach if blocked.is_empty() else float(blocked["distance"])
+		var hits := _cast_ray_all(muzzle, dir, clear, 1 + pierce)
+		var travel := clear
 		for hit: Node3D in hits:
-			var rel: Vector3 = hit.global_position - origin
-			rel.y = 0.0
-			travel = maxf(rel.length() - float(hit.get("radius")) * 0.5, 0.3)
+			travel = maxf(_along_ray(muzzle, dir, hit) - float(hit.get("radius")) * 0.5, 0.3)
 			var proj_kind := str(step.get("projectile", "arrow"))
 			var splash := float(step.get("splash", 0.0))
 			_pending_hits.append({
@@ -1403,51 +1501,207 @@ func resolve_attack(player: Node3D, step_index: int, origin: Vector3, aim: Vecto
 				"splash": splash * (1.0 + talent_stat(shooter, "splash_pct")) if splash > 0.0 else 0.0,
 				"slow": talent_stat(shooter, "orb_slow") if splash > 0.0 else 0.0,
 				"heal": float(step.get("heal_on_hit", 0.0)),
-				"knock": dir * 2.0, "projectile": proj_kind,
+				"knock": Vector3(dir.x, 0.0, dir.z).normalized() * 2.0, "projectile": proj_kind,
 			})
-		if hits.size() > 1:
-			travel = reach
-		_fx_projectile.rpc(str(step.get("projectile", "arrow")), origin + Vector3(0, 1.1, 0), dir, speed, travel)
+		if hits.size() > 1 or hits.is_empty():
+			travel = clear
+		var proj := str(step.get("projectile", "arrow"))
+		_fx_projectile.rpc(proj, muzzle, dir, speed, travel)
+		if not blocked.is_empty() and (hits.is_empty() or hits.size() > 1):
+			_fx_obstacle_impact(blocked["position"], proj, clear / speed)
+			if i == 0:
+				_damage_destructible_hit(player, blocked, clear / speed)
 
 
-## Up to `limit` enemies along a ray, nearest first (piercing arrows).
-func _cast_ray_all(origin: Vector3, dir: Vector3, reach: float, limit: int) -> Array[Node3D]:
-	if limit <= 1:
-		var single := _cast_ray(origin, dir, reach)
-		var one: Array[Node3D] = []
-		if single != null:
-			one.append(single)
-		return one
+const PROJECTILE_HEIGHT := 1.1
+## Physics layer of the scenery: terrain, trees, rocks, resource nodes and built
+## structures. Players (2) and enemies (4) live on other layers.
+const SCENERY_MASK := 1
+
+
+## First piece of scenery a shot from `from` along `dir` meets within `reach`
+## ({"distance", "position", "collider"}), or {} when the way is clear. Bodies
+## of the structure `ignore_structure` (a tower shooting from its own top) and
+## shapes the ray starts inside are skipped.
+func scenery_hit(from: Vector3, dir: Vector3, reach: float, ignore_structure := "") -> Dictionary:
+	if not is_inside_tree() or dir.length_squared() < 0.0001 or reach <= 0.0:
+		return {}
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(from, from + dir.normalized() * reach, SCENERY_MASK)
+	for _attempt in 4:
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			return {}
+		var collider: Object = hit.get("collider")
+		if ignore_structure != "" and collider is Node and str((collider as Node).get_meta("structure_id", "")) == ignore_structure:
+			var skip := query.exclude
+			skip.append(hit["rid"])
+			query.exclude = skip
+			continue
+		return {"distance": from.distance_to(hit["position"]), "position": hit["position"], "collider": collider, "shape": int(hit.get("shape", -1))}
+	return {}
+
+
+## Melee swings chip and fell trees or shatter rocks inside the swing arc.
+func _damage_destructibles_in_arc(player: Node3D, origin: Vector3, aim: Vector3, reach: float, half_arc: float) -> void:
+	var hit_budget := 2
+	for node: Node in nearby_resources(origin):
+		if hit_budget <= 0 or not is_instance_valid(node) or not (node is Node3D):
+			break
+		if bool(node.get("depleted")):
+			continue
+		var rel := (node as Node3D).global_position - origin
+		if absf(rel.y) > 2.2:
+			continue
+		rel.y = 0.0
+		var dist := rel.length()
+		if dist > reach + 0.65:
+			continue
+		if dist > 0.35 and rad_to_deg(aim.angle_to(rel)) > half_arc:
+			continue
+		if node.has_method("hit_from_attack") and bool(node.call("hit_from_attack", player)):
+			hit_budget -= 1
+	if hit_budget > 0:
+		var wilds := get_tree().get_first_node_in_group("wilds")
+		if wilds != null and wilds.has_method("find_harvestables_in_arc"):
+			for key: String in wilds.call("find_harvestables_in_arc", origin, aim, reach, half_arc, hit_budget):
+				if bool(wilds.call("hit_from_server", key, player)):
+					hit_budget -= 1
+					if hit_budget <= 0:
+						break
+
+
+## Projectiles and spells that strike a tree or rock chip/destroy it on impact.
+func _damage_destructible_hit(player: Node3D, blocked: Dictionary, delay: float) -> void:
+	var collider: Object = blocked.get("collider")
+	if collider == null or not (collider is Node):
+		return
+	var col_node := collider as Node
+	var shape_idx := int(blocked.get("shape", -1))
+	var apply_hit := func() -> void:
+		if not is_inside_tree() or not running or not is_instance_valid(player):
+			return
+		if is_instance_valid(col_node) and col_node.has_meta("resource_node"):
+			var rnode: Variant = col_node.get_meta("resource_node")
+			if is_instance_valid(rnode) and rnode.has_method("hit_from_attack"):
+				rnode.call("hit_from_attack", player)
+			return
+		var wilds := get_tree().get_first_node_in_group("wilds")
+		if wilds != null and wilds.has_method("key_for_hit"):
+			var key := str(wilds.call("key_for_hit", col_node, shape_idx))
+			if not key.is_empty():
+				wilds.call("hit_from_server", key, player)
+	if delay <= 0.02 or not is_inside_tree():
+		apply_hit.call()
+	else:
+		get_tree().create_timer(delay, false).timeout.connect(apply_hit)
+
+
+## True when nothing solid (tree, rock, wall, structure, a rise of ground)
+## stands between `from` and the body of `target` (an enemy or a hero).
+## Every power that hurts, roots or taunts asks this, so none goes through walls.
+func clear_line(from: Vector3, target: Node3D, ignore_structure := "") -> bool:
+	# A standing hero is aimed at chest/head height: a waist-high prop (cooking
+	# spit, fence, crate) is no cover, a wall, rock or trunk is.
+	var to := target.global_position + Vector3(0, 1.3, 0)
+	if target.get("radius") != null and not target.is_in_group("players"):
+		to = _body_centre(target)
+	return clear_point(from, to, ignore_structure)
+
+
+func clear_point(from: Vector3, to: Vector3, ignore_structure := "") -> bool:
+	var gap := to - from
+	var length := gap.length()
+	if length < 0.5:
+		return true
+	var hit := scenery_hit(from, gap / length, length, ignore_structure)
+	return hit.is_empty() or float(hit["distance"]) >= length - 0.3
+
+
+## Height effects are traced from: chest of a hero, a little off the ground
+## for things that sit on it (traps, groves, frost).
+const CHEST := Vector3(0, 1.0, 0)
+const LOW := Vector3(0, 0.6, 0)
+
+
+## Spark where a projectile hit a tree, rock or wall, timed with its flight.
+func _fx_obstacle_impact(at: Vector3, projectile: String, delay: float) -> void:
+	var kind := "spell_hit" if projectile in ["bolt", "orb"] else "thorn_hit" if projectile == "thorn" else "arrow_hit"
+	if delay <= 0.02 or not is_inside_tree():
+		_fx_pixel.rpc(at, kind)
+		return
+	get_tree().create_timer(delay, false).timeout.connect(func() -> void:
+		if is_inside_tree() and multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+			_fx_pixel.rpc(at, kind))
+
+
+## Farthest a shot may climb or dive, so a cursor on the sky or right under
+## the hero never sends arrows straight up or into the ground.
+const MAX_SHOT_PITCH_DEG := 50.0
+## A target farther than this from the shooter is ignored (bad or forged input).
+const MAX_AIM_DISTANCE := 90.0
+
+
+## Direction of a shot from `muzzle`: toward `target` when it is a sane point,
+## else along the flat `aim`. Always normalised; the pitch is limited.
+func shot_direction(muzzle: Vector3, aim: Vector3, target: Vector3) -> Vector3:
+	var flat := Vector3(aim.x, 0.0, aim.z)
+	flat = flat.normalized() if flat.length_squared() > 0.0001 else Vector3.FORWARD
+	if not target.is_finite() or target.distance_to(muzzle) > MAX_AIM_DISTANCE:
+		return flat
+	var to := target - muzzle
+	var run := Vector2(to.x, to.z).length()
+	if run < 0.6:
+		# Cursor on the hero: keep the facing, nothing sensible to climb toward.
+		return flat
+	var heading := Vector3(to.x, 0.0, to.z) / run
+	var pitch := clampf(atan2(to.y, run), -deg_to_rad(MAX_SHOT_PITCH_DEG), deg_to_rad(MAX_SHOT_PITCH_DEG))
+	return (heading * cos(pitch) + Vector3.UP * sin(pitch)).normalized()
+
+
+## Distance along the shot to the point closest to the enemy's body centre.
+func _along_ray(muzzle: Vector3, dir: Vector3, enemy: Node3D) -> float:
+	return (_body_centre(enemy) - muzzle).dot(dir)
+
+
+func _body_centre(enemy: Node3D) -> Vector3:
+	return enemy.global_position + Vector3(0, 0.6 + float(enemy.get("radius")) * 0.6, 0)
+
+
+## Whether a shot from `muzzle` along `dir` passes through the enemy's body (a
+## standing cylinder): returns the distance along the shot, or -1 on a miss.
+func _shot_meets(muzzle: Vector3, dir: Vector3, reach: float, enemy: Node3D) -> float:
+	var radius := float(enemy.get("radius"))
+	var rel := _body_centre(enemy) - muzzle
+	var t := rel.dot(dir)
+	if t < 0.0 or t - radius > reach:
+		return -1.0
+	var miss := rel - dir * t
+	if Vector2(miss.x, miss.z).length() > radius + 0.3:
+		return -1.0
+	if absf(miss.y) > 0.6 + radius * 0.6 + 0.45:
+		return -1.0
+	return t
+
+
+## Up to `limit` enemies along a shot, nearest first (piercing arrows). The
+## shot starts at `muzzle` (chest height) and may climb or dive.
+func _cast_ray_all(muzzle: Vector3, dir: Vector3, reach: float, limit: int) -> Array[Node3D]:
 	var found: Array = []
 	for enemy: Node3D in get_enemies():
-		var rel := enemy.global_position - origin
-		rel.y = 0.0
-		var t := rel.dot(dir)
-		if t < 0.0 or t > reach + float(enemy.get("radius")):
-			continue
-		if (rel - dir * t).length() <= float(enemy.get("radius")) + 0.3:
+		var t := _shot_meets(muzzle, dir, reach, enemy)
+		if t >= 0.0:
 			found.append([t, enemy])
 	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var out: Array[Node3D] = []
-	for entry: Array in found.slice(0, limit):
+	for entry: Array in found.slice(0, maxi(limit, 1)):
 		out.append(entry[1])
 	return out
 
 
-func _cast_ray(origin: Vector3, dir: Vector3, reach: float) -> Node3D:
-	var best: Node3D = null
-	var best_t := reach
-	for enemy: Node3D in get_enemies():
-		var rel := enemy.global_position - origin
-		rel.y = 0.0
-		var t := rel.dot(dir)
-		if t < 0.0 or t > best_t + float(enemy.get("radius")):
-			continue
-		var perp := (rel - dir * t).length()
-		if perp <= float(enemy.get("radius")) + 0.3:
-			best = enemy
-			best_t = t
-	return best
+func _cast_ray(muzzle: Vector3, dir: Vector3, reach: float) -> Node3D:
+	var hits := _cast_ray_all(muzzle, dir, reach, 1)
+	return hits[0] if not hits.is_empty() else null
 
 
 func _process_pending_hits() -> void:
@@ -1473,7 +1727,7 @@ func _process_pending_hits() -> void:
 			_fx_ring.rpc(at, splash, Color(0.6, 0.9, 1.0, 0.9))
 			_fx_pixel.rpc(at + Vector3(0, 0.5, 0), "spell_hit")
 			for other: Node3D in get_enemies():
-				if other != enemy and other.global_position.distance_to(at) <= splash:
+				if other != enemy and other.global_position.distance_to(at) <= splash and clear_line(at + LOW, other):
 					_hit_enemy(other, float(hit["damage"]) * 0.6, player, Vector3.ZERO, false, "spell_hit")
 					if float(hit.get("slow", 0.0)) > 0.0 and is_instance_valid(other):
 						other.call("apply_slow", float(hit["slow"]))
@@ -1505,7 +1759,7 @@ func _hit_enemy(enemy: Node3D, damage: float, player: Node3D, knock: Vector3, bi
 
 
 func resolve_special(player: Node3D, origin: Vector3, aim: Vector3) -> void:
-	if not running:
+	if not running or not origin.is_finite() or not aim.is_finite():
 		return
 	var kit := GameData.class_kit(str(player.get("class_id")))
 	var special: Dictionary = kit["special"]
@@ -1519,7 +1773,7 @@ func resolve_special(player: Node3D, origin: Vector3, aim: Vector3) -> void:
 			var radius := float(special["radius"]) * (1.0 + talent_stat(crier, "cry_radius_pct"))
 			_fx_ring.rpc(origin, radius, Color(1.0, 0.8, 0.35, 0.9))
 			for enemy: Node3D in get_enemies():
-				if enemy.global_position.distance_to(origin) <= radius:
+				if enemy.global_position.distance_to(origin) <= radius and clear_line(origin + CHEST, enemy):
 					enemy.call("apply_taunt", player, float(special["taunt"]) + talent_stat(crier, "cry_taunt"))
 					_hit_enemy(enemy, float(special["damage"]) * mult, player, Vector3.ZERO)
 			player.call("buff_from_server", "guard", float(special["guard"]) + talent_stat(crier, "cry_guard"))
@@ -1540,12 +1794,17 @@ func resolve_special(player: Node3D, origin: Vector3, aim: Vector3) -> void:
 			_fx_ring.rpc(origin, radius, Color(0.55, 0.9, 1.0, 0.95))
 			_fx_burst.rpc(origin + Vector3(0, 0.4, 0), Color(0.7, 0.95, 1.0), 36, 6.0)
 			for enemy: Node3D in get_enemies():
-				if enemy.global_position.distance_to(origin) <= radius + float(enemy.get("radius")):
+				if enemy.global_position.distance_to(origin) <= radius + float(enemy.get("radius")) and clear_line(origin + CHEST, enemy):
 					enemy.call("apply_slow", float(special["slow"]) + talent_stat(caster, "nova_slow"))
 					_hit_enemy(enemy, float(special["damage"]) * mult, player, (enemy.global_position - origin).normalized() * 4.0)
 		"snare_trap":
 			_trap_counter += 1
-			var pos := WorldTerrain.snap(origin + aim * 2.2)
+			# Thrown 2.2 m ahead, but never into or past a tree, rock or wall.
+			var toss := 2.2
+			var stop := scenery_hit(origin + LOW, aim, toss)
+			if not stop.is_empty():
+				toss = maxf(float(stop["distance"]) - 0.6, 0.0)
+			var pos := WorldTerrain.snap(origin + aim * toss)
 			var trapper := int(player.call("peer_id"))
 			var trap := {"pos": pos, "radius": float(special["radius"]),
 				"damage": float(special["damage"]) * mult * (1.0 + talent_stat(trapper, "trap_damage_pct")),
@@ -1597,7 +1856,7 @@ func note_evade(player: Node3D, action: String) -> void:
 
 
 @rpc("any_peer", "call_local", "reliable")
-func request_technique(aim: Vector3) -> void:
+func request_technique(aim: Vector3, target := Vector3.INF) -> void:
 	if not multiplayer.is_server() or not running or not aim.is_finite():
 		return
 	var peer := multiplayer.get_remote_sender_id()
@@ -1615,11 +1874,11 @@ func request_technique(aim: Vector3) -> void:
 	_recent_evades.erase(peer)
 	aim.y = 0.0
 	aim = aim.normalized() if aim.length_squared() > 0.0001 else Vector3.FORWARD
-	_cast_technique(class_id, player, aim, evaded)
+	_cast_technique(class_id, player, aim, evaded, target)
 	player.rpc_id(peer, "_technique_started", cooldown)
 
 
-func _cast_technique(class_id: String, player: Node3D, aim: Vector3, evade: Dictionary) -> void:
+func _cast_technique(class_id: String, player: Node3D, aim: Vector3, evade: Dictionary, target := Vector3.INF) -> void:
 	var origin := player.global_position
 	match class_id:
 		"guardian":
@@ -1637,22 +1896,24 @@ func _cast_technique(class_id: String, player: Node3D, aim: Vector3, evade: Dict
 		"ranger":
 			var reach := 15.0
 			var elevated := origin + Vector3.UP * 1.05
-			var obstruction := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(elevated, elevated + aim * reach, 1))
+			var shot := shot_direction(elevated, aim, target)
+			var obstruction := scenery_hit(elevated, shot, reach)
 			if not obstruction.is_empty():
-				reach = elevated.distance_to(obstruction["position"])
-			var hit := _cast_ray(origin, aim, reach)
+				reach = float(obstruction["distance"])
+				_fx_obstacle_impact(obstruction["position"], "arrow", reach / 26.0)
+			var hit := _cast_ray(elevated, shot, reach)
 			var travel := reach
-			if hit != null and origin.distance_to(hit.global_position) <= reach:
-				travel = maxf(origin.distance_to(hit.global_position) - float(hit.get("radius")) * 0.5, 0.3)
+			if hit != null:
+				travel = maxf(_along_ray(elevated, shot, hit) - float(hit.get("radius")) * 0.5, 0.3)
 				var perks := GameData.race_perks(player.get("race_id"))
 				var damage := 44.0 * float(perks.get("damage_mult", 1.0)) * gear_stat(player, "damage_mult", 1.0)
 				_pending_hits.append({"time": _world_time + travel / 26.0, "enemy": hit, "damage": damage, "player": player,
 					"splash": 0.0, "heal": 0.0, "knock": aim * 6.0, "projectile": "arrow"})
-			_fx_projectile.rpc("tower_arrow", elevated, aim, 26.0, travel)
+			_fx_projectile.rpc("tower_arrow", elevated, shot, 26.0, travel)
 			_fx_pixel.rpc(elevated + aim * 0.6, "ranger_mark")
 		"druid":
 			for enemy: Node3D in get_enemies():
-				if enemy.global_position.distance_to(origin) <= 4.1:
+				if enemy.global_position.distance_to(origin) <= 4.1 and clear_line(origin + LOW, enemy):
 					enemy.call("apply_root", 2.1)
 			_groves.append({"pos": origin, "radius": 4.1, "hps": 7.0, "until": _world_time + 3.0, "tick": 0.0})
 			_fx_pixel.rpc(origin + Vector3.UP * 0.2, "grove")
@@ -1670,7 +1931,7 @@ func _process_frost_fields() -> void:
 			_frost_fields.remove_at(i)
 			continue
 		for enemy: Node3D in enemies:
-			if enemy.global_position.distance_to(field["pos"]) <= 2.9:
+			if enemy.global_position.distance_to(field["pos"]) <= 2.9 and clear_line(field["pos"] + LOW, enemy):
 				enemy.call("apply_slow", 0.7)
 
 
@@ -1679,7 +1940,7 @@ func _process_traps() -> void:
 		var trap: Dictionary = _traps[id]
 		var triggered := false
 		for enemy: Node3D in get_enemies():
-			if enemy.global_position.distance_to(trap["pos"]) <= float(trap["radius"]):
+			if enemy.global_position.distance_to(trap["pos"]) <= float(trap["radius"]) and clear_line(trap["pos"] + LOW, enemy):
 				triggered = true
 				break
 		if triggered:
@@ -1688,7 +1949,7 @@ func _process_traps() -> void:
 			_fx_pixel.rpc(trap["pos"] + Vector3(0, 0.35, 0), "trap_snap")
 			var owner_player: Node3D = trap["player"] if is_instance_valid(trap["player"]) else null
 			for enemy: Node3D in get_enemies():
-				if enemy.global_position.distance_to(trap["pos"]) <= reach:
+				if enemy.global_position.distance_to(trap["pos"]) <= reach and clear_line(trap["pos"] + LOW, enemy):
 					enemy.call("apply_root", float(trap["root"]))
 					_hit_enemy(enemy, float(trap["damage"]), owner_player, Vector3.ZERO)
 		if triggered or _world_time >= float(trap["until"]):
@@ -1731,11 +1992,18 @@ func _tower_shot(id: String, delta: float) -> void:
 	var tower: Node3D = _sites[id]
 	var best: Node3D = null
 	var best_dist := float(data["range"])
+	var top := tower.global_position + Vector3(0, 3.6, 0)
 	for enemy: Node3D in get_enemies():
 		var dist := enemy.global_position.distance_to(tower.global_position)
-		if dist < best_dist:
-			best_dist = dist
-			best = enemy
+		if dist >= best_dist:
+			continue
+		# Trees, rocks and walls hide enemies from the archer on top.
+		var aim_at := enemy.global_position + Vector3(0, 0.8, 0)
+		var sight := scenery_hit(top, aim_at - top, top.distance_to(aim_at) - float(enemy.get("radius")) * 0.5, id)
+		if not sight.is_empty():
+			continue
+		best_dist = dist
+		best = enemy
 	if best == null:
 		_tower_timers[id] = 0.3
 		return
@@ -1753,7 +2021,10 @@ func _tower_shot(id: String, delta: float) -> void:
 func evaluate_objectives() -> Array:
 	var plan := GameData.day_plan(day)
 	var out: Array = []
-	var objectives: Array = GameData.EXPLORATION_GOALS if expedition else plan["objectives"]
+	var objectives: Array = plan["objectives"]
+	if expedition:
+		var mission: Dictionary = campaign.call("current_mission")
+		objectives = mission.get("objectives", []) if not mission.is_empty() else GameData.EXPLORATION_GOALS
 	for objective: Dictionary in objectives:
 		var done := false
 		var progress := ""
@@ -1791,17 +2062,68 @@ func evaluate_objectives() -> Array:
 			"survive":
 				done = phase == "dawn"
 				progress = "noite / night" if phase == "night" else ""
+			"waystone":
+				done = bool(waystone.call("has_checkpoint"))
+			"flag":
+				done = bool(campaign.call("has_flag", str(objective.get("flag", ""))))
 		out.append({"text": objective["text"], "done": done, "progress": progress, "type": objective["type"]})
 	return out
 
 
 func _check_objectives() -> void:
+	if expedition and _advance_campaign():
+		return
 	var list := evaluate_objectives()
 	for i in list.size():
 		var objective: Dictionary = list[i]
 		if objective["done"] and not _done_objectives.has(i) and objective["type"] != "survive":
 			_done_objectives[i] = true
 			_rpc_event.rpc("objective", "Objetivo concluído: %s" % str(objective["text"]).split(" / ")[0])
+
+
+## Anfitrião: passa para a próxima missão da campanha quando todos os objetivos
+## da atual estão feitos (ou ela ainda é "pending"). Num mundo antigo, várias
+## missões já cumpridas passam de uma vez. Devolve true se a missão mudou.
+func _advance_campaign() -> bool:
+	if not multiplayer.is_server() or not running:
+		return false
+	var before := int(campaign.get("step"))
+	var outro := ""
+	var finished := ""
+	var guard := 0
+	while guard < Campaign.MAX_STEP:
+		guard += 1
+		var mission: Dictionary = campaign.call("current_mission")
+		if mission.is_empty():
+			break
+		if not bool(mission.get("pending", false)):
+			var objectives: Array = mission.get("objectives", [])
+			if objectives.is_empty():
+				break
+			var all_done := true
+			for objective: Dictionary in evaluate_objectives():
+				all_done = all_done and bool(objective["done"])
+			if not all_done:
+				break
+			grant_xp(int(mission.get("xp", 0)))
+			if mission.has("flag"):
+				campaign.call("set_flag", str(mission["flag"]))
+			outro = str(mission.get("outro", ""))
+			finished = str(mission["title"])
+		campaign.call("set_step", int(campaign.get("step")) + 1)
+	if int(campaign.get("step")) == before:
+		return false
+	_done_objectives.clear()
+	var next: Dictionary = campaign.call("current_mission")
+	# Um aviso só: a fala de encerramento, se houver, senão a próxima missão.
+	if not outro.is_empty():
+		_rpc_event.rpc("campaign", "Missão concluída: %s / %s" % [finished, outro])
+	elif not next.is_empty():
+		_rpc_event.rpc("campaign", "Nova missão: %s / %s" % [str(next["title"]), str(next.get("intro", ""))])
+	elif not finished.is_empty():
+		_rpc_event.rpc("campaign", "Missão concluída: %s" % finished)
+	_dirty = true
+	return true
 
 
 # --- Sync -------------------------------------------------------------------------
@@ -1855,6 +2177,13 @@ func _sync_resources(states: Dictionary) -> void:
 		var key: String = node.call("state_key")
 		if states.has(key):
 			node.call("apply_state", states[key])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _sync_wilds(depleted_keys: Array) -> void:
+	var wilds := get_tree().get_first_node_in_group("wilds")
+	if wilds != null and wilds.has_method("apply_depleted"):
+		wilds.call("apply_depleted", depleted_keys)
 
 
 func _apply_state_visuals() -> void:
@@ -2133,6 +2462,8 @@ func _grove_on_enemies(grove: Dictionary) -> void:
 	for enemy: Node3D in get_enemies():
 		if enemy.global_position.distance_to(grove["pos"]) > float(grove["radius"]) + float(enemy.get("radius")):
 			continue
+		if not clear_line(grove["pos"] + LOW, enemy):
+			continue
 		if grove.get("root", false) and not rooted.has(enemy.get_instance_id()):
 			rooted[enemy.get_instance_id()] = true
 			enemy.call("apply_root", 1.5)
@@ -2152,7 +2483,7 @@ func _become_bear(player: Node3D) -> void:
 	if talent_stat(peer, "bear_roar") > 0.0:
 		_fx_ring.rpc(player.global_position, 6.0, Color(0.6, 0.45, 0.25, 0.9))
 		for enemy: Node3D in get_enemies():
-			if enemy.global_position.distance_to(player.global_position) <= 6.0:
+			if enemy.global_position.distance_to(player.global_position) <= 6.0 and clear_line(player.global_position + CHEST, enemy):
 				enemy.call("apply_taunt", player, 3.0)
 		for ally: Node in get_tree().get_nodes_in_group("players"):
 			if ally != player and ally.call("is_alive") and (ally as Node3D).global_position.distance_to(player.global_position) <= Talents.AURA_RADIUS:
