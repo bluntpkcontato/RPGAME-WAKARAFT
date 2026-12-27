@@ -4,11 +4,18 @@ extends SceneTree
 const ROOT := "res://assets/characters/sprites/"
 const SOURCES := "res://docs/art/heroes/"
 const FACTOR := 3
+const WALK_FRAMES := 5
 var errors := 0
 
 func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
 	for hero: String in ["runa", "haldor", "sigrid", "druid"]:
-		build(hero)
+		if args.has("--walk-only"):
+			build_walk_only(hero)
+		elif args.has("--work-only"):
+			build_work_only(hero)
+		else:
+			build(hero)
 	quit(1 if errors else 0)
 
 func build(hero: String) -> void:
@@ -18,6 +25,8 @@ func build(hero: String) -> void:
 	DirAccess.make_dir_recursive_absolute(folder)
 	var provenance: Array[String] = []
 	for pose: String in meta.actions:
+		if pose == "walk" and has_walk_cycle(hero):
+			continue
 		var legacy := Image.load_from_file(ROOT + hero + "/" + hero + "_" + pose + ".png")
 		var output := Image.create(legacy.get_width() * FACTOR, legacy.get_height() * FACTOR, false, Image.FORMAT_RGBA8)
 		var rows := int(meta.rows[pose])
@@ -59,9 +68,166 @@ func build(hero: String) -> void:
 	meta.height_px = int(meta.height_px) * FACTOR
 	meta["painted"] = true
 	meta["sources"] = provenance
+	if has_walk_cycle(hero):
+		write_walk_cycle(hero, meta)
+	if has_work_poses(hero):
+		write_work_poses(hero, meta)
 	var file := FileAccess.open(folder + hero + "_atlas.json", FileAccess.WRITE)
 	file.store_string(JSON.stringify(meta, "\t"))
 	print("PAINTED ", hero, " actions=", meta.actions.size(), " sources=", provenance.size())
+
+static func has_walk_cycle(hero: String) -> bool:
+	return DirAccess.dir_exists_absolute(SOURCES + hero + "/direction_sheets/walk_cycle5_v1")
+
+func build_walk_only(hero: String) -> void:
+	var path := ROOT + hero + "/painted/" + hero + "_atlas.json"
+	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if write_walk_cycle(hero, meta):
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_string(JSON.stringify(meta, "\t"))
+
+func write_walk_cycle(hero: String, meta: Dictionary) -> bool:
+	var folder := ROOT + hero + "/painted/"
+	var cell := Vector2i(int(meta.cell[0]), int(meta.cell[1]))
+	var baseline := int(meta.baseline)
+	var reference := Image.load_from_file(folder + hero + "_idle.png")
+	var frames: Array = []
+	var sources: Array[String] = []
+	for frame in WALK_FRAMES:
+		var path := SOURCES + hero + "/direction_sheets/walk_cycle5_v1/%s_walk_frame_%02d_8dir.png" % [hero, frame + 1]
+		var source := Image.load_from_file(path)
+		if source == null:
+			push_error("Missing walk frame " + path)
+			errors += 1
+			return false
+		# All new sheets are true S/SW/W/NW/N/NE/E/SE grids, including Bjorn.
+		frames.append(split(source, false))
+		sources.append(path)
+	var output := Image.create(cell.x * 8, cell.y * WALK_FRAMES, false, Image.FORMAT_RGBA8)
+	for direction in 8:
+		var heights: Array[int] = []
+		for pieces: Array in frames:
+			var box: Rect2i = pieces[direction].get_used_rect()
+			if not box.has_area():
+				push_error("Empty walk cell: %s direction %d" % [hero, direction])
+				errors += 1
+				return false
+			heights.append(box.size.y)
+		heights.sort()
+		var idle := reference.get_region(Rect2i(direction * cell.x, 0, cell.x, cell.y))
+		var target_height := idle.get_used_rect().size.y
+		# One uniform scale for the entire direction's cycle preserves proportions
+		# and natural pose-height changes instead of resizing each individual pose.
+		var scale := float(target_height) / heights[WALK_FRAMES / 2]
+		for row in WALK_FRAMES:
+			var piece: Image = frames[row][direction]
+			var used := piece.get_used_rect()
+			var cut := piece.get_region(used)
+			var anchor := torso_center(piece, used) - used.position.x
+			cut.resize(maxi(1, roundi(used.size.x * scale)), maxi(1, roundi(used.size.y * scale)), Image.INTERPOLATE_LANCZOS)
+			var x := roundi(cell.x * 0.5 - anchor * scale)
+			var y := baseline - cut.get_height()
+			if x <= 0 or y <= 0 or x + cut.get_width() >= cell.x or y + cut.get_height() >= cell.y:
+				push_error("Walk exceeds cell: %s row %d direction %d" % [hero, row, direction])
+				errors += 1
+				return false
+			output.blit_rect(cut, Rect2i(Vector2i.ZERO, cut.get_size()), Vector2i(direction * cell.x + x, row * cell.y + y))
+	var target := folder + hero + "_walk.png"
+	if output.save_png(target) != OK:
+		errors += 1
+		return false
+	configure_import(target)
+	meta.rows["walk"] = WALK_FRAMES
+	meta.sequences["walk"] = [0, 1, 2, 3, 4]
+	var provenance: Array = []
+	for path: String in meta.get("sources", []):
+		if not path.get_file().begins_with(hero + "_walk_"):
+			provenance.append(path)
+	provenance.append_array(sources)
+	meta["sources"] = provenance
+	print("WALK CYCLE ", hero, " frames=", WALK_FRAMES, " directions=8")
+	return true
+
+## Work poses painted only as new 8-direction sheets (no pixel-art original to
+## take the box from): scale and per-direction fixes come from work_poses.json.
+static func work_poses_path(hero: String) -> String:
+	return SOURCES + hero + "/direction_sheets/work_poses_figma_v1/work_poses.json"
+
+static func has_work_poses(hero: String) -> bool:
+	return FileAccess.file_exists(work_poses_path(hero))
+
+func build_work_only(hero: String) -> void:
+	if not has_work_poses(hero):
+		return
+	var path := ROOT + hero + "/painted/" + hero + "_atlas.json"
+	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if write_work_poses(hero, meta):
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_string(JSON.stringify(meta, "\t"))
+
+func write_work_poses(hero: String, meta: Dictionary) -> bool:
+	var spec: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(work_poses_path(hero)))
+	var folder := ROOT + hero + "/painted/"
+	var cell := Vector2i(int(meta.cell[0]), int(meta.cell[1]))
+	var baseline := int(meta.baseline)
+	var provenance: Array = meta.get("sources", [])
+	for pose: String in spec.poses:
+		var entry: Dictionary = spec.poses[pose]
+		var path := SOURCES + hero + "/direction_sheets/" + String(entry.source)
+		var source := Image.load_from_file(path)
+		if source == null:
+			push_error("Missing work pose " + path)
+			errors += 1
+			return false
+		source.convert(Image.FORMAT_RGBA8)
+		var pieces := split(source, false)
+		var scale := float(entry.scale)
+		var overrides: Dictionary = entry.get("overrides", {})
+		var output := Image.create(cell.x * 8, cell.y, false, Image.FORMAT_RGBA8)
+		for direction in 8:
+			var pick: Array = overrides.get(str(direction), [direction, false])
+			var piece: Image = pieces[int(pick[0])].duplicate()
+			if bool(pick[1]):
+				piece.flip_x()
+			var used := piece.get_used_rect()
+			if not used.has_area():
+				push_error("Empty work cell: %s %s direction %d" % [hero, pose, direction])
+				errors += 1
+				return false
+			var cut := piece.get_region(used)
+			var anchor := torso_center(piece, used) - used.position.x
+			cut.resize(maxi(1, roundi(used.size.x * scale)), maxi(1, roundi(used.size.y * scale)), Image.INTERPOLATE_LANCZOS)
+			var x := roundi(cell.x * 0.5 - anchor * scale)
+			var y := baseline - cut.get_height()
+			if x <= 0 or y <= 0 or x + cut.get_width() >= cell.x:
+				push_error("Work pose exceeds cell: %s %s direction %d" % [hero, pose, direction])
+				errors += 1
+				return false
+			output.blit_rect(cut, Rect2i(Vector2i.ZERO, cut.get_size()), Vector2i(direction * cell.x + x, y))
+		var target := folder + hero + "_" + pose + ".png"
+		if output.save_png(target) != OK:
+			errors += 1
+			return false
+		configure_import(target)
+		if not meta.actions.has(pose):
+			meta.actions.append(pose)
+			meta.actions.sort()
+		meta.rows[pose] = 1
+		if not provenance.has(path):
+			provenance.append(path)
+	meta["sources"] = provenance
+	print("WORK POSES ", hero, " ", spec.poses.keys())
+	return true
+
+static func torso_center(image: Image, box: Rect2i) -> float:
+	var total := 0.0
+	var count := 0
+	for y in range(box.position.y + roundi(box.size.y * 0.3), box.position.y + roundi(box.size.y * 0.6)):
+		for x in range(box.position.x, box.end.x):
+			if image.get_pixel(x, y).a >= 0.65:
+				total += x
+				count += 1
+	return total / count if count else box.get_center().x
 
 static func direction_map(hero: String, pose: String, row: int, direction: int) -> Vector2i:
 	if hero == "druid":
