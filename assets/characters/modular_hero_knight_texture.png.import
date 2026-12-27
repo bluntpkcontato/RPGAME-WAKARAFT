@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bp6xc0fxg0nm7"
 path.s3tc="res://.godot/imported/modular_hero_knight_texture.png-08f6155da92b2ef11612b838b84aa2ee.s3tc.ctex"
+path.etc2="res://.godot/imported/modular_hero_knight_texture.png-08f6155da92b2ef11612b838b84aa2ee.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/characters/modular_hero_knight_texture.png"
-dest_files=["res://.godot/imported/modular_hero_knight_texture.png-08f6155da92b2ef11612b838b84aa2ee.s3tc.ctex"]
+dest_files=["res://.godot/imported/modular_hero_knight_texture.png-08f6155da92b2ef11612b838b84aa2ee.s3tc.ctex", "res://.godot/imported/modular_hero_knight_texture.png-08f6155da92b2ef11612b838b84aa2ee.etc2.ctex"]
 
 [params]
 

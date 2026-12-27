@@ -10,12 +10,12 @@
 		"run",
 		"walk"
 	],
-	"baseline": 312,
+	"baseline": 312.0,
 	"cell": [
-		396,
-		336
+		396.0,
+		336.0
 	],
-	"height_px": 222,
+	"height_px": 222.0,
 	"hero": "druid",
 	"painted": true,
 	"rows": {
@@ -27,9 +27,17 @@
 		"jump": 1.0,
 		"mine": 1.0,
 		"run": 1.0,
-		"walk": 1.0
+		"walk": 5
 	},
-	"sequences": {},
+	"sequences": {
+		"walk": [
+			0,
+			1,
+			2,
+			3,
+			4
+		]
+	},
 	"soft": false,
 	"sources": [
 		"res://docs/art/heroes/druid/direction_sheets/druid_attack_8dir_v1.png",
@@ -40,6 +48,10 @@
 		"res://docs/art/heroes/druid/direction_sheets/druid_jump_8dir_v1.png",
 		"res://docs/art/heroes/druid/direction_sheets/druid_mine_8dir_v1.png",
 		"res://docs/art/heroes/druid/direction_sheets/druid_run_8dir_v1.png",
-		"res://docs/art/heroes/druid/direction_sheets/druid_walk_8dir_v1.png"
+		"res://docs/art/heroes/druid/direction_sheets/walk_cycle5_v1/druid_walk_frame_01_8dir.png",
+		"res://docs/art/heroes/druid/direction_sheets/walk_cycle5_v1/druid_walk_frame_02_8dir.png",
+		"res://docs/art/heroes/druid/direction_sheets/walk_cycle5_v1/druid_walk_frame_03_8dir.png",
+		"res://docs/art/heroes/druid/direction_sheets/walk_cycle5_v1/druid_walk_frame_04_8dir.png",
+		"res://docs/art/heroes/druid/direction_sheets/walk_cycle5_v1/druid_walk_frame_05_8dir.png"
 	]
 }

@@ -1,0 +1,7 @@
+{
+  "slot": "main_hand",
+  "id": "sword_golden",
+  "label": "Espada Dourada / Golden Sword",
+  "glb": "Wep_Sword_Golden.glb",
+  "attach": "socket_hand_r"
+}

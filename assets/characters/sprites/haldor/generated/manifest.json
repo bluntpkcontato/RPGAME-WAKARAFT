@@ -38,23 +38,9 @@
 				6
 			],
 			"texture": "res://assets/characters/sprites/haldor/generated/normal_run.png"
-		},
-		"topdown/idle": {
-			"frames": [
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1
-			],
-			"texture": "res://assets/characters/sprites/haldor/generated/topdown_idle.png"
 		}
 	},
 	"sources": [
-		"res://docs/art/heroes/haldor/drafts/haldor_idle_topdown48_8dir_candidate_v1.png",
 		"res://docs/art/heroes/haldor/drafts/haldor_idle_shoulder_8dir_candidate_v1.png",
 		"res://docs/art/heroes/haldor/drafts/haldor_idle_se_cycle6_attempt_01.png",
 		"res://docs/art/heroes/haldor/drafts/haldor_run_se_cycle6_attempt_01.png",
