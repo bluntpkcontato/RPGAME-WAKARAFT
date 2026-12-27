@@ -1,6 +1,7 @@
 # Godot 4+ local cache and exports
 .godot/
 *.tmp
+~*.dll
 *.translation
 export.cfg
 export_presets.cfg
