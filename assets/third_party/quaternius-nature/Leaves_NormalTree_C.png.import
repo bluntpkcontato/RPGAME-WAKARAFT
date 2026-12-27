@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dcgkt1t6v2bvs"
 path.s3tc="res://.godot/imported/Leaves_NormalTree_C.png-be143ccbdd8d9eaed8e7856cb8bf1506.s3tc.ctex"
+path.etc2="res://.godot/imported/Leaves_NormalTree_C.png-be143ccbdd8d9eaed8e7856cb8bf1506.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/third_party/quaternius-nature/Leaves_NormalTree_C.png"
-dest_files=["res://.godot/imported/Leaves_NormalTree_C.png-be143ccbdd8d9eaed8e7856cb8bf1506.s3tc.ctex"]
+dest_files=["res://.godot/imported/Leaves_NormalTree_C.png-be143ccbdd8d9eaed8e7856cb8bf1506.s3tc.ctex", "res://.godot/imported/Leaves_NormalTree_C.png-be143ccbdd8d9eaed8e7856cb8bf1506.etc2.ctex"]
 
 [params]
 

@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cbtsrgfdy8i5c"
 path.s3tc="res://.godot/imported/Rocks_Diffuse.png-c67538d4746bce13017bc0c6241d2b3f.s3tc.ctex"
+path.etc2="res://.godot/imported/Rocks_Diffuse.png-c67538d4746bce13017bc0c6241d2b3f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/third_party/quaternius-nature/Rocks_Diffuse.png"
-dest_files=["res://.godot/imported/Rocks_Diffuse.png-c67538d4746bce13017bc0c6241d2b3f.s3tc.ctex"]
+dest_files=["res://.godot/imported/Rocks_Diffuse.png-c67538d4746bce13017bc0c6241d2b3f.s3tc.ctex", "res://.godot/imported/Rocks_Diffuse.png-c67538d4746bce13017bc0c6241d2b3f.etc2.ctex"]
 
 [params]
 

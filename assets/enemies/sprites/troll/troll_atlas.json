@@ -1,0 +1,41 @@
+{
+ "hero": "troll",
+ "cell": [
+  268,
+  212
+ ],
+ "baseline": 198,
+ "height_px": 160,
+ "soft": false,
+ "directions": [
+  "S",
+  "SW",
+  "W",
+  "NW",
+  "N",
+  "NE",
+  "E",
+  "SE"
+ ],
+ "actions": [
+  "attack",
+  "idle",
+  "run",
+  "walk",
+  "windup"
+ ],
+ "sequences": {
+  "run": [
+   0,
+   1,
+   2
+  ]
+ },
+ "rows": {
+  "attack": 1,
+  "idle": 1,
+  "run": 3,
+  "walk": 1,
+  "windup": 1
+ }
+}

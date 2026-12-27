@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dy1vct3wwp71t"
-path="res://.godot/imported/Leaves_TwistedTree.png-27a0f131dcb0c78341c502ed86ed4821.ctex"
+path.s3tc="res://.godot/imported/Leaves_TwistedTree.png-27a0f131dcb0c78341c502ed86ed4821.s3tc.ctex"
+path.etc2="res://.godot/imported/Leaves_TwistedTree.png-27a0f131dcb0c78341c502ed86ed4821.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/third_party/quaternius-nature/Leaves_TwistedTree.png"
-dest_files=["res://.godot/imported/Leaves_TwistedTree.png-27a0f131dcb0c78341c502ed86ed4821.ctex"]
+dest_files=["res://.godot/imported/Leaves_TwistedTree.png-27a0f131dcb0c78341c502ed86ed4821.s3tc.ctex", "res://.godot/imported/Leaves_TwistedTree.png-27a0f131dcb0c78341c502ed86ed4821.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -23,7 +25,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

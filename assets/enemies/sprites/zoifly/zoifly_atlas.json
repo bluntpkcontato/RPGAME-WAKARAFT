@@ -1,0 +1,45 @@
+{
+ "hero": "zoifly",
+ "cell": [
+  132,
+  96
+ ],
+ "baseline": 88,
+ "height_px": 60,
+ "soft": false,
+ "directions": [
+  "S",
+  "SW",
+  "W",
+  "NW",
+  "N",
+  "NE",
+  "E",
+  "SE"
+ ],
+ "actions": [
+  "attack",
+  "idle",
+  "run",
+  "walk",
+  "windup"
+ ],
+ "sequences": {
+  "run": [
+   0,
+   1,
+   0,
+   2
+  ],
+  "calm": [
+   1
+  ]
+ },
+ "rows": {
+  "attack": 1,
+  "idle": 2,
+  "run": 3,
+  "walk": 1,
+  "windup": 1
+ }
+}

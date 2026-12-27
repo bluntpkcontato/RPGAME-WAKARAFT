@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bylx2kpto4atc"
 path.s3tc="res://.godot/imported/Flowers.png-cf6b0b7dd6ffc2ba2d15b9779e550af4.s3tc.ctex"
+path.etc2="res://.godot/imported/Flowers.png-cf6b0b7dd6ffc2ba2d15b9779e550af4.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/third_party/quaternius-nature/Flowers.png"
-dest_files=["res://.godot/imported/Flowers.png-cf6b0b7dd6ffc2ba2d15b9779e550af4.s3tc.ctex"]
+dest_files=["res://.godot/imported/Flowers.png-cf6b0b7dd6ffc2ba2d15b9779e550af4.s3tc.ctex", "res://.godot/imported/Flowers.png-cf6b0b7dd6ffc2ba2d15b9779e550af4.etc2.ctex"]
 
 [params]
 

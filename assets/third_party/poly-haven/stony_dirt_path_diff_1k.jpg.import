@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dpb58547v2qbq"
 path.s3tc="res://.godot/imported/stony_dirt_path_diff_1k.jpg-0e500ecc75ea9df11a366316283f78f2.s3tc.ctex"
+path.etc2="res://.godot/imported/stony_dirt_path_diff_1k.jpg-0e500ecc75ea9df11a366316283f78f2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/third_party/poly-haven/stony_dirt_path_diff_1k.jpg"
-dest_files=["res://.godot/imported/stony_dirt_path_diff_1k.jpg-0e500ecc75ea9df11a366316283f78f2.s3tc.ctex"]
+dest_files=["res://.godot/imported/stony_dirt_path_diff_1k.jpg-0e500ecc75ea9df11a366316283f78f2.s3tc.ctex", "res://.godot/imported/stony_dirt_path_diff_1k.jpg-0e500ecc75ea9df11a366316283f78f2.etc2.ctex"]
 
 [params]
 

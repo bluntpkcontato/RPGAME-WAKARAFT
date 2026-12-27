@@ -9,6 +9,7 @@
 | `icons_3.png` | `sharp_axe`, `stone_pick`, `tempered_weapon`, `leather_armor`, `health_potion` |
 | `icons_4.png` | `planks`, `blocks`, `tanned_leather` |
 | `icons_5.png` | `copper_pick`, `iron_pick`, `iron_armor`, `runic_armor` |
+| `icons_12.webp` | `marsh_shield`, `troll_shield`, `runic_shield`, `dragon_shield`, `class_weapon`, `no_pick` |
 
 File names are the item ids in `GameData.RECIPES` / `BUILDABLES`. `ItemIcons.texture_for()` uses these files first and falls back to the procedural 32x32 icons for the others (fruit, starter clothes).
 
