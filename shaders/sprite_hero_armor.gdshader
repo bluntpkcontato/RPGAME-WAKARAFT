@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_opaque;
 
+#include "res://shaders/sprite_outline.gdshaderinc"
+
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform float art_texel_scale = 1.0;
 uniform vec4 tint : source_color = vec4(1.0);
@@ -25,8 +27,13 @@ void vertex() {
 
 void fragment() {
 	vec4 tex = texture(albedo_tex, UV);
+	// Transparent pixels next to the silhouette draw the light ink outline.
+	bool ink = false;
 	if (tex.a < 0.5) {
-		discard;
+		if (sprite_outline_reach(albedo_tex, UV, cell_uv_min, cell_uv_max) < 0.5) {
+			discard;
+		}
+		ink = true;
 	}
 	if (upright_depth > 0.5) {
 		vec4 uclip = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(v_upright_world, 1.0));
@@ -76,5 +83,5 @@ void fragment() {
 		col = mix(col, rim_color.rgb, clamp(bevel_strength * top_weight * band_boost * pulse, 0.0, 0.88));
 	}
 
-	ALBEDO = col * tint.rgb;
+	ALBEDO = ink ? outline_color.rgb * tint.rgb : col * tint.rgb;
 }

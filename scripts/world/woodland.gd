@@ -20,7 +20,7 @@ const TREE_KINDS: Array[StringName] = [
 	&"Deadwood", &"PineHigh", &"Oak", &"PineShort", &"PineShort", &"PineHigh", &"Deadwood",
 ]
 const EDGE_SPOTS: Array[Vector2] = [
-	Vector2(-18,-13), Vector2(-17.2,-8.6), Vector2(-19,-4), Vector2(-18,1), Vector2(-18,6),
+	Vector2(-18,-13), Vector2(-17.2,-8.6), Vector2(-19,-4), Vector2(-22,-3.5), Vector2(-22,11.5),
 	Vector2(-19,11), Vector2(-16.5,15), Vector2(-16,-19), Vector2(-11,-18.2), Vector2(-6.8,-17.8),
 	Vector2(-2,-18.2), Vector2(2,-17), Vector2(6,-17.4), Vector2(10.5,-19), Vector2(15.8,-16.5),
 	Vector2(20,-12), Vector2(17,-7.2), Vector2(19,-2), Vector2(18,4.7), Vector2(20,8.4),
@@ -39,8 +39,8 @@ const CLEARING_SHRUBS: Array[Vector2] = [
 ]
 
 @export var world_seed := 42907
-@export_range(0.2, 1.0, 0.05) var edge_density := 1.0
-@export_range(0.0, 1.0, 0.05) var shrub_density := 0.92
+@export_range(0.2, 1.0, 0.05) var edge_density := 0.5
+@export_range(0.0, 1.0, 0.05) var shrub_density := 0.62
 @export var pine_color := Color("#2a4d35")
 @export var oak_color := Color("#466933")
 @export var shrub_color := Color("#3f5d2f")

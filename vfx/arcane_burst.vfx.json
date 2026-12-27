@@ -1,0 +1,409 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "arcane_burst",
+ "space": "3d",
+ "duration": 1.0,
+ "layers": [
+  {
+   "id": "glow",
+   "type": "decal",
+   "role": "ground",
+   "start": 0.0,
+   "life": 0.55,
+   "size": [
+    6.0,
+    0.9,
+    6.0
+   ],
+   "opacity": {
+    "curve": [
+     [
+      0,
+      0
+     ],
+     [
+      0.06,
+      0.85
+     ],
+     [
+      0.6,
+      0.85
+     ],
+     [
+      1,
+      0
+     ]
+    ]
+   },
+   "material": {
+    "nodes": [
+     {
+      "id": "wob",
+      "op": "noise",
+      "scale": [
+       5,
+       5
+      ],
+      "octaves": 2,
+      "seed": 3
+     },
+     {
+      "id": "warp",
+      "op": "distort",
+      "by": "wob",
+      "amount": 0.14
+     },
+     {
+      "id": "disc",
+      "op": "shape",
+      "uv": "warp",
+      "shape": "circle",
+      "radius": 0.72,
+      "softness": 0.2
+     },
+     {
+      "id": "rays",
+      "op": "shape",
+      "uv": "warp",
+      "shape": "rays",
+      "points": 11,
+      "radius": 0.95,
+      "thickness": 0.3,
+      "softness": 0.05,
+      "seed": 3
+     },
+     {
+      "id": "body",
+      "op": "math",
+      "fn": "multiply",
+      "a": "disc",
+      "b": "rays"
+     },
+     {
+      "id": "rag",
+      "op": "noise",
+      "scale": [
+       7,
+       7
+      ],
+      "octaves": 2,
+      "seed": 6
+     },
+     {
+      "id": "grain",
+      "op": "remap",
+      "in": "rag",
+      "from": [
+       0.25,
+       0.7
+      ],
+      "to": [
+       0.45,
+       1
+      ]
+     },
+     {
+      "id": "out",
+      "op": "math",
+      "fn": "multiply",
+      "a": "body",
+      "b": "grain"
+     }
+    ],
+    "color": "#7a5cff",
+    "alpha": "out",
+    "blend": "add",
+    "emission": 1.8
+   }
+  },
+  {
+   "id": "flash",
+   "type": "sprite",
+   "role": "flash",
+   "life": 0.1,
+   "position": [
+    0,
+    0.5,
+    0
+   ],
+   "size": {
+    "curve": [
+     [
+      0,
+      1.3
+     ],
+     [
+      0.35,
+      2.6
+     ],
+     [
+      1,
+      0.65
+     ]
+    ]
+   },
+   "material": {
+    "nodes": [
+     {
+      "id": "s",
+      "op": "shape",
+      "shape": "star",
+      "points": 6,
+      "radius": 0.95,
+      "thickness": 0.24,
+      "softness": 0.02
+     }
+    ],
+    "color": "#f0e8ff",
+    "alpha": "s",
+    "emission": 2.6,
+    "blend": "mix"
+   }
+  },
+  {
+   "id": "shards",
+   "type": "burst",
+   "role": "core",
+   "count": 26,
+   "mesh": "chip",
+   "size": [
+    0.22,
+    0.5
+   ],
+   "speed": [
+    6.5,
+    9.5
+   ],
+   "lifetime": [
+    0.4,
+    0.75
+   ],
+   "color": [
+    [
+     0,
+     "#f4ecff"
+    ],
+    [
+     0.35,
+     "#b49cff"
+    ],
+    [
+     1,
+     "#6c54e0"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.72,
+   "emission": 1.6,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    200,
+    700
+   ],
+   "seed": 32,
+   "life": 0.0,
+   "emit_shape": "ring",
+   "emit_size": [
+    0.4,
+    0,
+    0
+   ],
+   "radial": 0.96,
+   "drag": 2.6,
+   "orbit": [
+    50,
+    110
+   ],
+   "position": [
+    0,
+    0.5,
+    0
+   ]
+  },
+  {
+   "id": "rim",
+   "type": "burst",
+   "role": "core",
+   "count": 16,
+   "mesh": "puff",
+   "size": [
+    0.3,
+    0.65
+   ],
+   "speed": [
+    6.0,
+    8.0
+   ],
+   "lifetime": [
+    0.35,
+    0.6
+   ],
+   "color": [
+    [
+     0,
+     "#f4ecff"
+    ],
+    [
+     0.35,
+     "#b49cff"
+    ],
+    [
+     1,
+     "#6c54e0"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.0,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     0.35
+    ],
+    [
+     0.18,
+     1
+    ],
+    [
+     0.6,
+     0.82
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 19,
+   "life": 0.0,
+   "emit_shape": "ring",
+   "emit_size": [
+    0.4,
+    0,
+    0
+   ],
+   "radial": 0.97,
+   "drag": 3,
+   "position": [
+    0,
+    0.2,
+    0
+   ]
+  },
+  {
+   "id": "spark",
+   "type": "burst",
+   "role": "sparks",
+   "count": 20,
+   "mesh": "needle",
+   "orient": "velocity",
+   "size": [
+    0.22,
+    0.5
+   ],
+   "speed": [
+    7,
+    13
+   ],
+   "drag": 4.5,
+   "gravity": 0,
+   "lifetime": [
+    0.14,
+    0.38
+   ],
+   "color": [
+    [
+     0,
+     "#f4ecff"
+    ],
+    [
+     0.35,
+     "#b49cff"
+    ],
+    [
+     1,
+     "#6c54e0"
+    ]
+   ],
+   "blend": "mix",
+   "emission": 2.2,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "shade": 0.15,
+   "seed": 27,
+   "life": 0.0,
+   "emit_shape": "ring",
+   "emit_size": [
+    0.4,
+    0,
+    0
+   ],
+   "radial": 0.8,
+   "position": [
+    0,
+    0.5,
+    0
+   ]
+  }
+ ]
+}

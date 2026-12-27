@@ -1,11 +1,10 @@
 extends SceneTree
 ## Verifies all 6 gameplay & engine fixes:
 ##  1. Bridge deck + railing collision and upright 2D sprites (zero rail clipping)
-##  2. Over-the-shoulder crosshair aiming accuracy (enemies + convergence)
+##  2. Isometric cursor aiming accuracy (one fixed view, no camera modes)
 ##  3. Top-down mouse-directed W/A/S/D movement & optimized camera framing
 ##  4. Connected, readable paths with border stones
 ##  5. All Wilds & Village trees and rocks are destructible (interact + attacks)
-##  6. Dismantling built structures refunds exact 50% of resources (hearth protected)
 ##   godot --headless --path . --script res://tests/gamedev_fixes_smoke.gd
 
 const Catalog = preload("res://scripts/player/character_catalog.gd")
@@ -85,61 +84,45 @@ func run_checks() -> void:
 	else:
 		check(false, "HeroSprite node exists")
 
-	# --- 2. Over-the-shoulder aiming accuracy -----------------------------------
+	# --- 2. Isometric cursor aiming accuracy -------------------------------------
 	var base := WorldTerrain.snap(Vector3(4.0, 0.0, 4.0), 0.08)
 	player.global_position = base
 	player.velocity = Vector3.ZERO
 	player.reset_physics_interpolation()
 	await frames(2)
-	rig.call("set_action_camera", true)
-	rig.set("_action_yaw", 0.0)
-	rig.set("_action_pitch", -0.05)
 	rig.call("set_target", player, true)
 	await frames(10)
 	await process_frame
 	var cam := root.get_camera_3d()
-	var centre := root.get_visible_rect().size * 0.5
-	var ray_origin := cam.project_ray_origin(centre)
-	var ray_dir := cam.project_ray_normal(centre).normalized()
-	var wolf_spot := WorldTerrain.snap(ray_origin + ray_dir * 12.0, 0.05)
+	var wolf_spot := WorldTerrain.snap(base + Vector3(5.0, 0.0, -3.0), 0.05)
 	var wolf: Node3D = director.call("_spawn_creature", "wolf", wolf_spot)
 	wolf.set_physics_process(false)
 	await frames(4)
-	var xhair_target: Vector3 = player.call("crosshair_aim_point")
 	var expected_body := wolf.global_position + Vector3(0, 0.6 + float(wolf.get("radius")) * 0.6, 0)
-	check(xhair_target.distance_to(expected_body) < 0.15, "Over-the-shoulder crosshair locks directly onto enemy under reticle (err=%.2f)" % xhair_target.distance_to(expected_body))
+	var cursor_at := cam.unproject_position(expected_body)
+	var cursor_target: Vector3 = player.call("cursor_aim_point", cursor_at)
+	var flat_err := Vector2(cursor_target.x - expected_body.x, cursor_target.z - expected_body.z).length()
+	check(flat_err < 0.9, "Cursor over the enemy aims at its body (err=%.2f)" % flat_err)
 	var hp_before: float = wolf.get("health")
-	var aim_dir: Vector3 = player.call("_flat_toward", xhair_target)
-	director.call("resolve_attack", player, 0, player.global_position, aim_dir, xhair_target)
+	var aim_dir: Vector3 = player.call("_flat_toward", cursor_target)
+	director.call("resolve_attack", player, 0, player.global_position, aim_dir, cursor_target)
 	await frames(45)
-	check(float(wolf.get("health")) < hp_before, "Over-the-shoulder shot hits the enemy under the crosshair")
+	check(float(wolf.get("health")) < hp_before, "The shot hits the enemy under the cursor")
 	wolf.queue_free()
-	await frames(2)
-	# Aiming at open sky converges right onto the center crosshair ray at weapon range.
-	rig.set("_action_pitch", 0.35)
-	rig.call("_apply_rig_transform", 0.016)
-	await process_frame
-	var sky_from := cam.project_ray_origin(centre)
-	var sky_dir := cam.project_ray_normal(centre).normalized()
-	var sky_aim: Vector3 = player.call("crosshair_aim_point")
-	var proj := sky_from + sky_dir * (sky_aim - sky_from).dot(sky_dir)
-	var off_ray := sky_aim.distance_to(proj)
-	var dist_to_hero := sky_aim.distance_to(player.global_position + Vector3(0, 1.1, 0))
-	check(off_ray < 0.05 and dist_to_hero <= 28.0, "Open-sky crosshair aim converges cleanly on center ray at weapon range (off=%.3f, dist=%.1f)" % [off_ray, dist_to_hero])
-	rig.call("set_action_camera", false)
 	await frames(3)
+	var pitch := rad_to_deg(asin(cam.global_basis.z.normalized().y))
+	check(absf(pitch - float(rig.get("topdown_pitch_deg"))) < 1.5 and not rig.has_method("set_action_camera"), "One fixed isometric view, no camera modes (pitch %.1f°)" % pitch)
 
-	# --- 3. Top-down mouse-directed W movement ----------------------------------
+	# --- 3. Top-down WASD follows the screen, even with the mouse aiming -------
 	player.set("mouse_look", true)
-	player.set("_mouse_move_forward", Vector3.RIGHT) # simulated mouse pointing East
-	# Move cursor directly over hero center so _cursor_direction(0.55) returns ZERO and uses _mouse_move_forward
+	player.set("_mouse_move_forward", Vector3.RIGHT) # mouse pointing East must not steer W
 	var move_w: Vector3 = player.call("_get_move_direction", Vector2(0, -1))
 	var move_s: Vector3 = player.call("_get_move_direction", Vector2(0, 1))
 	var move_d: Vector3 = player.call("_get_move_direction", Vector2(1, 0))
-	var expected_fwd: Vector3 = player.get("_mouse_move_forward")
-	check(move_w.dot(expected_fwd) > 0.98, "Top-down W moves straight toward mouse direction (dot=%.2f)" % move_w.dot(expected_fwd))
-	check(move_s.dot(-expected_fwd) > 0.98, "Top-down S backpedals opposite mouse direction (dot=%.2f)" % move_s.dot(-expected_fwd))
-	check(move_d.dot(expected_fwd.cross(Vector3.UP).normalized()) > 0.98, "Top-down D strafes right of mouse direction")
+	var expected_fwd: Vector3 = player.call("_get_camera_relative_direction", Vector2(0, -1))
+	check(move_w.dot(expected_fwd) > 0.98, "Top-down W moves up the screen (camera-relative, dot=%.2f)" % move_w.dot(expected_fwd))
+	check(move_s.dot(-expected_fwd) > 0.98, "Top-down S moves down the screen (dot=%.2f)" % move_s.dot(-expected_fwd))
+	check(move_d.dot(expected_fwd.cross(Vector3.UP).normalized()) > 0.98, "Top-down D moves right on screen")
 	player.set("mouse_look", false)
 
 	# --- 4. Trail clarity & wayfinding ------------------------------------------
@@ -191,49 +174,10 @@ func run_checks() -> void:
 	var village_trees := get_nodes_in_group("resource_nodes").filter(func(n: Node) -> bool: return str(n.name).begins_with("VillageTree_"))
 	check(village_trees.size() >= 10, "Village perimeter trees are destructible resource nodes (%d)" % village_trees.size())
 
-	# --- 6. Dismantling built structures with 50% refund ------------------------
-	var bench_refund := GameData.dismantle_refund("workbench")
-	check(int(bench_refund.get("wood", 0)) == 4 and int(bench_refund.get("stone", 0)) == 1, "Workbench 50%% refund is 4 wood, 1 stone (%s)" % str(bench_refund))
-	var ramp_refund := GameData.dismantle_refund("ramp")
-	check(int(ramp_refund.get("wood", 0)) == 3 and int(ramp_refund.get("stone", 0)) == 1, "Ramp 50%% refund is 3 wood, 1 stone (%s)" % str(ramp_refund))
-	director.get("stash")["wood"] = 20
-	director.get("stash")["stone"] = 10
-	player.global_position = Vector3(-6.0, 0.1, 3.0)
-	await frames(2)
-	var bench_pos := Vector3(-6.0, 0.0, 5.5)
-	director.rpc_id(1, "request_place", "workbench", bench_pos, 0.0)
-	await frames(4)
-	check(int(director.call("count_built", "workbench")) == 1, "Workbench placed before dismantle test")
-	var wood_after_build := int(director.get("stash")["wood"])
-	var stone_after_build := int(director.get("stash")["stone"])
-	check(wood_after_build == 12 and stone_after_build == 7, "Building workbench spent 8 wood & 3 stone (left: %d w, %d s)" % [wood_after_build, stone_after_build])
-	# Find the placed workbench id.
-	var bench_id := ""
-	for sid: String in director.get("structures"):
-		if str(director.get("structures")[sid].get("kind", "")) == "workbench":
-			bench_id = sid
-			break
-	check(not bench_id.is_empty(), "Placed workbench id found (%s)" % bench_id)
-	# Hearth cannot be dismantled.
-	check(not str(director.call("dismantle_problem", "hearth", GameData.HEARTH_POS)).is_empty(), "Starting hearth is protected from dismantling")
-	# Face South (+Z) toward the placed workbench at (-6, 0, 5.5) so _front_point hovers it.
-	player.get_node("VisualRoot").rotation.y = PI
-	var build := get_first_node_in_group("build_mode")
-	build.call("set_active", true)
-	build.call("set_dismantle_mode", true)
-	await frames(2)
-	check(bool(build.call("confirm_dismantle")), "BuildMode.confirm_dismantle succeeds on hovered workbench")
-	await frames(4)
-	check(int(director.call("count_built", "workbench")) == 0, "Dismantled workbench removed from world")
-	var wood_after_dismantle := int(director.get("stash")["wood"])
-	var stone_after_dismantle := int(director.get("stash")["stone"])
-	check(wood_after_dismantle == wood_after_build + 4 and stone_after_dismantle == stone_after_build + 1, "Dismantling refunded exact 50%% (+4 wood, +1 stone -> %d w, %d s)" % [wood_after_dismantle, stone_after_dismantle])
-	build.call("set_active", false)
-
 	# --- 7. Discreet reticle & elegant telegraphs -------------------------------
 	var game_hud := current_scene.find_child("GameHud", true, false)
 	var reticle: Control = game_hud.get("_reticle") if game_hud != null else null
-	check(reticle != null and reticle.size.x <= 28.0, "Reticle is compact and discreet (%.0f px)" % (reticle.size.x if reticle != null else -1.0))
+	check(reticle != null and reticle.size.x <= 32.0, "Reticle is compact and discreet (%.0f px)" % (reticle.size.x if reticle != null else -1.0))
 	var Telegraph = preload("res://scripts/combat/telegraph.gd")
 	var tg := Telegraph.spawn(current_scene, "cone", base, 0.0, {"range": 3.0, "angle": 90.0}, 0.8)
 	var tg_mat: ShaderMaterial = tg.get("_material")

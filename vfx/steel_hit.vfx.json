@@ -1,0 +1,197 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "steel_hit",
+ "space": "3d",
+ "duration": 0.4,
+ "layers": [
+  {
+   "id": "flash",
+   "type": "sprite",
+   "role": "flash",
+   "life": 0.08,
+   "position": [
+    0,
+    0.0,
+    0
+   ],
+   "size": {
+    "curve": [
+     [
+      0,
+      0.475
+     ],
+     [
+      0.35,
+      0.95
+     ],
+     [
+      1,
+      0.2375
+     ]
+    ]
+   },
+   "material": {
+    "nodes": [
+     {
+      "id": "s",
+      "op": "shape",
+      "shape": "star",
+      "points": 6,
+      "radius": 0.95,
+      "thickness": 0.24,
+      "softness": 0.02
+     }
+    ],
+    "color": "#fffbe8",
+    "alpha": "s",
+    "emission": 2.4,
+    "blend": "mix"
+   }
+  },
+  {
+   "id": "spark",
+   "type": "burst",
+   "role": "sparks",
+   "count": 9,
+   "mesh": "needle",
+   "orient": "velocity",
+   "size": [
+    0.22,
+    0.5
+   ],
+   "speed": [
+    5,
+    11
+   ],
+   "drag": 4.5,
+   "gravity": -5,
+   "lifetime": [
+    0.14,
+    0.38
+   ],
+   "color": [
+    [
+     0,
+     "#ffffff"
+    ],
+    [
+     0.4,
+     "#fff0c8"
+    ],
+    [
+     1,
+     "#ffb860"
+    ]
+   ],
+   "blend": "mix",
+   "emission": 2.2,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "shade": 0.15,
+   "seed": 16,
+   "life": 0.0,
+   "direction": [
+    0,
+    0.25,
+    -1
+   ],
+   "spread": 0.32
+  },
+  {
+   "id": "bits",
+   "type": "burst",
+   "role": "core",
+   "count": 4,
+   "mesh": "chip",
+   "size": [
+    0.08,
+    0.16
+   ],
+   "speed": [
+    2,
+    4
+   ],
+   "lifetime": [
+    0.25,
+    0.45
+   ],
+   "color": [
+    [
+     0,
+     "#ffffff"
+    ],
+    [
+     0.4,
+     "#fff0c8"
+    ],
+    [
+     1,
+     "#ffb860"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.05,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    200,
+    700
+   ],
+   "seed": 8,
+   "life": 0.0,
+   "direction": [
+    0,
+    0.5,
+    -1
+   ],
+   "spread": 0.4,
+   "gravity": -11
+  }
+ ]
+}

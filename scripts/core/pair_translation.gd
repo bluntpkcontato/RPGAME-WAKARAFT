@@ -9,14 +9,20 @@ const SEPARATOR := " / "
 
 ## 0 = Portuguese (left side), 1 = English (right side).
 var side := 0
+## Troca as letras de tecla citadas no texto pelas do jogador (key_binds.gd); vazio com as teclas padrão.
+static var fix := Callable()
 
 
 func _get_message(src_message: StringName, _context: StringName) -> StringName:
-	return StringName(pick(String(src_message), side))
+	return StringName(_shown(pick(String(src_message), side)))
 
 
 func _get_plural_message(src_message: StringName, src_plural_message: StringName, n: int, _context: StringName) -> StringName:
-	return StringName(pick(String(src_message if n == 1 else src_plural_message), side))
+	return StringName(_shown(pick(String(src_message if n == 1 else src_plural_message), side)))
+
+
+static func _shown(text: String) -> String:
+	return str(fix.call(text)) if fix.is_valid() else text
 
 
 ## Picks one side of each "PT / EN" pair, line by line. A line with more than

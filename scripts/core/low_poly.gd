@@ -4,15 +4,112 @@ extends RefCounted
 ## convention used by the character avatar.
 
 
+static var _surface_cache: Dictionary = {}
+
+
+static func _surface_textures(kind: String) -> Dictionary:
+	if _surface_cache.has(kind):
+		return _surface_cache[kind]
+	var noise := FastNoiseLite.new()
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	var bump_strength := 2.4
+	var low_val := 0.90
+	match kind:
+		"wood":
+			noise.seed = 4109
+			noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+			noise.frequency = 0.030
+			noise.fractal_octaves = 2
+			noise.fractal_gain = 0.40
+			noise.domain_warp_enabled = true
+			noise.domain_warp_amplitude = 6.0
+			noise.domain_warp_frequency = 0.03
+			bump_strength = 2.2
+			low_val = 0.84
+		"stone":
+			noise.seed = 8231
+			noise.noise_type = FastNoiseLite.TYPE_CELLULAR
+			noise.frequency = 0.065
+			noise.fractal_octaves = 3
+			noise.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+			bump_strength = 3.0
+			low_val = 0.84
+		_:
+			noise.seed = 1973
+			noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+			noise.frequency = 0.045
+			noise.fractal_octaves = 3
+			bump_strength = 1.2
+			low_val = 0.93
+
+	var raw := noise.get_seamless_image(128, 128, false, false)
+	var albedo_img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	var bump_img := Image.create(128, 128, false, Image.FORMAT_RF)
+	for y in 128:
+		for x in 128:
+			var v := raw.get_pixel(x, y).r
+			if kind == "wood":
+				# Subtle wood grain rings & fibrous streaks.
+				v = clampf(0.5 + 0.5 * sin(v * TAU * 3.5 + float(x) * 0.22), 0.0, 1.0)
+				v = lerpf(v, raw.get_pixel(x, y).r, 0.45)
+			var tone := lerpf(low_val, 1.0, v)
+			albedo_img.set_pixel(x, y, Color(tone, tone, tone, 1.0))
+			bump_img.set_pixel(x, y, Color(v, v, v, 1.0))
+	albedo_img.generate_mipmaps()
+	bump_img.bump_map_to_normal_map(bump_strength)
+	bump_img.generate_mipmaps()
+
+	var entry := {
+		"albedo": ImageTexture.create_from_image(albedo_img),
+		"normal": ImageTexture.create_from_image(bump_img),
+	}
+	_surface_cache[kind] = entry
+	return entry
+
+
+static func _apply_surface_grain(mat: StandardMaterial3D, kind: String, scale: Vector3, normal_scale: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var tex := _surface_textures(kind)
+	mat.albedo_texture = tex["albedo"]
+	mat.normal_enabled = true
+	mat.normal_texture = tex["normal"]
+	mat.normal_scale = normal_scale
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = false
+	mat.uv1_scale = scale
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
 static func material(hex: Variant, metallic := 0.0, emission := 0.0) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = hex if hex is Color else Color(str(hex))
-	mat.roughness = 0.84 if metallic == 0.0 else 0.55
+	mat.roughness = 0.84 if metallic == 0.0 else 0.50
 	mat.metallic = metallic
 	if emission > 0.0:
 		mat.emission_enabled = true
 		mat.emission = mat.albedo_color
 		mat.emission_energy_multiplier = emission
+	else:
+		_apply_surface_grain(mat, "paint", Vector3(0.45, 0.45, 0.45), 0.10 if metallic == 0.0 else 0.08)
+	return mat
+
+
+static func wood_material(hex: Variant) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = hex if hex is Color else Color(str(hex))
+	mat.roughness = 0.86
+	mat.metallic = 0.0
+	_apply_surface_grain(mat, "wood", Vector3(0.16, 0.55, 0.55), 0.20)
+	return mat
+
+
+static func stone_material(hex: Variant) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = hex if hex is Color else Color(str(hex))
+	mat.roughness = 0.82
+	mat.metallic = 0.0
+	_apply_surface_grain(mat, "stone", Vector3(0.45, 0.45, 0.45), 0.34)
 	return mat
 
 

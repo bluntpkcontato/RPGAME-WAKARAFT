@@ -6,6 +6,7 @@ extends Node3D
 ## each peer draws translucent earth-green beasts and glides them there.
 
 const Talents = preload("res://scripts/game/talents.gd")
+const GameData = preload("res://scripts/game/game_data.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const SpriteHeroVisual = preload("res://scripts/player/sprite_hero_visual.gd")
@@ -140,7 +141,7 @@ func _step(spirit: Dictionary, owner: Node3D, delta: float) -> void:
 
 func _bite(spirit: Dictionary, owner: Node3D, prey: Node3D, data: Dictionary) -> void:
 	var peer := int(owner.call("peer_id"))
-	var damage := float(data["damage"]) * (1.0 + float(_director.call("talent_stat", peer, "spirit_damage_pct")))
+	var damage := float(data["damage"]) * GameData.role_damage_factor("druid") * (1.0 + float(_director.call("talent_stat", peer, "spirit_damage_pct")))
 	var from: Vector3 = spirit["pos"]
 	var push := prey.global_position - from
 	push.y = 0.0
@@ -239,7 +240,7 @@ func _build_visual(kind: String) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "Spirit"
 	add_child(root)
-	if FileAccess.file_exists(SPIRIT_ATLAS % [kind, kind]):
+	if preload("res://scripts/core/art_flags.gd").SPRITES_2D and FileAccess.file_exists(SPIRIT_ATLAS % [kind, kind]):
 		var sprite: Node3D = SpriteHeroVisual.new()
 		sprite.name = "SpiritSprite"
 		sprite.set("hero", kind)

@@ -58,12 +58,12 @@ func _run() -> void:
 			_check(not _visible_text_has_pair(pick), "%s %s: no pair text visible" % [hero["id"], lang])
 	locale.call("set_language", "pt")
 
-	pick.call("select_hero", "druid")
+	pick.call("select_hero", "ranger")
 	for size: Vector2i in SIZES:
 		root.size = size
 		await _frames(4)
 		_check_bounds(pick, "hero choice %dx%d" % [size.x, size.y])
-		await _shot("heroi_druid_%dx%d" % [size.x, size.y])
+		await _shot("heroi_ranger_%dx%d" % [size.x, size.y])
 	root.size = SIZES[0]
 	await _frames(3)
 
@@ -73,7 +73,7 @@ func _run() -> void:
 	_check(hud.get("_step") == 1, "Back returns to the match setup")
 	hud.call("_on_continue_pressed")
 	await _frames(3)
-	_check(pick.call("selected_hero")["id"] == "druid", "the chosen hero is kept")
+	_check(pick.call("selected_hero")["id"] == "ranger", "the chosen hero is kept")
 
 	(pick.find_child("StartButton", true, false) as Button).pressed.emit()
 	var players: Node = current_scene.get_node("Players")
@@ -86,7 +86,7 @@ func _run() -> void:
 		var player: Node = players.get_child(0)
 		var avatar: Node = player.get("avatar")
 		var sprite: Node = avatar.get_node_or_null("SpriteHero")
-		_check(sprite != null and sprite.get("hero") == "druid", "the druid sprite enters the world")
+		_check(sprite != null and sprite.get("hero") == "sigrid", "the ranger sprite enters the world")
 		await _shot("heroi_em_jogo")
 	locale.call("set_language", start_lang)
 

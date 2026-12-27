@@ -1,8 +1,10 @@
 extends Node3D
 ## The host owns the optional sanctuary encounter and its persistent reward.
 
+const Online := preload("res://scripts/multiplayer/online_state.gd")
 const Focus = preload("res://scripts/world/waystone_focus.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
+const Craft = preload("res://scripts/world/village_craft.gd")
 const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
 const Fx = preload("res://scripts/combat/fx.gd")
 const INLAY = preload("res://shaders/waystone_inlay.gdshader")
@@ -18,8 +20,15 @@ const GUARDIAN_SPAWN := Vector3(0, 0.05, 0.8)
 
 enum Stage { SEALED, READY, FIGHTING, REWARD, RESTORED }
 
-var stage := Stage.SEALED
-var seals := 0
+## No mundo online cada personagem restaura o Marco por conta própria; a Sentinela é uma só.
+const BLANK := {"stage": 0, "seals": 0}
+var _solo := BLANK.duplicate()
+var stage: int:
+	get: return _me()["stage"]
+	set(value): _me()["stage"] = value
+var seals: int:
+	get: return _me()["seals"]
+	set(value): _me()["seals"] = value
 var _director: Node
 var _guardian: Node3D
 var _empty_time := 0.0
@@ -31,14 +40,42 @@ var _light_nodes := {}
 var _braziers: Array[OmniLight3D] = []
 var _relic: Node3D
 var _chest_lid: Node3D
-var _slate := LowPoly.material("#4d5859")
-var _stone := LowPoly.material("#6a7065")
-var _edge := LowPoly.material("#888978")
+var _slate := LowPoly.stone_material("#4d5859")
+var _stone := LowPoly.stone_material("#6a7065")
+var _edge := LowPoly.stone_material("#888978")
 var _moss := LowPoly.material("#536448")
 var _bronze := LowPoly.material("#886445", 0.20)
-var _timber := LowPoly.material("#4e392d")
+var _timber := LowPoly.wood_material("#4e392d")
 var _warm := LowPoly.material("#ffbb65", 0.0, 1.35)
 var _seed := RandomNumberGenerator.new()
+
+
+func _me() -> Dictionary:
+	if not Online.serving:
+		return _solo
+	if _director == null:
+		_director = get_tree().get_first_node_in_group("director")
+	return _director.call("own", "waystone", _solo, BLANK) if _director != null else _solo
+
+
+func _publish(next_stage: int, next_seals: int) -> void:
+	if not Online.serving:
+		_sync_state.rpc(next_stage, next_seals)
+		return
+	stage = next_stage
+	seals = next_seals
+	var who := int(_director.call("actor"))
+	if who in multiplayer.get_peers():
+		_sync_state.rpc_id(who, next_stage, next_seals)
+
+
+## Mundo online: muda a etapa de todos que estão lutando; `near` recebem `won`, os outros voltam ao altar.
+func _end_fight(near: Array) -> void:
+	for peer: int in (_director.get("people") as Dictionary):
+		_director.set("_actor", peer)
+		if stage == Stage.FIGHTING:
+			_publish(Stage.REWARD if peer in near else Stage.READY, seals)
+	_director.set("_actor", 0)
 
 
 func _ready() -> void:
@@ -60,6 +97,17 @@ func reset_state() -> void:
 	_guardian = null
 	_empty_time = 0.0
 	_sync_state(Stage.SEALED, 0)
+
+
+func complete_all() -> void:
+	if is_instance_valid(_guardian):
+		_guardian.queue_free()
+	_guardian = null
+	_empty_time = 0.0
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		_publish(Stage.RESTORED, 3)
+	else:
+		_sync_state(Stage.RESTORED, 3)
 
 
 func snapshot() -> Dictionary:
@@ -143,31 +191,47 @@ func use_focus(focus: Node3D, peer: int) -> void:
 		return
 	if focus_id != "altar":
 		var flags := seals | _seal_bit(focus_id)
-		_sync_state.rpc(Stage.READY if flags == 3 else Stage.SEALED, flags)
+		_publish(Stage.READY if flags == 3 else Stage.SEALED, flags)
 		_fx_rune.rpc(focus.global_position, false)
 		return
 	if stage == Stage.READY:
-		_guardian = _director.call("spawn_waystone_guardian", to_global(GUARDIAN_SPAWN))
+		if not (Online.serving and is_instance_valid(_guardian)):
+			_guardian = _director.call("spawn_waystone_guardian", to_global(GUARDIAN_SPAWN))
 		if _guardian != null:
 			_empty_time = 0.0
-			_sync_state.rpc(Stage.FIGHTING, seals)
+			if Online.serving:
+				for member: int in _director.call("sharers", global_position, 23.0):
+					_director.set("_actor", member)
+					if stage == Stage.READY:
+						_publish(Stage.FIGHTING, seals)
+				_director.set("_actor", 0)
+			else:
+				_publish(Stage.FIGHTING, seals)
 			_fx_rune.rpc(_guardian.global_position, true)
 	elif stage == Stage.REWARD:
-		_sync_state.rpc(Stage.RESTORED, seals)
+		_publish(Stage.RESTORED, seals)
 		_director.call("add_resource", "crystal", REWARD_CRYSTAL, to_global(ALTAR) + Vector3(-0.85, 1.6, 0))
 		_director.call("add_resource", "essence", REWARD_ESSENCE, to_global(ALTAR) + Vector3(0.85, 1.6, 0))
 		_fx_rune.rpc(to_global(ALTAR), true)
 
 
 func guardian_fallen(enemy: Node3D) -> void:
+	if Online.serving:
+		if enemy == _guardian:
+			_guardian = null
+			_end_fight(_director.call("sharers", global_position))
+			_fx_rune.rpc(to_global(ALTAR), true)
+		return
 	if multiplayer.is_server() and stage == Stage.FIGHTING and enemy == _guardian:
 		_guardian = null
-		_sync_state.rpc(Stage.REWARD, seals)
+		_publish(Stage.REWARD, seals)
 		_fx_rune.rpc(to_global(ALTAR), true)
 
 
 func _physics_process(delta: float) -> void:
-	if stage != Stage.FIGHTING or not multiplayer.is_server() or not _running():
+	if not Online.serving and stage != Stage.FIGHTING or not multiplayer.is_server() or not _running():
+		return
+	if Online.serving and not is_instance_valid(_guardian):
 		return
 	for player: Node3D in get_tree().get_nodes_in_group("players"):
 		if player.call("is_alive") and player.global_position.distance_to(global_position) < 23.0:
@@ -178,7 +242,10 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(_guardian):
 			_guardian.queue_free()
 		_guardian = null
-		_sync_state.rpc(Stage.READY, seals)
+		if Online.serving:
+			_end_fight([])
+			return
+		_publish(Stage.READY, seals)
 
 
 func _seal_count() -> int:
@@ -322,18 +389,17 @@ func _build_altar() -> void:
 		LowPoly.limb(dais, _edge, Vector3(side * 1.68, 3.02, 0.30), Vector3(side * 0.76, 3.77, 0.30), 0.34, 0.27, 6)
 	LowPoly.limb(dais, _edge, Vector3(-0.81, 3.73, 0.30), Vector3(0.81, 3.73, 0.30), 0.27, 0.28, 6)
 	var chest := LowPoly.group("OfferingChest", dais, Vector3(0, 0.48, -0.25))
-	LowPoly.box(chest, _timber, Vector3(1.39, 0.45, 0.81), Vector3(0, 0.22, 0))
-	for x: float in [-0.46, 0.46]:
-		LowPoly.box(chest, _bronze, Vector3(0.14, 0.43, 0.83), Vector3(x, 0.24, 0))
-	_chest_lid = LowPoly.group("Lid", chest, Vector3(0, 0.44, 0.36))
-	LowPoly.loft(_chest_lid, _timber, [Vector4(0, 0.72, 0.43, -0.36), Vector4(0.16, 0.68, 0.42, -0.36), Vector4(0.25, 0.58, 0.30, -0.36)], 8, PI / 8)
-	LowPoly.box(_chest_lid, _bronze, Vector3(0.29, 0.32, 0.11), Vector3(0, 0.02, -0.76))
+	chest.rotation.y = PI   # a fechadura olha para o mesmo lado de antes
+	chest.scale = Vector3(1.2, 1.0, 1.1)
+	var Props := preload("res://scripts/world/prop_models.gd")
+	Props.chest(chest)
+	_chest_lid = chest.get_node("ChestModel/Lid")
 	_relic = LowPoly.group("FloatingSeal", dais, Vector3(0, 2.0, 0.17))
 	_add_jewel("altar", _relic, 0.66)
 	for i in 8:
 		var angle := float(i) * TAU / 8.0
 		var p := Vector3(cos(angle) * 0.76, sin(angle) * 0.76, 0)
-		LowPoly.box(_relic, _bronze, Vector3(0.50, 0.09, 0.12), p, Vector3(0, 0, rad_to_deg(angle) + 90.0))
+		Craft.block(_relic, _bronze, Vector3(0.50, 0.09, 0.12), p, Vector3(0, 0, rad_to_deg(angle) + 90.0))
 	_collision(dais.position + Vector3(0, 0.52, 0.22), Vector3(3.6, 1.04, 2.8))
 
 
@@ -393,7 +459,7 @@ func _rear_wall(at: Vector3, side: float) -> void:
 	for row in 5:
 		for i in range(-2, 3 - row / 2):
 			var pos := at + Vector3(float(i) * 1.12 + float(row % 2) * 0.45, 0.21 + float(row) * 0.43, 0.035 * sin(float(i)))
-			LowPoly.box(self, _moss if (i + row) % 4 == 0 else _stone, Vector3(1.08, 0.41, 0.94), pos, Vector3(0, side * 0.5, 0))
+			Craft.block(self, _moss if (i + row) % 4 == 0 else _stone, Vector3(1.08, 0.41, 0.94), pos, Vector3(0, side * 0.5, 0))
 	_collision(at + Vector3(0, 0.75, 0), Vector3(5.0, 1.5, 0.92))
 
 
@@ -403,13 +469,13 @@ func _wall_fragment(at: Vector3, side: float, index: int) -> void:
 	stack.rotation.y = side * 0.18
 	for row in int(ceil(size / 0.37)):
 		var block := Vector3(1.02 - row * 0.07, 0.34, 1.62 - row * 0.12)
-		LowPoly.box(stack, _moss if (index + row) % 3 == 0 else _slate, block, Vector3(0.05 * sin(float(row)), 0.17 + row * 0.37, 0))
+		Craft.block(stack, _moss if (index + row) % 3 == 0 else _slate, block, Vector3(0.05 * sin(float(row)), 0.17 + row * 0.37, 0))
 	_collision(at + Vector3.UP * size * 0.5, Vector3(0.87, size, 1.43))
 
 
 func _engraved_step(at: Vector3, index: int) -> void:
 	var mat := _edge if index % 2 == 0 else _moss
-	LowPoly.box(self, mat, Vector3(1.47, 0.25, 0.71), at + Vector3.UP * 0.12, Vector3(0, float(index - 2) * 5.0, 0))
+	Craft.block(self, mat, Vector3(1.47, 0.25, 0.71), at + Vector3.UP * 0.12, Vector3(0, float(index - 2) * 5.0, 0))
 
 
 func _light(parent_node: Node3D, at: Vector3, color: Color, energy: float, reach: float) -> OmniLight3D:

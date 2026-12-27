@@ -5,7 +5,9 @@ class_name NatureAssets
 ## player-bending / canopy-fade shaders while preserving each surface's palette.
 
 const BASE := "res://assets/third_party/kenney-nature/"
-const TREE_SCALE := 1.35
+## Trees stand about 4-5 heroes tall (8-10 m), so the woods read as real
+## woods from the isometric view instead of shrubs around the hero.
+const TREE_SCALE := 1.85
 const GROUND_FOLIAGE = preload("res://shaders/ground_foliage.gdshader")
 const FOLIAGE_FADE = preload("res://shaders/foliage_fade.gdshader")
 const Stylized = preload("res://scripts/world/stylized_nature.gd")
@@ -25,11 +27,18 @@ func get_mesh(file_name: String, scale_factor := 1.0, mode := "ground", wind := 
 	if _mesh_cache.has(cache_key):
 		return _mesh_cache[cache_key] as ArrayMesh
 	if file_name == "grass_large.glb":
-		var grass := MeadowMesh.build(Color("#304b26"), Color("#79984b"), 0.34 * scale_factor)
+		var grass := MeadowMesh.build(Color("#2f4420"), Color("#6f8638"), 0.34 * scale_factor)
 		grass.surface_set_material(0, _convert_material(null, "ground", wind, bend))
 		(grass.surface_get_material(0) as ShaderMaterial).set_shader_parameter("tint", Color.WHITE)
 		_mesh_cache[cache_key] = grass
 		return grass
+	if file_name.begins_with("flower_"):
+		var tone: String = {"flower_yellowA.glb": "#f3d262", "flower_purpleA.glb": "#b78be0", "flower_redA.glb": "#e2574c"}.get(file_name, "#f4f1e6")
+		var bed: ArrayMesh = preload("res://scripts/world/flower_mesh.gd").clump(Color(tone), 0.21 * scale_factor, 3, 0.083 * scale_factor)
+		bed.surface_set_material(0, _convert_material(null, "ground", wind, bend))
+		(bed.surface_get_material(0) as ShaderMaterial).set_shader_parameter("tint", Color.WHITE)
+		_mesh_cache[cache_key] = bed
+		return bed
 	if Stylized.available():
 		var selected := {
 			"tree_oak.glb": ["CommonTree_1", 1.48],

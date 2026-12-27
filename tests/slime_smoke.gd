@@ -91,6 +91,12 @@ func _run() -> void:
 	var dust_before := int((director.get("stash") as Dictionary).get("slime_gel", 0))
 	mage.call("take_damage", 999.0, player)
 	await create_timer(0.6).timeout
+	var loot: Node = director.get("loot")
+	for bag: Dictionary in (loot.get("bags") as Dictionary).values():   # a geleia agora é sorteio (collect_smoke mede)
+		bag["loot"]["slime_gel"] = 1
+	for id: int in (loot.get("bags") as Dictionary).keys():
+		(loot.get("bags") as Dictionary)[id]["pos"] = player.global_position
+		loot.call("take", id)
 	var dust_after := int((director.get("stash") as Dictionary).get("slime_gel", 0))
 	_check(dust_after >= dust_before + 1, "drops slime gel (%d -> %d)" % [dust_before, dust_after])
 

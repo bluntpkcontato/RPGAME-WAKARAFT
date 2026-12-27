@@ -78,17 +78,35 @@ func _run() -> void:
 	walker.position.x = 0.6
 	walker.reset_physics_interpolation()
 	wake.call("_process", 0.016)
-	check((wake.get("tracks") as Array).any(func(track: Vector4) -> bool: return track.w > 0.5), "Walking leaves a temporary grass wake")
-	wake.call("_process", 1.3)
-	check((wake.get("tracks") as Array).all(func(track: Vector4) -> bool: return track.w == 0.0), "Grass recovers after the character passes")
+	var trodden: Vector3 = walker.position
+	check(not pressed(wake, trodden, 0.5), "Half a stride does not press the grass yet")
+	for i in 3:
+		walker.position.x += 0.1
+		walker.reset_physics_interpolation()
+		wake.call("_process", 0.05)
+	trodden = walker.position
+	wake.call("_process", 0.15)
+	check(pressed(wake, trodden, 0.5), "Walking presses the grass under each step")
+	check(not pressed(wake, trodden + Vector3(0, 0, 1.2), 0.3), "Grass beside the walker stays up (no bubble)")
+	wake.call("_process", 4.0)
+	check(not pressed(wake, trodden, 0.5), "Grass recovers after the character passes")
 	walker.position.x = 80.0
 	walker.reset_physics_interpolation()
 	wake.call("_process", 0.016)
-	check((wake.get("tracks") as Array).all(func(track: Vector4) -> bool: return track.w == 0.0), "Teleports do not flatten a trail across the map")
+	check(not pressed(wake, walker.position, 1.0), "Teleports do not flatten a trail across the map")
 	rig.call("set_target", player, true)
 	walker.queue_free()
 	hud.leave_button.pressed.emit()
 	await frames(3)
+
+func pressed(wake: Node, at: Vector3, radius: float) -> bool:
+	for x in range(-8, 9):
+		for z in range(-8, 9):
+			var spot := Vector3(x, 0, z) * radius / 8.0
+			if spot.length() <= radius and float(wake.call("pressure_at", at + spot)) > 0.35:
+				return true
+	return false
+
 
 func frames(count: int) -> void:
 	for i in count:

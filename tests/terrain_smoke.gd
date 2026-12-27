@@ -63,25 +63,25 @@ func _initialize() -> void:
 	director.set("autosave", false)
 	var spire: Vector2 = WorldTerrain.CLIMB_FORMATIONS[0]["center"]
 	var wall_spot := Vector3(spire.x + 5.5, WorldTerrain.height_at(spire.x + 5.5, spire.y), spire.y)
-	player.global_position = wall_spot + Vector3(2.0, 0.5, 0.0)
-	var steep_err := str(director.call("placement_problem", "workbench", wall_spot, 0.0, player.global_position))
-	_check("inclina" in steep_err.to_lower() or "steep" in steep_err.to_lower(), "Building rejected on steep cliff face (%s)" % steep_err)
-
+	player.global_position = wall_spot + Vector3(2.0, 0.0, 0.0)
 	var stash: Dictionary = director.get("stash")
 	stash["wood"] = int(stash.get("wood", 0)) + 20
 	stash["stone"] = int(stash.get("stone", 0)) + 20
+	var steep_err := str(director.call("campfire_problem", wall_spot, player.global_position))
+	_check("inclina" in steep_err.to_lower() or "steep" in steep_err.to_lower(), "Campfire rejected on steep cliff face (%s)" % steep_err)
+
 	var plateau_spot := WorldTerrain.snap(Vector3(101.0, 0.0, -90.0))
 	player.global_position = plateau_spot + Vector3(0.0, 0.1, 2.0)
 	await _frames(4)
-	var ok_err := str(director.call("placement_problem", "workbench", plateau_spot, 0.0, player.global_position))
-	_check(ok_err.is_empty(), "Building allowed on flat Lookout plateau (got: '%s')" % ok_err)
-	director.rpc_id(1, "request_place", "workbench", plateau_spot, 0.0)
+	var ok_err := str(director.call("campfire_problem", plateau_spot, player.global_position))
+	_check(ok_err.is_empty(), "Campfire allowed on flat Lookout plateau (got: '%s')" % ok_err)
+	director.rpc_id(1, "request_campfire", plateau_spot)
 	await _frames(4)
 	var built_pos := Vector3.ZERO
 	for id: String in director.get("structures"):
-		if director.get("structures")[id].get("kind") == "workbench":
+		if director.get("structures")[id].get("kind") == "campfire":
 			built_pos = director.get("structures")[id]["pos"]
-	_check(absf(built_pos.y - WorldTerrain.LOOKOUT_H) < 0.25, "Workbench built on Lookout plateau snaps to %.1f m (got %.2f)" % [WorldTerrain.LOOKOUT_H, built_pos.y])
+	_check(absf(built_pos.y - WorldTerrain.LOOKOUT_H) < 0.25, "Campfire lit on Lookout plateau snaps to %.1f m (got %.2f)" % [WorldTerrain.LOOKOUT_H, built_pos.y])
 
 	hud.leave_button.pressed.emit()
 	await _frames(2)

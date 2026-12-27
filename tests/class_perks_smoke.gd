@@ -23,12 +23,17 @@ func _run() -> void:
 		_expect(not str(GameData.class_perks(class_id).get("perk", "")).is_empty(), "%s has a bonus outside combat" % class_id)
 	# Player abilities never use the enemies' violet/red (design section 5).
 	for kind: String in ["blink", "spell_hit", "shield_dash", "rally", "ranger_roll", "ranger_mark", "smoke", "leaf_roll", "roots", "bear"]:
-		_expect(PixelFx.RECIPES.has(kind), "Effect %s exists" % kind)
-		for hex: String in PixelFx.RECIPES.get(kind, {}).get("colors", []):
+		_expect(PixelFx.has_kind(kind), "Effect %s exists" % kind)
+	var colors := RegEx.create_from_string("#[0-9a-fA-F]{6}")
+	for fx: String in ["ice_blink", "fire_blink", "volt_blink", "ice_hit", "fire_hit", "volt_hit", "ice_burst", "fire_burst", "volt_burst", "gold_slam"]:
+		var text := FileAccess.get_file_as_string("res://vfx/%s.vfx.json" % fx)
+		_expect(not text.is_empty(), "Effect file %s exists" % fx)
+		for found: RegExMatch in colors.search_all(text):
+			var hex := found.get_string()
 			var color := Color(hex)
 			var violet := color.b > 0.7 and color.r > 0.55 and color.g < 0.6
 			var red := color.r > 0.8 and color.g < 0.4 and color.b < 0.4
-			_expect(not violet and not red, "%s avoids enemy colours (%s)" % [kind, hex])
+			_expect(not violet and not red, "%s avoids enemy colours (%s)" % [fx, hex])
 
 	change_scene_to_file("res://scenes/world/main.tscn")
 	await scene_changed
@@ -36,23 +41,25 @@ func _run() -> void:
 	var hud: Variant = current_scene.get_node("Interface/MultiplayerHud")
 	var info := hud.character_creator.get("_info") as Label
 	_select(hud, "guardian")
-	_expect(info != null and info.text.contains("Constrói 35%"), "The lobby shows the class bonus")
+	_expect(info != null and info.text.contains("cura 50% mais"), "The lobby shows the class bonus")
 
 	# Arcanist: +1 essence on own kills; rift sense on the minimap.
 	var player := await _host(director, "arcanist")
 	var minimap: Variant = Minimap.new()
 	root.add_child(minimap)
 	_expect(minimap.call("_local_perks").get("rift_sense", false), "The arcanist senses rifts")
+	director.set("daily_omen", {})   # um presságio sorteado pode dar +1 essência e falsear a conta
 	var essence_before := int(director.get("stash").get("essence", 0))
 	var wolf := await _wolf(director, player)
 	if wolf != null:
 		director.call("_hit_enemy", wolf, 99999.0, player, Vector3.ZERO)
 		await _frames(3)
 		var base := int(GameData.ENEMIES["wolf"].get("essence", 1))
-		_expect(int(director.get("stash").get("essence", 0)) - essence_before == base + 1, "Arcanist kill: +1 essence")
+		_collect(director)
+		_expect(int(director.get("stash").get("essence", 0)) - essence_before == base + 1, "Arcanist kill: +1 essence (got %d, base %d)" % [int(director.get("stash").get("essence", 0)) - essence_before, base])
 	await _leave()
 
-	# Ranger: +2 hide from own wolf kills; tracks nearby enemies.
+	# Ranger: +1 hide from own wolf kills; tracks nearby enemies.
 	player = await _host(director, "ranger")
 	var hide_before := int(director.get("stash").get("hide", 0))
 	wolf = await _wolf(director, player)
@@ -60,10 +67,11 @@ func _run() -> void:
 		_expect(minimap.call("_tracked", wolf), "The ranger tracks a wolf close by")
 		director.call("_hit_enemy", wolf, 99999.0, player, Vector3.ZERO)
 		await _frames(3)
-		_expect(int(director.get("stash").get("hide", 0)) - hide_before >= 6, "Ranger wolf kill: at least 6 hide (got %d)" % (int(director.get("stash").get("hide", 0)) - hide_before))
+		_collect(director)
+		_expect(int(director.get("stash").get("hide", 0)) - hide_before >= 2, "Ranger wolf kill: at least 2 hide (got %d)" % (int(director.get("stash").get("hide", 0)) - hide_before))
 	await _leave()
 
-	# Druid: more fruit per bush, fruit feeds more and heals.
+	# Druid: more fruit per bush.
 	player = await _host(director, "druid")
 	var survival := director.get_node("Survival")
 	var bush: Node3D = null
@@ -75,28 +83,18 @@ func _run() -> void:
 	if bush != null:
 		player.global_position = bush.global_position + Vector3(0.9, 0, 0)
 		await _frames(2)
+		var fruit_before := int(director.get("stash").get("fruit", 0))
 		bush.rpc_id(1, "request_harvest")
 		await _frames(2)
-		var dropped := 0
-		for id: int in survival.get("_drops"):
-			dropped += int(survival.get("_drops")[id]["count"])
-		_expect(dropped == 0 or dropped == 4, "Druid picks 4 fruit (%d on the ground)" % dropped)
-		await _frames(10)
-	var status: Dictionary = survival.get("_characters")[1]
-	status["fruit"] = 2
-	status["hunger"] = 40.0
-	player.set("health", 50.0)
-	survival.rpc_id(1, "request_eat")
-	await _frames(3)
-	_expect(is_equal_approx(float(status["hunger"]), 40.0 + GameData.FRUIT_HUNGER * 1.5), "Druid fruit feeds 50% more")
-	_expect(float(player.get("health")) >= 58.0, "Druid fruit heals")
+		var picked := int(director.get("stash").get("fruit", 0)) - fruit_before
+		_expect(picked == 3, "Druid picks 3 fruit (%d)" % picked)
 	await _leave()
 
 	minimap.queue_free()
 	await _capture_effects(director)
 
-	# Guardian: faster building and repairs (perks read by the player controller).
-	_expect(float(GameData.class_perks("guardian")["build_speed"]) > 1.0 and float(GameData.class_perks("guardian")["repair_speed"]) > 1.0, "Guardian builds and repairs faster")
+	# Guardian: a better campfire for everyone around it.
+	_expect(float(GameData.class_perks("guardian")["fire_mult"]) > 1.0, "Guardian campfires heal more")
 
 
 ## With a window and a folder after --, saves ability_fx.png: every new look
@@ -150,6 +148,15 @@ func _wolf(director: Node, player: Node3D) -> Node3D:
 	var wolf: Node3D = director.call("get_enemies")[0]
 	wolf.global_position = player.global_position + Vector3(0, 0, -4.0)
 	return wolf
+
+
+## O saque fica na sacolinha até alguém pegar.
+func _collect(director: Node) -> void:
+	var loot: Node = director.get("loot")
+	var player: Node3D = get_first_node_in_group("players")
+	for id: int in (loot.get("bags") as Dictionary).keys():
+		(loot.get("bags") as Dictionary)[id]["pos"] = player.global_position
+		loot.call("take", id)
 
 
 func _leave() -> void:

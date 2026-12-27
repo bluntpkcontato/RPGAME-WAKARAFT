@@ -61,33 +61,61 @@ func _run() -> void:
 	_player.set("mouse_look", true)
 	var looks := {}
 	for side: Array in [[220.0, 6, "move_left"], [-220.0, 2, "move_right"]]:
-		root.warp_mouse(here + Vector2(float(side[0]), 0))
+		# The hidden aiming cursor follows the real OS cursor, so warp it there
+		# (moving the real mouse during this check spoils it) and also feed the
+		# viewport the same spot so mouse look switches on right away.
+		var spot := here + Vector2(float(side[0]), 0)
+		root.warp_mouse(spot)
+		var motion := InputEventMouseMotion.new()
+		motion.position = spot
+		motion.global_position = spot
+		root.push_input(motion)
 		Input.action_press(side[2])
-		await create_timer(0.35).timeout
+		for f in 24:
+			_player.set("mouse_look", true)
+			await process_frame
+		await create_timer(0.2).timeout
 		looks[side[1]] = sprite.frame % 8
 		Input.action_release(side[2])
 	await create_timer(0.3).timeout
 	_check(looks[6] == 6 and looks[2] == 2, "hero faces the mouse cursor while walking away from it (%s)" % str(looks))
 	_player.set("mouse_look", false)
+	# Top-down aiming (hidden confined cursor) turns the hero to the cursor every
+	# frame; free the mouse so the checks below can set the facing by hand.
+	var rig := current_scene.get_tree().get_first_node_in_group("game_camera")
+	if rig != null:
+		rig.set("capture_mouse_topdown", false)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# Any real mouse motion turns mouse look back on (and walking away from the
+	# cursor is a slow backpedal that never reaches run speed): keep it off on
+	# every physics tick for the rest of the capture.
+	physics_frame.connect(func() -> void:
+		if is_instance_valid(_player):
+			_player.set("mouse_look", false))
+	await create_timer(0.1).timeout
 
 	# 8 facings: rotate the hero, the sprite must pick 8 different columns.
 	var visual_root: Node3D = _player.get("visual_root")
 	var frames := {}
 	for i in 8:
-		_player.set("mouse_look", false)  # late mouse events from warp_mouse re-enable it
-		visual_root.rotation.y = i * TAU / 8.0
-		await create_timer(0.15).timeout
-		frames[sprite.frame] = true
+		# Late mouse events from warp_mouse re-enable mouse look and turn the
+		# hero back to the cursor: hold the facing for a few frames.
+		for f in 8:
+			_player.set("mouse_look", false)
+			visual_root.rotation.y = i * TAU / 8.0
+			await process_frame
+		frames[sprite.frame % 8] = true
 		await _shot(_hero + "_dir_%d" % i, true)
 	_check(frames.size() == 8, "8 facings use 8 sprite columns (%d)" % frames.size())
 
 	# Facing toward the camera must use column 0 (S).
 	var toward := _cam.global_basis.z
 	toward.y = 0.0
-	_player.set("mouse_look", false)
-	visual_root.rotation.y = atan2(-toward.x, -toward.z)
-	await create_timer(0.15).timeout
-	_check(sprite.frame == 0, "facing the camera uses the front (S) column")
+	for f in 8:
+		_player.set("mouse_look", false)
+		visual_root.rotation.y = atan2(-toward.x, -toward.z)
+		await process_frame
+	_check(sprite.frame % 8 == 0, "facing the camera uses the front (S) column")
 	await _shot(_hero + "_parada", false)
 	var feet := _cam.unproject_position(_player.global_position)
 	var drawn := _cam.unproject_position(sprite.global_position)
@@ -97,20 +125,24 @@ func _run() -> void:
 	Input.action_press("move_right")
 	await create_timer(0.4).timeout
 	var rows := {}
+	var run_frames := 0
 	var strip: Array[Image] = []
 	for i in 12:
 		await create_timer(1.0 / 18.0).timeout
-		rows[int(sprite.frame / sprite.hframes)] = true
+		# Only run-sheet frames count: below run speed the 5-frame walk shows.
+		if sprite.texture.resource_path.ends_with("_run.png"):
+			rows[int(sprite.frame / sprite.hframes)] = true
+			run_frames = sprite.vframes
 		if i % 2 == 0:
 			await RenderingServer.frame_post_draw
 			var img := root.get_viewport().get_texture().get_image()
 			var p := _cam.unproject_position(_player.global_position + Vector3(0, 0.9, 0))
 			strip.append(img.get_region(Rect2i(int(p.x) - 50, int(p.y) - 60, 100, 110)))
 	Input.action_release("move_right")
-	if sprite.vframes > 1:
-		_check(rows.size() == sprite.vframes, "run cycles through %d run frames (%d seen)" % [sprite.vframes, rows.size()])
+	if run_frames > 1:
+		_check(rows.size() == run_frames, "run cycles through %d run frames (%d seen)" % [run_frames, rows.size()])
 	else:
-		_check(sprite.texture != null, "single run key alternates with walk (no run cycle yet)")
+		_check(not rows.is_empty(), "single run key alternates with walk (no run cycle yet)")
 	var sheet := Image.create(100 * strip.size(), 110, false, strip[0].get_format())
 	for i in strip.size():
 		sheet.blit_rect(strip[i], Rect2i(0, 0, 100, 110), Vector2i(i * 100, 0))
@@ -130,13 +162,14 @@ func _run() -> void:
 	await create_timer(0.6).timeout
 	# Work poses: building uses the build sheet; mining and chopping the pickaxe
 	# sheet when the hero has one (else the build crouch).
-	var has_mine := ResourceLoader.exists("res://assets/characters/sprites/%s/%s_mine.png" % [_hero, _hero])
-	var has_chop := ResourceLoader.exists("res://assets/characters/sprites/%s/%s_chop.png" % [_hero, _hero])
+	var family := "res://assets/characters/sprites/%s/%s" % [_hero, "painted/" if sprite_hero.get("_painted") else ""]
+	var has_mine := ResourceLoader.exists(family + _hero + "_mine.png")
+	var has_chop := ResourceLoader.exists(family + _hero + "_chop.png")
 	var chop_sheet := "chop" if has_chop else ("mine" if has_mine else "build")
 	for work: Array in [["build", "build", "construcao"], ["mine", "mine" if has_mine else "build", "mineracao"], ["chop", chop_sheet, "corte"]]:
 		avatar.play_action(work[0], 0, 0.6)
 		await create_timer(0.1).timeout
-		_check(sprite.texture.resource_path.ends_with("%s_%s.png" % [_hero, work[1]]), "%s uses the %s sheet" % [work[0], work[1]])
+		_check(sprite.texture.resource_path.ends_with("%s_%s.png" % [_hero, work[1]]), "%s uses the %s sheet (%s)" % [work[0], work[1], sprite.texture.resource_path.get_file()])
 		await _shot("%s_%s" % [_hero, work[2]], true)
 		await create_timer(0.6).timeout
 

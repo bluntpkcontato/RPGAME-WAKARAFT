@@ -1,0 +1,264 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "death",
+ "space": "3d",
+ "duration": 1.0,
+ "layers": [
+  {
+   "id": "flash",
+   "type": "sprite",
+   "role": "flash",
+   "life": 0.09,
+   "position": [
+    0,
+    0.0,
+    0
+   ],
+   "size": {
+    "curve": [
+     [
+      0,
+      0.65
+     ],
+     [
+      0.35,
+      1.3
+     ],
+     [
+      1,
+      0.325
+     ]
+    ]
+   },
+   "material": {
+    "nodes": [
+     {
+      "id": "s",
+      "op": "shape",
+      "shape": "star",
+      "points": 6,
+      "radius": 0.95,
+      "thickness": 0.24,
+      "softness": 0.02
+     }
+    ],
+    "color": "#e8d8ff",
+    "alpha": "s",
+    "emission": 2.0,
+    "blend": "mix"
+   }
+  },
+  {
+   "id": "ash",
+   "type": "burst",
+   "role": "core",
+   "count": 11,
+   "mesh": "puff",
+   "size": [
+    0.3,
+    0.62
+   ],
+   "speed": [
+    1.2,
+    3.2
+   ],
+   "lifetime": [
+    0.4,
+    0.8
+   ],
+   "color": [
+    [
+     0,
+     "#cbb0f0"
+    ],
+    [
+     0.25,
+     "#6c4e90"
+    ],
+    [
+     1,
+     "#2e2438"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.0,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     0.35
+    ],
+    [
+     0.18,
+     1
+    ],
+    [
+     0.6,
+     0.82
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 14,
+   "life": 0.0,
+   "drag": 3.6,
+   "gravity": 1.2
+  },
+  {
+   "id": "bits",
+   "type": "burst",
+   "role": "core",
+   "count": 9,
+   "mesh": "chip",
+   "size": [
+    0.12,
+    0.26
+   ],
+   "speed": [
+    2.4,
+    5.0
+   ],
+   "lifetime": [
+    0.4,
+    0.75
+   ],
+   "color": [
+    [
+     0,
+     "#d8b8ff"
+    ],
+    [
+     1,
+     "#5c3c88"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.05,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    200,
+    700
+   ],
+   "seed": 13,
+   "life": 0.0,
+   "spread": 0.6,
+   "gravity": -9
+  },
+  {
+   "id": "soul",
+   "type": "burst",
+   "role": "core",
+   "count": 6,
+   "mesh": "drop",
+   "size": [
+    0.14,
+    0.26
+   ],
+   "speed": [
+    1.0,
+    2.4
+   ],
+   "lifetime": [
+    0.6,
+    1.0
+   ],
+   "color": [
+    [
+     0,
+     "#ffffff"
+    ],
+    [
+     0.4,
+     "#dcc0ff"
+    ],
+    [
+     1,
+     "#9868e0"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.8,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "velocity",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 10,
+   "life": 0.0,
+   "spread": 0.12,
+   "emit_shape": "sphere",
+   "emit_size": [
+    0.3,
+    0,
+    0
+   ]
+  }
+ ]
+}

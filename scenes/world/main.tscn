@@ -11,25 +11,71 @@
 [ext_resource type="Script" path="res://scripts/world/frontier.gd" id="9_frontier"]
 [ext_resource type="Script" path="res://scripts/game/survival.gd" id="10_survival"]
 
+[ext_resource type="Shader" path="res://shaders/post_look.gdshader" id="11_post"]
+
+[sub_resource type="ShaderMaterial" id="Material_post"]
+shader = ExtResource("11_post")
+
 [sub_resource type="Environment" id="Environment_main"]
-background_mode = 1
-background_color = Color(0.31, 0.43, 0.39, 1)
-ambient_light_source = 2
-ambient_light_color = Color(0.69, 0.77, 0.72, 1)
-ambient_light_energy = 0.85
-tonemap_mode = 2
-tonemap_white = 1.9
+background_mode = 2
+background_color = Color(0.18, 0.28, 0.34, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.48, 0.62, 0.70, 1)
+ambient_light_sky_contribution = 0.72
+ambient_light_energy = 0.48
+reflected_light_source = 2
+tonemap_mode = 4
+tonemap_exposure = 1.04
+tonemap_white = 2.2
+ssao_enabled = true
+ssao_radius = 1.35
+ssao_intensity = 2.15
+ssao_power = 1.65
+ssao_detail = 0.65
+ssao_horizon = 0.08
+ssao_sharpness = 0.92
+ssao_light_affect = 0.18
+ssil_enabled = true
+ssil_radius = 4.5
+ssil_intensity = 0.95
+ssil_sharpness = 0.95
+ssil_normal_rejection = 0.85
 glow_enabled = true
-glow_intensity = 0.55
-glow_bloom = 0.04
-glow_hdr_threshold = 1.1
+glow_normalized = true
+glow_levels/1 = 0.0
+glow_levels/2 = 0.55
+glow_levels/3 = 1.0
+glow_levels/4 = 0.75
+glow_levels/5 = 0.35
+glow_intensity = 0.42
+glow_strength = 0.95
+glow_bloom = 0.0
+glow_blend_mode = 1
+glow_hdr_threshold = 1.35
+glow_hdr_scale = 2.0
 fog_enabled = true
-fog_light_color = Color(0.6, 0.7, 0.66, 1)
-fog_density = 0.005
-fog_sky_affect = 0.0
+fog_light_color = Color(0.55, 0.67, 0.68, 1)
+fog_light_energy = 0.95
+fog_sun_scatter = 0.25
+fog_density = 0.0007
+fog_aerial_perspective = 0.25
+fog_sky_affect = 0.18
+fog_height = 1.8
+fog_height_density = 0.02
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0022
+volumetric_fog_albedo = Color(0.88, 0.92, 0.94, 1)
+volumetric_fog_emission = Color(0.04, 0.06, 0.07, 1)
+volumetric_fog_emission_energy = 0.16
+volumetric_fog_gi_inject = 0.95
+volumetric_fog_anisotropy = 0.62
+volumetric_fog_length = 72.0
+volumetric_fog_detail_spread = 1.6
+volumetric_fog_ambient_inject = 0.25
 adjustment_enabled = true
+adjustment_brightness = 1.03
+adjustment_contrast = 1.07
 adjustment_saturation = 1.14
-adjustment_contrast = 1.04
 
 [sub_resource type="ShaderMaterial" id="Material_ground"]
 shader = ExtResource("8_ground")
@@ -41,12 +87,6 @@ size = Vector3(424, 0.2, 324)
 [sub_resource type="BoxShape3D" id="BoxShape_ground"]
 size = Vector3(400, 0.2, 300)
 
-[sub_resource type="BoxShape3D" id="BoxShape_wall_ns"]
-size = Vector3(402, 5, 1)
-
-[sub_resource type="BoxShape3D" id="BoxShape_wall_ew"]
-size = Vector3(1, 5, 300)
-
 [node name="Main" type="Node3D"]
 script = ExtResource("1_world")
 
@@ -55,12 +95,17 @@ environment = SubResource("Environment_main")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-47, -30, 0)
-light_color = Color(1, 0.91, 0.74, 1)
-light_energy = 1.0
+light_color = Color(1, 0.92, 0.78, 1)
+light_energy = 1.4
+light_volumetric_fog_energy = 1.25
 shadow_enabled = true
-shadow_opacity = 0.73
-shadow_blur = 1.85
-directional_shadow_max_distance = 57.0
+shadow_bias = 0.04
+shadow_normal_bias = 1.35
+shadow_opacity = 0.90
+shadow_blur = 1.65
+directional_shadow_mode = 0
+directional_shadow_fade_start = 0.9
+directional_shadow_max_distance = 52.0
 
 [node name="Ground" type="StaticBody3D" parent="."]
 collision_layer = 1
@@ -73,44 +118,6 @@ mesh = SubResource("BoxMesh_ground")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Ground"]
 position = Vector3(-40, -0.1, 0)
 shape = SubResource("BoxShape_ground")
-
-[node name="WorldBounds" type="Node3D" parent="."]
-
-[node name="WallNorth" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(-40, 0, -150.5)
-collision_layer = 1
-collision_mask = 1
-
-[node name="Collision" type="CollisionShape3D" parent="WorldBounds/WallNorth"]
-position = Vector3(0, 1.2, 0)
-shape = SubResource("BoxShape_wall_ns")
-
-[node name="WallSouth" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(-40, 0, 150.5)
-collision_layer = 1
-collision_mask = 1
-
-[node name="Collision" type="CollisionShape3D" parent="WorldBounds/WallSouth"]
-position = Vector3(0, 1.2, 0)
-shape = SubResource("BoxShape_wall_ns")
-
-[node name="WallEast" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(160.5, 0, 0)
-collision_layer = 1
-collision_mask = 1
-
-[node name="Collision" type="CollisionShape3D" parent="WorldBounds/WallEast"]
-position = Vector3(0, 1.2, 0)
-shape = SubResource("BoxShape_wall_ew")
-
-[node name="WallWest" type="StaticBody3D" parent="WorldBounds"]
-position = Vector3(-240.5, 0, 0)
-collision_layer = 1
-collision_mask = 1
-
-[node name="Collision" type="CollisionShape3D" parent="WorldBounds/WallWest"]
-position = Vector3(0, 1.2, 0)
-shape = SubResource("BoxShape_wall_ew")
 
 [node name="StarterClearing" parent="." instance=ExtResource("4_clearing")]
 
@@ -157,8 +164,8 @@ spawn_path = NodePath("../Players")
 
 [node name="CameraRig" type="Node3D" parent="."]
 script = ExtResource("2_camera")
-bounds_min = Vector2(-237, -147)
-bounds_max = Vector2(157, 147)
+bounds_min = Vector2(-237, -205)
+bounds_max = Vector2(157, 1500)
 
 [node name="Camera3D" type="Camera3D" parent="CameraRig"]
 current = true
@@ -166,6 +173,18 @@ projection = 1
 size = 14.0
 near = 0.2
 far = 205.0
+
+[node name="PostFx" type="CanvasLayer" parent="."]
+layer = 0
+
+[node name="Look" type="ColorRect" parent="PostFx"]
+material = SubResource("Material_post")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
 
 [node name="Interface" type="CanvasLayer" parent="."]
 

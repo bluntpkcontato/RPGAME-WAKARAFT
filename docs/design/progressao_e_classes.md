@@ -21,6 +21,7 @@ Sem energia, tudo que espera é uma recarga, com a mesma linguagem visual em qua
 - **Ataque básico:** sem recarga, só o ritmo do combo.
 - **Esquiva:** **2 cargas** que voltam uma por vez (2,0–2,6 s cada, por classe; `charges`/`recharge` em `GameData.CLASSES`). ✅ Implementado: os losangos sob o ícone mostram as cargas e a próxima enchendo.
 - **Especial de classe e poderes da árvore:** recarga própria de cada um.
+- ✅ **Poderes à escolha:** dez por classe (cinco do estilo e cinco que servem a qualquer estilo dela, abertos nos níveis 2, 5, 8, 12 e 16); a barra leva cinco. Lista em `docs/VFX.md`.
 - **Mundo:** recurso renasce, fabricação demora X s, comida dura X min. Mostrado no objeto ou no menu, nunca fixo no HUD.
 
 Visual padrão: o ícone escurece e clareia em sentido horário, com número quando falta mais de 1 s, e dá um brilho curto quando fica pronto.
@@ -80,6 +81,19 @@ As raças continuam dando o tempero (Orc mais madeira, Anão mais pedra e vida, 
 - ✅ Implementado: cada esquiva deixa o rastro da classe (faíscas douradas do escudo, riscos verde-claros do rolamento, folhas e terra do Druida, cristais de gelo do lampejo). Efeitos novos em `scripts/combat/pixel_fx.gd`: Grito de Guerra (dourado subindo nos aliados), Fumaça do Assassino, disparo e armadilha do Patrulheiro, raízes do Druida (Bosque, Raízes Protetoras e Raízes Presas) e a explosão de pelos da forma de urso. O círculo do bosque é verde-terra e o do Passo Glacial é azul-gelo. O teste `tests/class_perks_smoke.gd` falha se um efeito de jogador usar vermelho ou violeta; a captura fica em `docs/art/ability_fx.png`.
 
 **Bônus fora do combate** (`GameData.CLASS_PERKS`, aparecem no lobby): Guardião constrói 35% e repara 40% mais rápido; Arcanista ganha +1 essência nos próprios abates e vê no minimapa, de dia, onde as fendas vão abrir; Patrulheiro tira +2 pele dos lobos que abate e vê um anel de rastro nos inimigos a até 30 m; Druida colhe +1 fruta por arbusto, e as frutas alimentam 50% mais e curam 8. Ficam para depois: encantar itens, fabricar flechas e armadilhas, plantio e domar animais.
+
+## 5.1 Passiva de combate (24/12/2026)
+
+Uma por classe, igual em todos os estilos, desde o nível 1 e sem gastar ponto. Regras em `scripts/game/passives.gd`, medalhão ao lado da vida em `scripts/ui/passive_badge.gd`.
+
+| Classe | Passiva | Regra |
+|---|---|---|
+| Guardião | Troco | 5 golpes levados ou defendidos: o golpe final do combo ganha +16 de dano e cura 6% da vida |
+| Arcanista | Eco Arcano | depois de 3 poderes (o Q conta), o próximo não gasta mana e causa +20% |
+| Patrulheiro | Passo do Caçador | matar ou estourar marcas devolve uma esquiva e dá +15% de corrida por 3 s; descansa 4 s |
+| Druida | Seiva Guardada | golpes em forma de bicho guardam até 10 de seiva; ao voltar a humano, cura 3 por ponto em 6 m |
+
+Equilíbrio medido por simulação (`tests/passives_balance_smoke.gd`), ainda sem partida jogada: nenhuma passa de 12% de dano a mais, nem de 10% no nível 5.
 
 ## 6. Interface (design system)
 

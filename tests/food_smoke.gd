@@ -29,7 +29,7 @@ func _initialize() -> void:
 	rig.set("capture_mouse_topdown", false)
 	var stash: Dictionary = director.get("stash")
 
-	# Rod: crafted at a workbench like other gear (here granted directly).
+	# Rod: crafted at the smith like other gear (here granted directly).
 	_check(GameData.RECIPES.has("fishing_rod") and GameData.RECIPES["fishing_rod"]["cost"].has("fiber"), "the fishing rod is a recipe")
 	var spot := current_scene.get_node_or_null("Frontier/Fishing_02") as Node3D
 	_check(spot != null and current_scene.get_tree().get_nodes_in_group("fishing_spots").size() >= 9, "fishing spots line the river and pond")
@@ -65,23 +65,17 @@ func _initialize() -> void:
 	if spit != null:
 		_teleport(player, spit.global_position + Vector3(0, 0.05, 1.4))
 		await _frames(6)
-		_check(bool(director.call("near_craft_station", player.global_position, "cooking")), "the spit is a cooking station")
+		_check(bool(director.call("near_craft_station", player.global_position, "alchemy")), "the camp cauldron brews potions")
 		stash["raw_fish"] = 2
-		stash["wood"] = 6
-		director.rpc_id(1, "request_craft", "grilled_fish")
+		stash["goblin_ear"] = 6
+		stash["troll_goo"] = 6
+		stash["essence"] = 6
+		_check(str(director.call("craft_problem", 1, "defense_potion", player.global_position)).is_empty(), "fish goes into the defense potion")
+		var fish := int(stash["raw_fish"])
+		director.rpc_id(1, "request_craft", "defense_potion")
 		await _frames(3)
-		_check(int(stash.get("grilled_fish", 0)) == 1 and int(stash["raw_fish"]) == 1, "raw fish becomes grilled fish")
+		_check(int(stash["raw_fish"]) < fish, "brewing spends the fish")
 		await _picture("spit")
-
-	# Eating picks the best fit.
-	var me: Dictionary = (survival.get("_characters") as Dictionary)[1]
-	me["hunger"] = 40.0
-	me["fruit"] = 0
-	player.set("health", float(player.get("max_health")) - 30.0)
-	_check(str(survival.call("best_food", 1, 30.0)) == "grilled_fish", "a hungry, hurt hero eats the grilled fish first")
-	survival.rpc_id(1, "request_eat")
-	await _frames(3)
-	_check(is_equal_approx(float(me["hunger"]), 88.0) and int(stash["grilled_fish"]) == 0, "grilled fish fills 48 hunger")
 
 	# Foraging.
 	for pair: Array in [["Mushrooms_00", "mushroom"], ["Beehive_00", "honey"]]:
@@ -97,34 +91,6 @@ func _initialize() -> void:
 		node.rpc_id(1, "request_harvest")
 		await _frames(3)
 		_check(int(stash.get(pair[1], 0)) > before, "%s can be gathered" % pair[1])
-	# Gathered food shows in the backpack (Tab) and is eaten from there.
-	var game_hud: Control = current_scene.find_child("GameHud", true, false)
-	var bag: Control = game_hud.get_node_or_null("Inventory") if game_hud != null else null
-	_check(bag != null, "the backpack panel exists")
-	if bag != null:
-		stash["honey"] = 3
-		stash["mushroom"] = 0
-		me["hunger"] = 50.0
-		bag.call("open_for", player, director)
-		await _frames(3)
-		var slots: Array = (bag.get("_grid") as GridContainer).get_children().filter(func(c: Node) -> bool: return not c.is_queued_for_deletion())
-		var honey_slot: Button = null
-		for slot: Button in slots:
-			if slot.tooltip_text.to_lower().contains("mel"):
-				honey_slot = slot
-		_check(honey_slot != null, "honey is listed in the backpack")
-		_check(not slots.any(func(s: Button) -> bool: return s.tooltip_text.to_lower().contains("cogumelo")), "food with zero count is not listed")
-		if honey_slot != null:
-			honey_slot.pressed.emit()
-			await _frames(2)
-			_check(str(bag.get("_detail_name").text).to_lower().contains("mel") and str(bag.get("_detail_desc").text).contains("Vida +18"), "the honey detail shows hunger and health it restores")
-			player.set("health", float(player.get("max_health")) - 30.0)
-			var hp_before := float(player.get("health"))
-			(bag.get("_detail_action") as Button).pressed.emit()
-			await _frames(4)
-			_check(int(stash["honey"]) == 2 and is_equal_approx(float(me["hunger"]), 72.0), "eating honey from the backpack spends one and fills 22 hunger")
-			_check(float(player.get("health")) > hp_before, "honey heals the hero")
-		bag.call("close_inventory")
 	# A full stash says what did not fit instead of silently dropping it.
 	stash["honey"] = int(director.call("stash_cap"))
 	var honey_full := int(stash["honey"])
@@ -143,6 +109,7 @@ func _initialize() -> void:
 	await _frames(4)
 	_check(float(player.get("health")) < hp_poisoned - 2.0, "venom ticks hurt (%d -> %d)" % [hp_poisoned, float(player.get("health"))])
 	_check(GameData.RECIPES.has("antidote") and GameData.RECIPES["antidote"]["cost"].has("mushroom"), "the antidote is brewed from mushrooms and honey")
+	var me: Dictionary = (survival.get("_characters") as Dictionary)[1]
 	me["antidote"] = 1
 	me["bandage"] = 1
 	_check(str(survival.call("aid_choice", 1, true)) == "antidote", "Z picks the antidote while poisoned")

@@ -14,6 +14,7 @@ const PALETTE_SHADER = preload("res://shaders/character_palette.gdshader")
 const Catalog = preload("res://scripts/player/character_catalog.gd")
 const Assets = preload("res://scripts/player/character_assets.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
+const HeadLift = preload("res://scripts/player/head_lift.gd")
 
 const COMBO := [
 	"1H_Melee_Attack_Slice_Horizontal",
@@ -107,6 +108,7 @@ var player: AnimationPlayer
 var tree: AnimationTree
 var playback: AnimationNodeStateMachinePlayback
 var skeleton: Skeleton3D
+var _head_lift: HeadLift
 var ratio := 0.0
 var ground_speed := 0.0
 var airborne := false
@@ -178,6 +180,11 @@ func _load_base_model(glb_path: String) -> void:
 	model.rotation.y = PI
 	player = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	skeleton = model.find_child("Skeleton3D", true, false) as Skeleton3D
+	if skeleton != null:
+		_head_lift = HeadLift.new()
+		_head_lift.name = "HeadLift"
+		_head_lift.lift_degrees = HeadLift.HERO_LIFT_DEGREES
+		skeleton.add_child(_head_lift)
 	_index_meshes_and_materials(model, true)
 	_build_attachments()
 	_build_tree()
@@ -193,6 +200,7 @@ func _clear_base_model() -> void:
 		model.queue_free()
 		model = null
 	skeleton = null
+	_head_lift = null
 	player = null
 	head_socket = null
 	back_socket = null
@@ -450,6 +458,8 @@ func _animation_node(anim_player: AnimationPlayer, key: String, clip: String) ->
 
 
 func _process(delta: float) -> void:
+	if _head_lift != null:
+		_head_lift.wanted = not fallen and not airborne and remaining <= 0.0 and _dodge_anim.is_empty()
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - delta * 4.0)
 		for mat: ShaderMaterial in _slot_materials.values():
@@ -665,7 +675,7 @@ func _sync_profile_slots() -> void:
 		_equip_slot("armor_head", head_for_class)
 		_equip_slot("cape", "hero_cape" if class_id == "guardian" else "none")
 		# Keep fallback acolyte robe skirt visible for arcanist & druid unless overwritten
-		_set_part_visible("Base_RobeSkirt", class_id == "arcanist" or class_id == "druid" or _profile.get("starter_shirt") == "acolyte_robe")
+		_set_part_visible("Base_RobeSkirt", class_id in ["arcanist", "druid", "necromancer"] or _profile.get("starter_shirt") == "acolyte_robe")
 	else:
 		_equip_slot("armor_head", "none")
 		_equip_slot("cape", "none")
@@ -935,7 +945,7 @@ func _refresh_weapons() -> void:
 	_set_part_visible("1H_Sword", not working and class_id == "guardian")
 	_set_part_visible("Badge_Shield", not working and class_id == "guardian")
 	if arcanist_staff != null:
-		arcanist_staff.visible = not working and class_id == "arcanist"
+		arcanist_staff.visible = not working and class_id in ["arcanist", "necromancer"]
 	if druid_staff != null:
 		druid_staff.visible = not working and class_id == "druid"
 	if ranger_bow != null:

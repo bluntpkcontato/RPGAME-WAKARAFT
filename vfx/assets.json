@@ -1,0 +1,54 @@
+{
+ "assets": {
+  "puff": {
+   "path": "meshes/puff.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "rock": {
+   "path": "meshes/rock.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "chip": {
+   "path": "meshes/chip.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "needle": {
+   "path": "meshes/needle.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "splinter": {
+   "path": "meshes/splinter.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "crystal": {
+   "path": "meshes/crystal.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "spike": {
+   "path": "meshes/spike.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "flame": {
+   "path": "meshes/flame.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "star": {
+   "path": "meshes/star.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  },
+  "drop": {
+   "path": "meshes/drop.res",
+   "kind": "mesh",
+   "description": "Peça low poly (tools/vfx/make_meshes.gd)"
+  }
+ }
+}

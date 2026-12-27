@@ -18,6 +18,7 @@ const OPTIONS := {
 		"arcanist": "Arcanista / Arcanist",
 		"ranger": "Patrulheiro / Ranger",
 		"druid": "Druida / Druid",
+		"necromancer": "Necromante / Necromancer",
 	},
 	"hair": {
 		"short": "Curto / Short",
@@ -332,6 +333,15 @@ static func normalize(requested: Dictionary) -> Dictionary:
 		var choice: Variant = requested.get(field)
 		profile[field] = choice if choice is String and choices.has(choice) else choices.keys()[0]
 	profile["morphs"] = normalize_morphs(requested.get("morphs", {}))
+	# Aparência do criador de personagem 3D (hero_appearance.gd), quando houver.
+	if requested.get("appearance") is Dictionary:
+		var Appearance: GDScript = load("res://scripts/player/hero_appearance.gd")
+		profile["appearance"] = Appearance.call("normalize", requested["appearance"])
+	if requested.get("account") is String and not str(requested["account"]).strip_edges().is_empty():
+		profile["account"] = str(requested["account"]).strip_edges()
+	# Elemento escolhido na criação (GameData.CLASS_STYLES); o anfitrião confere de novo.
+	if requested.get("style") is String and str(requested["style"]).length() <= 16:
+		profile["style"] = str(requested["style"])
 	return profile
 
 

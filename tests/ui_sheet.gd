@@ -302,8 +302,7 @@ func _in_game() -> void:
 	director.get("stash")["stone"] = 30
 	player.global_position = Vector3(-4.5, 0.1, -2.5)
 	await _frames(2)
-	for entry: Array in [["tent", Vector3(-6.5, 0, -4.0), 340.0], ["wall", Vector3(-6.6, 0, -0.6), 90.0], ["wall", Vector3(-6.6, 0, 1.8), 90.0], ["torch", Vector3(-1.0, 0, -2.5), 0.0], ["workbench", Vector3(-2.4, 0, -4.6), 0.0]]:
-		director.rpc_id(1, "request_place", entry[0], entry[1], entry[2])
+	director.rpc_id(1, "request_campfire", player.global_position + Vector3(0, 0, -2.0))
 	director.get("stash")["wood"] = 12
 	director.get("stash")["stone"] = 7
 	director.get("stash")["essence"] = 4
@@ -437,11 +436,6 @@ func _build_hud(overlay: Control) -> void:
 	name_row.add_child(Kit.tag("Nv 3", UiTheme.INFO))
 	name_row.add_child(Kit.tag("Guardião", UiTheme.CLASS_COLORS["guardian"]))
 	fbox.add_child(Kit.meter(UiTheme.HEALTH, 16, 0.86, "129 / 150"))
-	var hunger := HBoxContainer.new()
-	hunger.add_theme_constant_override("separation", 6)
-	fbox.add_child(hunger)
-	hunger.add_child(Kit.label("Fome", UiTheme.FONT_CAPTION, UiTheme.TEXT_DIM))
-	hunger.add_child(Kit.meter(UiTheme.HUNGER, 7, 0.82))
 	var quick := HBoxContainer.new()
 	quick.add_theme_constant_override("separation", 6)
 	fbox.add_child(quick)

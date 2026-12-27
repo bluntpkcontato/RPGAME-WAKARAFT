@@ -1,0 +1,83 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "ice_charge",
+ "space": "3d",
+ "duration": 0.5,
+ "layers": [
+  {
+   "id": "gather",
+   "type": "burst",
+   "role": "core",
+   "count": 14,
+   "mesh": "chip",
+   "size": [
+    0.1,
+    0.22
+   ],
+   "speed": [
+    0,
+    0
+   ],
+   "lifetime": [
+    0.25,
+    0.45
+   ],
+   "color": [
+    [
+     0,
+     "#e4f8ff"
+    ],
+    [
+     0.25,
+     "#86d2fa"
+    ],
+    [
+     1,
+     "#3a96dc"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.6,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     0
+    ],
+    [
+     0.4,
+     1
+    ],
+    [
+     1,
+     0.5
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 20,
+   "life": 0.12,
+   "emit_shape": "sphere",
+   "emit_size": [
+    1.1,
+    0,
+    0
+   ],
+   "attract": 1,
+   "attract_power": 1.8
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+extends RefCounted
+## Moradores das Terras Nevadas: só dados. Quem põe no mundo é scripts/world/snow_folk.gd.
+## at = posição local do mapa da neve (snow_map.gd); yaw em radianos (-2.36 = de frente para a câmera).
+
+const PEOPLE := {
+	"snow_chief": {"model": "snow_chief", "name": "Torvak, Chefe da Galhada / Torvak, Antler Chief", "at": Vector2(-68.4, 18.6), "yaw": -2.2,
+		"lines": ["Aqui o fogo não apaga. Se apagar, a gente apaga junto. / The fire never dies here. If it does, so do we.",
+			"Pise na trilha. Fora dela a neve engole até a cintura. / Keep to the trail. Off it, the snow swallows you to the waist.",
+			"Quem chega com frio come primeiro e explica depois. / Whoever arrives cold eats first and explains later."]},
+	"snow_elder": {"model": "snow_elder", "name": "Ulmar, Leitor de Auroras / Ulmar, Aurora Reader", "at": Vector2(-76.6, 21.2), "yaw": -1.9,
+		"lines": ["A luz do céu dança diferente este ano. / The sky lights dance differently this year.",
+			"Meu avô ouvia a aurora estalar. Eu só ouço meus joelhos. / My grandfather heard the aurora crackle. I only hear my knees.",
+			"Verde é visita. Vermelho é aviso. / Green means guests. Red means warning."]},
+	"snow_seamstress": {"model": "snow_seamstress", "name": "Nivi, a Costureira / Nivi the Seamstress", "at": Vector2(-78.6, 13.6), "yaw": -2.5,
+		"lines": ["Duas peles: uma com o pelo para dentro, outra para fora. / Two hides: one fur in, one fur out.",
+			"Psiu. O pequeno acabou de dormir. / Shh. The little one just fell asleep.",
+			"Costura malfeita, dedo a menos. / One bad seam, one less finger."]},
+	"snow_walrus": {"model": "snow_walrus", "name": "Bramo Presa-Velha / Bramo Oldtusk", "at": Vector2(-62.2, 21.6), "yaw": -2.0, "size": 1.08,
+		"lines": ["Morsa que é morsa negocia sentada. Mas o banco quebrou. / A proper walrus trades sitting down. But the bench broke.",
+			"Os da enseada são meus primos. Os bravos, não os simpáticos. / The ones in the cove are my cousins. The angry side.",
+			"Troco peixe por história. Peixe eu já tenho. / I trade fish for stories. Fish I already have."]},
+	"snow_hunter": {"model": "snow_hunter", "name": "Ivaro Rastro-Branco / Ivaro Whitetrack", "at": Vector2(38.4, 102.0), "yaw": -2.4,
+		"lines": ["Sem os óculos de osso, o branco te cega em uma tarde. / Without bone goggles, the white blinds you in an afternoon.",
+			"Lobo branco anda em roda. Se viu um, já tem três atrás. / White wolves circle. See one, and three are behind you.",
+			"O vento virou. Fale baixo. / The wind turned. Keep it down."]},
+	"snow_fisher": {"model": "snow_fisher", "name": "Sanu, Pescador do Gelo / Sanu the Ice Fisher", "at": Vector2(-18.7, 41.4), "yaw": -2.6,
+		"lines": ["Gelo azul aguenta. Gelo branco reclama. Gelo cinza, corra. / Blue ice holds. White ice groans. Grey ice, run.",
+			"O segredo é paciência e meia grossa. / The secret is patience and thick socks.",
+			"Ontem o peixe puxou de volta. / Yesterday the fish pulled back."]},
+	"snow_owl": {"model": "snow_owl", "name": "Hulda Olho-de-Âmbar / Hulda Ambereye", "at": Vector2(-53.4, -96.2), "yaw": -2.36,
+		"lines": ["As pedras já estavam aqui. Nós só aprendemos a escutar. / The stones were here first. We merely learned to listen.",
+			"Você pisa alto para alguém sem penas. / You step loudly for someone without feathers.",
+			"As da mata esqueceram a fala. Eu ainda lembro o nome delas. / Those in the woods forgot speech. I still remember their names."]},
+	"snow_yeti": {"model": "snow_yeti", "name": "Moko, o Manso / Moko the Gentle", "at": Vector2(94.5, 13.4), "yaw": -2.3, "size": 1.28,
+		"lines": ["Moko não morde. Moko cava neve da porta. / Moko no bite. Moko dig snow from door.",
+			"Irmão do pico é bravo. Moko gosta de sopa. / Brother on peak is angry. Moko like soup.",
+			"Casa afundou. Moko segura. / House sank. Moko hold it up."]},
+}

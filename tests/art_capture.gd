@@ -54,24 +54,10 @@ func _run() -> bool:
 	var director: Node = current_scene.get_node("GameDirector")
 	await _frames(10)
 
-	# A small camp a group could raise on day one, placed freely: the stone
-	# hearth, a tent, two palisades and a torch by the trail.
 	director.get("stash")["wood"] = 60
-	director.get("stash")["stone"] = 30
-	player.global_position = Vector3(-2.85, 0.1, 0.6)
+	player.global_position = Vector3(-12.0, 0.1, -2.5)
 	await _frames(2)
-	director.call("handle_site_request", "hearth", "build", 1)
-	player.global_position = Vector3(-4.5, 0.1, -2.5)
-	await _frames(2)
-	# The workbench first: the tent and the chest need one nearby.
-	for entry: Array in [["workbench", Vector3(-2.4, 0, -4.6), 0.0], ["tent", Vector3(-6.5, 0, -4.0), 340.0],
-			["wall", Vector3(-6.6, 0, -0.6), 90.0], ["wall", Vector3(-6.6, 0, 1.8), 90.0], ["torch", Vector3(-1.0, 0, -2.5), 0.0]]:
-		director.rpc_id(1, "request_place", entry[0], entry[1], entry[2])
-	# The chest goes on the first free spot beside the tent.
-	for spot: Vector3 in [Vector3(-5.0, 0, -1.6), Vector3(-4.4, 0, -2.4), Vector3(-8.6, 0, -2.6), Vector3(-4.0, 0, 3.0)]:
-		if str(director.call("placement_problem", "chest", spot, 20.0, player.global_position)).is_empty():
-			director.rpc_id(1, "request_place", "chest", spot, 20.0)
-			break
+	director.rpc_id(1, "request_campfire", player.global_position + Vector3(0, 0, -2.0))
 	director.get("stash")["wood"] = 12
 	director.get("stash")["stone"] = 7
 
@@ -84,17 +70,10 @@ func _run() -> bool:
 	await _shot("passage_day")
 	await _forest_shots(player, "day")
 
-	# The camp the players raised, the minimal HUD, build mode (B) and the room menu (Esc).
+	# The camp the players raised, the minimal HUD and the room menu (Esc).
 	_place(player, Vector3(-3.6, 0.05, 2.6))
 	await create_timer(1.0).timeout
 	await _shot("camp_day")
-	var build: Control = current_scene.find_child("BuildMode", true, false)
-	player.get_node("VisualRoot").rotation.y = deg_to_rad(150.0)
-	build.call("set_active", true)
-	build.call("select", GameData.BUILD_ORDER.find("cabin"))
-	await create_timer(0.5).timeout
-	await _shot("build_mode")
-	build.call("set_active", false)
 	var game_hud: Control = current_scene.find_child("GameHud", true, false)
 	if game_hud != null:
 		game_hud.call("set_menu_open", true)

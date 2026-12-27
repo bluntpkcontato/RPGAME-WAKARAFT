@@ -1,0 +1,90 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "stun",
+ "space": "3d",
+ "duration": 1.0,
+ "layers": [
+  {
+   "id": "stars",
+   "type": "burst",
+   "role": "core",
+   "count": 3,
+   "mesh": "star",
+   "size": [
+    0.24,
+    0.3
+   ],
+   "speed": [
+    0,
+    0
+   ],
+   "lifetime": [
+    1.0,
+    1.0
+   ],
+   "color": [
+    [
+     0,
+     "#fffbe0"
+    ],
+    [
+     0.35,
+     "#ffd870"
+    ],
+    [
+     1,
+     "#f0a028"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.55,
+   "emission": 1.5,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     0
+    ],
+    [
+     0.1,
+     1
+    ],
+    [
+     0.88,
+     1
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "camera",
+   "spin": [
+    0,
+    0
+   ],
+   "seed": 8,
+   "life": 0.0,
+   "emit_shape": "ring",
+   "emit_size": [
+    0.45,
+    0,
+    0
+   ],
+   "emit_sweep": true,
+   "orbit": [
+    540,
+    540
+   ]
+  }
+ ]
+}

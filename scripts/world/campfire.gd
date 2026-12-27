@@ -4,8 +4,8 @@ extends StaticBody3D
 
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 
-@export var base_energy := 1.4
-@export var base_range := 6.0
+@export var base_energy := 3.0
+@export var base_range := 10.5
 
 var _strength := 1.0
 var _night := 0.0
@@ -20,6 +20,12 @@ var _smoke: CPUParticles3D
 
 func _ready() -> void:
 	_light.shadow_enabled = true
+	# duas passadas de sombra em vez das seis do cubo, quase sem diferença à vista
+	_light.omni_shadow_mode = OmniLight3D.SHADOW_DUAL_PARABOLOID
+	_light.shadow_blur = 2.2
+	_light.omni_attenuation = 1.55
+	_light.light_color = Color("#ff8a38")
+	_light.light_volumetric_fog_energy = 0.5
 	_sparks = CPUParticles3D.new()
 	_sparks.amount = 22
 	_sparks.lifetime = 1.3
@@ -35,7 +41,7 @@ func _ready() -> void:
 	_sparks.scale_amount_max = 1.0
 	var spark := BoxMesh.new()
 	spark.size = Vector3.ONE * 0.05
-	spark.material = LowPoly.material(Color(1.0, 0.65, 0.2), 0.0, 5.0)
+	spark.material = LowPoly.material(Color(1.0, 0.65, 0.2), 0.0, 2.4)
 	_sparks.mesh = spark
 	add_child(_sparks)
 
@@ -79,8 +85,9 @@ func _process(delta: float) -> void:
 	_time += delta
 	var flicker := 0.86 + 0.09 * sin(_time * 11.0) + 0.06 * sin(_time * 23.7 + 1.3) + 0.04 * sin(_time * 5.1)
 	var s := maxf(_strength, 0.08)
-	_light.light_energy = base_energy * s * flicker * lerpf(0.85, 1.6, _night)
-	_light.omni_range = base_range * lerpf(0.75, 1.0, s) * lerpf(1.0, 1.35, _night)
+	_light.light_energy = base_energy * s * flicker * lerpf(0.45, 1.6, _night)
+	_light.omni_range = base_range * lerpf(0.75, 1.0, s) * lerpf(0.95, 1.3, _night)
+	_light.light_volumetric_fog_energy = lerpf(0.15, 0.9, _night) * s
 	var sway := sin(_time * 6.0) * 0.08
 	_flame.scale = Vector3(1.0, flicker * s * 1.1, 1.0) * lerpf(0.5, 1.15, s)
 	_flame.rotation.z = deg_to_rad(12.0) + sway

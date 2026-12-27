@@ -1,8 +1,8 @@
 extends SceneTree
 ## Manual check with a real window (not part of the headless suite): hosts the
 ## chosen class in the village and saves screenshots of the hero standing and
-## running under the exploration camera, the shoulder camera and the shoulder
-## camera tilted down (elevated art), to judge size and projection by eye.
+## running under the isometric camera, at the default zoom and zoomed in and
+## out, to judge size and projection by eye.
 ##   godot --path . --resolution 1280x720 --script res://tests/hero_look_session.gd -- <class> <out_dir>
 
 const Catalog = preload("res://scripts/player/character_catalog.gd")
@@ -30,13 +30,9 @@ func _initialize() -> void:
 	player.global_position = Vector3(12, player.global_position.y + 0.5, 6)
 	for i in 30:
 		await physics_frame
-	var rig: Node = root.get_camera_3d().get_parent()
-	while rig != null and not rig.has_method("set_action_camera"):
-		rig = rig.get_parent()
-	for shot: Array in [["explore", false, 0.0], ["action", true, -0.18], ["action_down", true, -0.92]]:
-		rig.call("set_action_camera", shot[1])
-		if shot[1]:
-			rig.set("_action_pitch", shot[2])
+	var rig: Node = current_scene.get_node("CameraRig")
+	for shot: Array in [["explore", 0.0], ["near", 18.0], ["far", 46.0]]:
+		rig.set("_user_zoom", shot[1])
 		await create_timer(1.2).timeout
 		await _save(out_dir, "%s_%s_still" % [class_id, shot[0]])
 		Input.action_press("move_right")

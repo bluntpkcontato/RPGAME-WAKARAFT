@@ -17,3 +17,25 @@ docs/art/**/backup_*.png
 docs/art/painted-validation/
 docs/art/generated-integration/
 docs/art/rolls/
+
+# Local API keys and generation history
+.tripo.env
+tools/tripo_history.jsonl
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local scratch backups, Blender autosaves, and raw test models
+backups/
+*.blend1
+tools/blender/outfit_backup/
+tools/blender/source/backup/
+tools/blender/source/tripo_body_test/
+
+# Heavy untracked art/UI renders & capture dumps (already-tracked files remain tracked)
+docs/art/
+docs/brejo/
+docs/vfx/
+docs/ui/*.png
+docs/ui/**/*.png

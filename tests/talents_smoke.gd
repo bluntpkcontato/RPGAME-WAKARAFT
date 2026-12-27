@@ -55,7 +55,7 @@ func _run() -> void:
 	await _frames(2)
 	_expect(director.call("talents_of", 1) == {"steady_aim": 1}, "The host records the power")
 	_expect(not window.call("learn", "steady_aim"), "No free point left")
-	_expect(is_equal_approx(float(director.call("gear_stat", player, "damage_mult", 1.0)), 1.06), "Steady Aim adds 6% damage")
+	_expect(is_equal_approx(float(director.call("gear_stat", player, "damage_mult", 1.0)), 1.05), "Steady Aim adds 5% damage")
 
 	# Shared experience: dawn and kills level everybody up.
 	director.call("grant_xp", 59)
@@ -98,19 +98,19 @@ func _run() -> void:
 		var hp: float = wolf.get("health")
 		director.call("_hit_enemy", wolf, 10.0, player, Vector3.ZERO)
 		var dealt: float = hp - float(wolf.get("health"))
-		_expect(dealt >= 10.0 * 1.04, "Lookout boosts the ranger's own hit (%.1f)" % dealt)
+		_expect(dealt >= 10.0 * 1.02, "Lookout boosts the ranger's own hit (%.1f)" % dealt)
 		director.call("note_evade", player, "dodge_roll")
 		_expect(wolf.get("_target_player") != player, "Smoke: the wolf loses the ranger")
 		hp = wolf.get("health")
 		director.call("_hit_enemy", wolf, 10.0, player, Vector3.ZERO)
 		dealt = hp - float(wolf.get("health"))
-		_expect(dealt >= 10.0 * 1.6 * 1.3, "Ambush and backstab after the smoke (%.1f)" % dealt)
+		_expect(dealt >= 10.0 * 1.6 * 1.15, "Ambush and backstab after the smoke (%.1f)" % dealt)
 		var xp_before: int = director.call("xp_of", 1)
 		var hide_before := int(director.get("stash").get("hide", 0))
 		director.call("_hit_enemy", wolf, 9999.0, player, Vector3.ZERO)
 		await _frames(2)
 		_expect(int(director.call("xp_of", 1)) > xp_before, "Kills give experience")
-		_expect(int(director.get("stash").get("hide", 0)) - hide_before == 6, "No skinning: 4 hide + 2 for the ranger kill")
+		_expect(int(director.get("stash").get("hide", 0)) - hide_before == 5, "No skinning: 3 hide + 2 for the ranger kill")
 
 	# Respec only at the campfire, for essence.
 	player.global_position = Vector3(20, 0.1, 20)

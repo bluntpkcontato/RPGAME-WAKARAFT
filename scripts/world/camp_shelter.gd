@@ -4,6 +4,8 @@ extends StaticBody3D
 ## warm hanging camp lantern (synced with DayNight), supply crates and stakes.
 
 const LowPoly = preload("res://scripts/core/low_poly.gd")
+const Craft = preload("res://scripts/world/village_craft.gd")
+const Tent = preload("res://scripts/world/tent_model.gd")
 
 @export var canvas_color := Color("#9d8a68")
 @export var canvas_shade := Color("#7d6c50")
@@ -38,8 +40,8 @@ func _build() -> void:
 		old.queue_free()
 
 	_visual = LowPoly.group("ProceduralShelter", self)
-	var wood := LowPoly.material(wood_color)
-	var wood_dark := LowPoly.material(wood_color.darkened(0.24))
+	var wood := LowPoly.wood_material(wood_color)
+	var wood_dark := LowPoly.wood_material(wood_color.darkened(0.24))
 	var iron := LowPoly.material("#323438", 0.35)
 	var canvas := LowPoly.material(canvas_color)
 	var canvas_dark := LowPoly.material(canvas_shade)
@@ -65,46 +67,16 @@ func _build() -> void:
 			LowPoly.limb(_visual, wood_dark, Vector3(x_sign * (half_w + 0.38), -0.04, z), Vector3(x_sign * (half_w + 0.26), 0.22, z), 0.04, 0.02, 5)
 			LowPoly.limb(_visual, rope, Vector3(x_sign * (half_w + 0.32), 0.16, z), Vector3(x_sign * half_w, 0.18, z), 0.014, 0.014, 4)
 
-	# Sloped low-poly canvas panels (two layered tones for crisp facets).
-	var slope_len := Vector2(half_w + 0.08, ridge_y).length()
-	var slope_angle := rad_to_deg(atan2(half_w + 0.08, ridge_y))
-	for x_sign: float in [-1.0, 1.0]:
-		var panel := LowPoly.box(
-			_visual,
-			canvas if x_sign > 0.0 else canvas_dark,
-			Vector3(0.09, slope_len, half_d * 2.04),
-			Vector3(x_sign * (half_w * 0.52), ridge_y * 0.5, 0),
-			Vector3(0, 0, x_sign * slope_angle)
-		)
-		panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		# Stitched leather trim bands across the roof.
-		for z: float in [-0.72, 0.0, 0.72]:
-			LowPoly.box(
-				_visual,
-				canvas_dark if x_sign > 0.0 else wood_dark,
-				Vector3(0.11, slope_len * 0.98, 0.12),
-				Vector3(x_sign * (half_w * 0.52), ridge_y * 0.5 + 0.01, z),
-				Vector3(0, 0, x_sign * slope_angle)
-			)
-
-	# Ridge cap cloth.
-	LowPoly.box(_visual, canvas_dark, Vector3(0.28, 0.12, half_d * 2.08), Vector3(0, ridge_y + 0.02, 0))
-
-	# Back wall + dark interior depth.
-	LowPoly.box(_visual, canvas_dark, Vector3(half_w * 1.65, ridge_y * 0.62, 0.08), Vector3(0, ridge_y * 0.31, -half_d + 0.04))
-	LowPoly.box(_visual, interior, Vector3(half_w * 1.45, ridge_y * 0.56, 0.06), Vector3(0, ridge_y * 0.28, half_d - 0.14))
-
-	# Rolled front entrance flaps.
-	for x_sign: float in [-1.0, 1.0]:
-		LowPoly.limb(
-			_visual,
-			canvas,
-			Vector3(x_sign * 0.85, 0.12, half_d + 0.04),
-			Vector3(x_sign * 0.36, ridge_y * 0.76, half_d + 0.06),
-			0.14,
-			0.11,
-			6
-		)
+	# Lona com caimento, abas abertas e fundo fechado (tent_model.gd).
+	canvas.cull_mode = BaseMaterial3D.CULL_DISABLED
+	canvas_dark.cull_mode = BaseMaterial3D.CULL_DISABLED
+	interior.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var cover := Node3D.new()
+	_visual.add_child(cover)
+	Tent.canvas(cover, half_w * 2.0 + 0.1, ridge_y + 0.03, half_d * 2.04, canvas, canvas_dark, interior, wood_dark)
+	Craft.tube(cover, LowPoly.material("#8c2b25"), [Vector3(-0.5, 0.2, -0.8), Vector3(-0.5, 0.2, 0.55)], 0.15, 9)
+	Craft.ball(cover, LowPoly.material("#d8c9a8"), Vector3(-0.5, 0.27, -0.72), 0.17, Vector3(1.2, 0.6, 0.8))
+	Craft.bake(cover)
 
 	# Small crimson pennant near the entrance pole.
 	LowPoly.box(_visual, banner, Vector3(0.26, 0.56, 0.03), Vector3(-half_w - 0.04, 1.12, half_d + 0.12), Vector3(0, 0, 5))
@@ -126,13 +98,11 @@ func _build() -> void:
 	_visual.add_child(_light)
 
 	# Two banded wooden supply crates tucked next to the tent entrance.
-	_crate(_visual, Vector3(half_w + 0.42, 0.32, half_d - 0.32), 0.64, 12.0, wood, iron)
-	_crate(_visual, Vector3(half_w + 0.36, 0.24, half_d - 0.98), 0.48, -18.0, wood_dark, iron)
+	_crate(_visual, Vector3(half_w + 0.42, 0.32, half_d - 0.32), 0.64, 12.0)
+	_crate(_visual, Vector3(half_w + 0.36, 0.24, half_d - 0.98), 0.48, -18.0)
 
 
-func _crate(parent: Node3D, pos: Vector3, s: float, yaw_deg: float, wood: Material, iron: Material) -> void:
-	var holder := LowPoly.group("Crate", parent, pos)
+func _crate(parent: Node3D, pos: Vector3, s: float, yaw_deg: float) -> void:
+	var holder := LowPoly.group("Crate", parent, pos - Vector3(0, s * 0.5, 0))
 	holder.rotation_degrees.y = yaw_deg
-	LowPoly.box(holder, wood, Vector3(s, s, s), Vector3.ZERO)
-	LowPoly.box(holder, iron, Vector3(s + 0.03, s * 0.12, s + 0.03), Vector3(0, s * 0.34, 0))
-	LowPoly.box(holder, iron, Vector3(s + 0.03, s * 0.12, s + 0.03), Vector3(0, -s * 0.34, 0))
+	preload("res://scripts/world/prop_models.gd").crate(holder, s)

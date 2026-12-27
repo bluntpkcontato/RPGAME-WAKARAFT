@@ -78,8 +78,8 @@ func run() -> void:
 		for line in lines.slice(0, 6):
 			print("   ", line)
 		check(worst <= 0.06, "%s keeps one size on screen standing/walking/running, both cameras (worst %.0f%%)" % [hero, worst * 100.0])
-		# Slow walk under the elevated camera alternates walk/idle keys: it must
-		# never flick to the standing-still elevated drawing between steps.
+		# The top-down drawings were dropped: under a high camera the hero keeps
+		# the normal art, walking or standing still.
 		pitch(48)
 		face(v, 2)
 		v.ratio = 0.3
@@ -89,7 +89,7 @@ func run() -> void:
 			flicker = flicker or v._using_elevated_art
 		v.ratio = 0.0
 		v._process(0.05)
-		check(not flicker and v._using_elevated_art, hero + " elevated art only while standing still")
+		check(not flicker and not v._using_elevated_art, hero + " never switches to the dropped top-down art")
 		pitch(12)
 		face(v, 0)
 		v.ratio = 0.0

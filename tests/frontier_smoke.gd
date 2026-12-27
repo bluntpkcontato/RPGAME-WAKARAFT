@@ -3,9 +3,6 @@ extends SceneTree
 const GameData = preload("res://scripts/game/game_data.gd")
 const MAIN_SCENE := "res://scenes/world/main.tscn"
 const CABIN := Vector3(13.2, 0, 33.7)
-const BENCH := Vector3(17, 0, 35.6)
-const FORGE := Vector3(19, 0, 39.6)
-const BEACON := Vector3(14, 0, 40)
 
 var _failures := 0
 var _screen_path := ""
@@ -52,73 +49,60 @@ func _run() -> void:
 	stash["plank"] = 6
 	stash["block"] = 3
 	stash["essence"] = 12
-	player.global_position = BENCH + Vector3(0, 0.05, 2)
+	player.global_position = CABIN + Vector3(0, 0.05, 2)
 	await _settle()
-	director.rpc_id(1, "request_place", "workbench", BENCH, 0.0)
-	player.global_position = CABIN + Vector3(0, 0.05, 3)
+	director.rpc_id(1, "request_campfire", CABIN)
 	await _settle()
-	director.rpc_id(1, "request_place", "cabin", CABIN, 0.0)
-	await _settle()
-	player.global_position = CABIN + Vector3(0, 0.05, 2.5)
-	await _settle()
-	Input.action_press("interact")
-	await create_timer(0.95).timeout
-	Input.action_release("interact")
-	await _settle()
-	var cabin: Dictionary = _first_of(director, "cabin")
-	_check(cabin.get("door_closed", false), "Holding interact closes the cabin door once")
-	player.global_position = FORGE + Vector3(0, 0.05, 1.65)
-	await _settle()
-	director.rpc_id(1, "request_place", "forge", FORGE, 0.0)
-	await _settle()
-	_check(director.call("count_built", "cabin") == 1 and director.call("count_built", "workbench") == 1 and director.call("count_built", "forge") == 1, "Cabin, workbench and forge can be built out in the grove")
-	_check(director.call("shelter_healing", CABIN) > 0.0 and Vector3(director.call("respawn_point", CABIN)).distance_to(CABIN) < 3.0, "The cabin heals and becomes a respawn point")
+	_check(director.get("structures").has("campfire_1"), "A campfire can be lit out in the grove (%s)" % director.call("campfire_problem", CABIN, player.global_position))
+	_check(director.call("shelter_healing", CABIN) > 0.0 and Vector3(director.call("respawn_point", CABIN)).distance_to(CABIN) < 3.0, "The campfire heals and becomes a respawn point")
 	var copper := current_scene.get_node("Frontier/Copper_00") as Node3D
 	var iron := current_scene.get_node("Frontier/Iron_00") as Node3D
-	var crystal := current_scene.get_node("Frontier/Crystal_00") as Node3D
+	var crystal := current_scene.get_node("Frontier/Crystal_30") as Node3D
 	_mine(player, current_scene.get_node("Frontier/Reeds_06"))
-	_check(int(director.get("stash")["fiber"]) >= 3, "River reeds supply fiber for leather armor")
+	_check(int(director.get("stash")["fiber"]) >= 2, "River reeds supply fiber for leather armor")
+	stash["fiber"] = 8   # a moita agora dá 2
 	player.global_position = copper.global_position + Vector3(0, 0.05, 1.4)
 	copper.rpc_id(1, "request_harvest")
 	_check(int(director.get("stash")["copper"]) == 0, "Host rejects mining copper with bare hands")
-	player.global_position = BENCH + Vector3(0, 0.05, 2)
+	_at_smith(player)
+	director.call("grant_xp", 3000)  # equipamento de forja pede nível
 	director.rpc_id(1, "request_craft", "stone_pick")
+	_at_smith(player)
 	director.rpc_id(1, "request_craft", "leather_armor")
 	await _settle()
 	_check(director.call("armor_tier", 1) == 1 and player.avatar.get_node("Body/Torso/LeatherArmor").visible, "Leather armor is visible on the live avatar")
 	_mine(player, copper)
-	player.global_position = BENCH + Vector3(0, 0.05, 2)
-	_check(not str(director.call("craft_problem", 1, "copper_pick", player.global_position)).is_empty(), "Metal tooling requires the forge")
-	player.global_position = FORGE + Vector3(0, 0.05, 1.65)
+	_at_smith(player)
+	_at_smith(player)
 	director.rpc_id(1, "request_craft", "copper_pick")
 	_mine(player, iron)
 	_mine(player, current_scene.get_node("Frontier/Iron_01"))
-	player.global_position = FORGE + Vector3(0, 0.05, 1.65)
+	_at_smith(player)
 	director.rpc_id(1, "request_craft", "iron_pick")
+	_at_smith(player)
 	director.rpc_id(1, "request_craft", "iron_armor")
 	await _settle()
 	_check(director.call("armor_tier", 1) == 2 and player.avatar.get_node("Body/Torso/IronArmor").visible, "Copper opens iron, and iron replaces visible leather")
 	_mine(player, current_scene.get_node("Frontier/Iron_02"))
 	_mine(player, crystal)
-	player.global_position = FORGE + Vector3(0, 0.05, 1.65)
+	_at_smith(player)
+	for res: String in {"dragon_heart": 1, "dragon_scale": 6, "gold": 300}:
+		director.get("stash")[res] = {"dragon_heart": 1, "dragon_scale": 6, "gold": 300}[res]
+	_at_smith(player)
 	director.rpc_id(1, "request_craft", "runic_armor")
 	await _settle()
 	_check(director.call("armor_tier", 1) == 3 and player.avatar.get_node("Body/Torso/RunicArmor").visible and not player.avatar.get_node("Body/Torso/IronArmor").visible, "Crystal yields the third armor model, with one active tier")
-	_check(is_equal_approx(player.max_health, float(player.get("_base_max_health")) + 60.0), "Armor health bonuses do not stack across tiers")
+	_check(is_equal_approx(player.max_health, float(player.get("_base_max_health")) * (1.0 + 0.03 * (int(director.call("level_of", 1)) - 1)) + 60.0), "Armor health bonuses do not stack across tiers")
 	director.call("_enter_phase", "night")
 	_check(director.get("_spawn_queue").is_empty(), "Ordinary nights do not trigger a fixed defense wave")
+	director.call("_enter_phase", "dawn")
 	director.call("_enter_phase", "day")
-	player.global_position = BEACON + Vector3(0, 0.05, 1.6)
-	director.rpc_id(1, "request_place", "beacon", BEACON, 0.0)
-	var beacon_key := ""
-	for key: String in director.get("structures"):
-		if key.begins_with("beacon_"):
-			beacon_key = key
-	director.call("handle_site_request", beacon_key, "call_night", 1)
-	_check(not beacon_key.is_empty() and director.get("raid_target") == beacon_key and director.get("phase") == "dusk", "The placed beacon starts an optional raid at the base")
-	_check(Vector3(director.call("rift_positions")[0]).distance_to(BEACON) < 12.0, "The raid portals move to the selected base")
+	player.global_position = GameData.HEARTH_POS + Vector3(0, 0.05, 1.6)
+	director.call("handle_site_request", "hearth", "call_night", 1)
+	_check(director.get("raid_target") == "hearth" and director.get("phase") == "dusk", "The clearing hearth starts an optional raid")
+	_check(Vector3(director.call("rift_positions")[0]).distance_to(GameData.HEARTH_POS) < 20.0, "The raid portals open around the clearing")
 	director.call("_enter_phase", "night")
-	_check(not director.get("_spawn_queue").is_empty(), "A beacon raid schedules enemies")
+	_check(not director.get("_spawn_queue").is_empty(), "A called raid schedules enemies")
 	director.call("_enter_phase", "dawn")
 	director.call("_enter_phase", "day")
 	_mine(player, crystal)
@@ -159,9 +143,8 @@ func _run() -> void:
 	player = current_scene.get_node_or_null("Players/1") as PlayerController
 	_check(player != null and player.display_name == "Explorador", "Continue falls back to the backup and restores the host identity")
 	_check(player != null and player.global_position.distance_to(saved_pos) < 0.5, "Continue restores the host position")
-	_check(director.call("count_built", "cabin") == 1 and director.call("armor_tier", 1) == 3 and int(director.get("stash")["crystal"]) == saved_crystal, "Continue restores structures, crafted equipment and resources")
-	_check(_first_of(director, "cabin").get("door_closed", false), "Continue restores the cabin door position")
-	_check(current_scene.get_node("Frontier/Crystal_00").get("depleted"), "Depleted veins are restored with the save")
+	_check(director.call("armor_tier", 1) == 3 and int(director.get("stash")["crystal"]) == saved_crystal, "Continue restores crafted equipment and resources")
+	_check(current_scene.get_node("Frontier/Crystal_30").get("depleted"), "Depleted veins are restored with the save")
 	hud.leave_button.pressed.emit()
 	DirAccess.remove_absolute(save)
 	DirAccess.remove_absolute(save + ".bak")
@@ -176,7 +159,8 @@ func _mine(player: Node3D, node: Node3D) -> void:
 ## Sample traversable cells using the actual collision world, including bridges.
 func _routes_reachable(player: Node3D) -> bool:
 	var targets := {Vector2i(6, 17): true, Vector2i(-51, 2): true, Vector2i(19, -15): true,
-		Vector2i(49, -46): true, Vector2i(47, 28): true, Vector2i(14, 53): true}
+		Vector2i(49, -46): true, Vector2i(47, 28): true, Vector2i(14, 53): true,
+		Vector2i(47, -17): true, Vector2i(3, 69): true}   # bocas da Caverna do Ferro e da Cripta
 	var walkable := player.get_world_3d().direct_space_state
 	var shape := SphereShape3D.new()
 	shape.radius = 0.43
@@ -225,9 +209,7 @@ func _check(condition: bool, detail: String) -> void:
 		_failures += 1
 
 
-func _first_of(director: Node, kind: String) -> Dictionary:
-	var structures: Dictionary = director.get("structures")
-	for id: String in structures:
-		if structures[id]["kind"] == kind:
-			return structures[id]
-	return {}
+func _at_smith(player: Node3D) -> void:
+	var smith := current_scene.find_child("Npc_blacksmith", true, false) as Node3D
+	player.global_position = smith.global_position + Vector3(1.2, 0.05, 0)
+

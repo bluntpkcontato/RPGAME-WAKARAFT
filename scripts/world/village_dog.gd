@@ -7,7 +7,6 @@ extends "res://scripts/world/village_npc.gd"
 ## on every peer toward that player (cosmetic, so no position sync is needed).
 ## Only the host's dig adds resources.
 
-const WALK_FPS := 9.0
 const HOME_RADIUS := 9.0
 const BARK_RANGE := 14.0
 const DIG_EVERY := 75.0
@@ -22,6 +21,7 @@ var _bark_left := 0.0
 var _dig_left := DIG_EVERY
 var _hop := 0.0
 var _rng := RandomNumberGenerator.new()
+var _stride := 0.0
 
 
 func _ready() -> void:
@@ -95,11 +95,23 @@ func _process(delta: float) -> void:
 		rotation.y = lerp_angle(rotation.y, atan2(-step.x, -step.z), minf(1.0, delta * 10.0))
 	global_position.y = WorldTerrain.height_at(global_position.x, global_position.z)
 	_watch_enemies(leader)
-	var frame := int(_clock * WALK_FPS * clampf(_speed / 2.5, 0.6, 1.6)) % _frames if _speed > 0.3 else 0
-	_draw(frame, 0)
-	if _hop > 0.0:
-		_sprite.global_position.y += sin(_hop / 0.35 * PI) * 0.25
+	_animate(delta)
 	_label.visible = _nearest_player(8.0) != null and leader == null
+
+
+## Trote, rabo abanando (mais rápido com alguém por perto) e o pulinho do latido.
+func _animate(delta: float) -> void:
+	var model := get_node_or_null("Model") as Node3D
+	if model == null:
+		return
+	var moving := clampf(_speed / 1.7, 0.0, 1.0)
+	_stride += delta * (6.0 + _speed * 2.2)
+	for entry: Array in model.get_meta("legs"):
+		(entry[0] as Node3D).rotation.x = sin(_stride + float(entry[1])) * 0.55 * moving
+	var happy := _hop > 0.0 or follow_peer != 0 or _label.visible
+	(model.get_meta("tail") as Node3D).rotation.y = sin(_clock * (13.0 if happy else 5.0)) * (0.55 if happy else 0.22)
+	(model.get_meta("head") as Node3D).rotation.z = sin(_clock * 0.7) * 0.12 * (1.0 - moving)
+	model.position.y = absf(sin(_stride)) * 0.035 * moving + (sin(_hop / 0.35 * PI) * 0.25 if _hop > 0.0 else 0.0)
 
 
 func _leader() -> Node3D:
@@ -147,5 +159,7 @@ func _dig(delta: float, leader: Node3D) -> void:
 	_dig_left = DIG_EVERY
 	var loot: Array = DIG_LOOT[_rng.randi() % DIG_LOOT.size()]
 	_set_follow.rpc(follow_peer)
+	_director.set("_actor", follow_peer)
 	_director.call("add_resource", str(loot[0]), int(loot[1]), global_position + Vector3(0, 1.2, 0))
-	_director.rpc("_rpc_event", "craft", "Caramelo cavou algo para %s! / Caramelo dug something up!" % str(leader.get("display_name")))
+	_director.call("tell", "craft", "Caramelo cavou algo para %s! / Caramelo dug something up!" % str(leader.get("display_name")))
+	_director.set("_actor", 0)

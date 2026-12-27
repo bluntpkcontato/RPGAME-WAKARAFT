@@ -1,6 +1,6 @@
 extends SceneTree
 ## Manual check (needs a window): renders the four heroes standing, walking and
-## running side by side, under the shoulder camera and the elevated camera, next
+## running side by side, under a low side camera (measuring view) and the game camera, next
 ## to 1.70 m and 1.85 m poles. Saves user://hero_stature_<view>.png.
 ##   godot --path . --resolution 1600x720 --script res://tests/hero_stature_capture.gd
 
@@ -48,8 +48,8 @@ func run() -> void:
 			all.append(v)
 			x += 1.45
 		x += 0.5
-	for view: String in ["shoulder", "elevated"]:
-		var degrees := 10.0 if view == "shoulder" else 48.0
+	for view: String in ["low", "elevated"]:
+		var degrees := 10.0 if view == "low" else 45.0
 		camera.position = Vector3(0, sin(deg_to_rad(degrees)), cos(deg_to_rad(degrees))) * 15.5 + Vector3(-0.6, 0.9, 0)
 		camera.look_at(Vector3(-0.6, 0.9, 0))
 		for v: Node3D in all:

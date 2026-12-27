@@ -1,0 +1,77 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "ice_spark",
+ "space": "3d",
+ "duration": 0.3,
+ "layers": [
+  {
+   "id": "bits",
+   "type": "burst",
+   "role": "core",
+   "count": 3,
+   "mesh": "chip",
+   "size": [
+    0.06,
+    0.12
+   ],
+   "speed": [
+    0.3,
+    0.9
+   ],
+   "lifetime": [
+    0.18,
+    0.3
+   ],
+   "color": [
+    [
+     0,
+     "#e4f8ff"
+    ],
+    [
+     0.25,
+     "#86d2fa"
+    ],
+    [
+     1,
+     "#3a96dc"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.6,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 7,
+   "life": 0.0,
+   "gravity": 0.6,
+   "drag": 3
+  }
+ ]
+}

@@ -75,7 +75,8 @@ const CLASS_ROLES := {
 	"guardian": "Linha de frente com espada e escudo / Front line with sword and shield",
 	"arcanist": "Magia à distância e controle / Ranged magic and control",
 	"ranger": "Arco, armadilhas e mobilidade / Bow, traps and mobility",
-	"druid": "Cura e natureza para o grupo / Healing and nature for the party",
+	"druid": "Transforma-se em bichos e cura o grupo / Shapeshifts into beasts and heals the party",
+	"necromancer": "Maldições, dano contínuo e exército de mortos-vivos / Curses, DoT and undead minions",
 }
 const ARMOR_PREVIEW := [
 	["0", "Sem armadura / No armor"],
@@ -142,9 +143,24 @@ func _ready() -> void:
 			push_warning("Field without a control: " + field)
 	_set_tab("identity")
 	_update_preview()
+	_sync_preview_state()
 	var locale := get_node_or_null("/root/GameLocale")
 	if locale != null:
 		locale.language_changed.connect(func(_lang: String) -> void: _update_preview())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED:
+		_sync_preview_state()
+
+
+func _sync_preview_state() -> void:
+	var preview := get_node_or_null("Viewer/ViewportFrame/Preview") as SubViewport
+	if preview == null:
+		return
+	var shown := is_visible_in_tree()
+	preview.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if shown else SubViewport.UPDATE_DISABLED
+	preview.process_mode = Node.PROCESS_MODE_INHERIT if shown else Node.PROCESS_MODE_DISABLED
 
 
 # --- Public API (used by the lobby flow and the tests) --------------------------
@@ -392,9 +408,9 @@ func _build_viewer_overlay() -> void:
 	var gear := HBoxContainer.new()
 	gear.name = "GearToggle"
 	gear.add_theme_constant_override("separation", 0)
-	gear.position = Vector2(24, 22)
+	gear.position = Vector2(24, 24)
 	_viewer.add_child(gear)
-	for spec: Array in [["basic", "Roupa básica / Basic clothes"], ["class", "Equipamento de classe / Class gear"]]:
+	for spec: Array in [["basic", "Roupa / Clothing"], ["class", "Equipamento / Gear"]]:
 		var b := Button.new()
 		b.name = "Gear_" + spec[0]
 		b.text = spec[1]
@@ -413,8 +429,8 @@ func _build_viewer_overlay() -> void:
 	_status_chip.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	_status_chip.offset_left = -360
 	_status_chip.offset_right = -24
-	_status_chip.offset_top = 28
-	_status_chip.offset_bottom = 48
+	_status_chip.offset_top = 72
+	_status_chip.offset_bottom = 94
 	_viewer.add_child(_status_chip)
 
 	# Bottom: rotate, zoom, reframe + a short hint.
@@ -540,12 +556,12 @@ func _apply_gear_preview() -> void:
 # --- Controls panel -------------------------------------------------------------
 
 func _build_panel() -> void:
-	var panel_style := Style.box(Style.PANEL, Color(0, 0, 0, 0), 0, 0, 0)
+	var panel_style := Style.box(Color("#211d18"), Color(0, 0, 0, 0), 0, 0, 0)
 	panel_style.border_color = Style.LINE
 	panel_style.border_width_left = 1
-	panel_style.content_margin_left = 36
-	panel_style.content_margin_right = 36
-	panel_style.content_margin_top = 30
+	panel_style.content_margin_left = 28
+	panel_style.content_margin_right = 28
+	panel_style.content_margin_top = 66
 	panel_style.content_margin_bottom = 26
 	_panel.add_theme_stylebox_override("panel", panel_style)
 
@@ -558,7 +574,7 @@ func _build_panel() -> void:
 	root.add_child(header)
 	_step_label = Style.caption("Passo 2 de 3 / Step 2 of 3")
 	header.add_child(_step_label)
-	_title = Style.label("Criar personagem / Create character", 28, Style.TEXT, true)
+	_title = Style.label("Criar personagem / Create character", 32, Style.TEXT, true)
 	header.add_child(_title)
 	_subtitle = Style.label("", 14, Style.MUTED)
 	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -569,13 +585,23 @@ func _build_panel() -> void:
 	_edit_box.add_theme_constant_override("separation", 0)
 	root.add_child(_edit_box)
 
-	var tabs := HBoxContainer.new()
+	var tabs := GridContainer.new()
+	tabs.columns = 3
 	tabs.name = "CategoryTabs"
-	tabs.add_theme_constant_override("separation", 2)
+	tabs.add_theme_constant_override("h_separation", 6)
+	tabs.add_theme_constant_override("v_separation", 4)
 	_edit_box.add_child(tabs)
 	for spec: Array in CATEGORIES:
 		var b := Button.new()
 		b.name = String(spec[0]).capitalize() + "Tab"
+		var tile := AtlasTexture.new()
+		tile.atlas = preload("res://assets/ui/art/character_tabs.png")
+		var index := _tab_buttons.size()
+		tile.region = Rect2((index % 3) * 96, floori(index / 3.0) * 96, 96, 96)
+		b.icon = tile
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_constant_override("icon_max_width", 22)
 		b.text = spec[1]
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.focus_mode = Control.FOCUS_ALL
@@ -603,7 +629,7 @@ func _build_panel() -> void:
 		var page := VBoxContainer.new()
 		page.name = String(spec[0]).capitalize() + "Page"
 		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		page.add_theme_constant_override("separation", 18)
+		page.add_theme_constant_override("separation", 14)
 		stack.add_child(page)
 		_pages[spec[0]] = page
 
@@ -1152,7 +1178,7 @@ func _refresh_asset_status(profile: Dictionary) -> void:
 			if not Assets.is_final_art(slot, str(kit[slot])):
 				pending.append(str(Assets.resolve_item(slot, str(kit[slot]))["glb"]).get_file())
 	_status_chip.visible = not pending.is_empty()
-	_status_chip.text = "Arte provisória · %d peças / Placeholder art · %d pieces" % [pending.size(), pending.size()]
+	_status_chip.text = "Prévia parcial (%d) / Partial preview (%d)" % [pending.size(), pending.size()]
 	_status_chip.tooltip_text = "Faltam / Missing:\n" + "\n".join(pending)
 
 
@@ -1166,7 +1192,7 @@ func _refresh_art_notes(profile: Dictionary) -> void:
 		if item.is_empty() or Assets.is_final_art(field, id):
 			note.visible = false
 			continue
-		var file := str(item["glb"]).get_file()
+		note.tooltip_text = str(item["glb"]).get_file()
 		var fallback := str(item.get("fallback", ""))
 		var twins := PackedStringArray()
 		var table := Assets.items(field)
@@ -1175,13 +1201,14 @@ func _refresh_art_notes(profile: Dictionary) -> void:
 				twins.append(other)
 		note.visible = fallback.is_empty() or not twins.is_empty()
 		if fallback.is_empty():
-			note.text = "Ainda sem efeito visual: falta %s. / No visual effect yet: %s is missing." % [file, file]
+			note.text = "Indisponível nesta prévia. / Unavailable in this preview."
 		else:
-			note.text = "Visual provisório compartilhado com outras opções até chegar %s. / Placeholder look shared with other options until %s arrives." % [file, file]
+			note.text = "Visual provisório. / Placeholder look."
 
 
 func _rebuild_summary() -> void:
 	for c in _summary_box.get_children():
+		_summary_box.remove_child(c)
 		c.queue_free()
 	var profile := get_profile()
 	var display_name := name_input.text.strip_edges()
@@ -1202,6 +1229,7 @@ func _rebuild_summary() -> void:
 		["Vida / Health", str(int(float(kit["max_health"]) + float(perks.get("health_bonus", 0.0))))],
 		["Habilidade especial / Special ability", _tr_pair(str(kit["special"]["name"]))],
 		["Bônus de raça / Race bonus", _tr_pair(str(perks.get("perk", "")))],
+		["Passiva / Passive", "%s: %s" % [_tr_pair(GameData.Passives.INFO[profile["class"]]["name"]), _tr_pair(GameData.Passives.INFO[profile["class"]]["info"])]],
 		["Bônus de classe / Class bonus", _tr_pair(str(GameData.class_perks(profile["class"]).get("perk", "")))],
 		["Aparência / Look", "%s, %s · %s" % [
 			_tr_pair(Catalog.options("hair")[profile["hair"]]),

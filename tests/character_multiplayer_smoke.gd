@@ -100,7 +100,7 @@ func _run() -> bool:
 	if not saw_running:
 		return _fail("%s did not animate the host's movement." % role)
 
-	# Free building: client3 places a palisade; every peer must see it.
+	# client3 lights a campfire; every peer must see it.
 	var director: Node = current_scene.get_node("GameDirector")
 	if role == "host":
 		director.get("stash")["wood"] = 30
@@ -109,37 +109,27 @@ func _run() -> bool:
 		director.get("stash")["fiber"] = 3
 		director.set("_dirty", true)
 	elif role == "client3":
-		if not await _wait_for(func() -> bool: return int(director.get("stash").get("wood", 0)) >= 3):
+		if not await _wait_for(func() -> bool: return int(director.get("stash").get("wood", 0)) >= 5):
 			return _fail("client3 never received the stash.")
 		var me: Node3D = _get_player(players_root, role)
-		var spot := Vector3.ZERO
-		var found := false
-		for offset: Vector3 in [Vector3(0, 0, -2.5), Vector3(2.5, 0, 0), Vector3(-2.5, 0, 0), Vector3(0, 0, 2.5), Vector3(2, 0, -2), Vector3(-2, 0, 2)]:
-			spot = me.global_position + offset
-			spot.y = 0.0
-			if str(director.call("placement_problem", "wall", spot, 45.0, me.global_position)).is_empty():
-				found = true
-				break
-		if not found:
-			return _fail("client3 found no free spot for a palisade.")
-		director.rpc_id(1, "request_place", "wall", spot, 45.0)
+		me.global_position = Vector3(17.0, 0.05, 37.6)
+		await create_timer(0.6).timeout
+		var fire_problem: String = me.call("light_campfire")
+		if not fire_problem.is_empty():
+			return _fail("client3 could not light a campfire: " + fire_problem)
 	var placed := await _wait_for(func() -> bool:
-		return int(director.call("count_built", "wall")) >= 1 and get_nodes_in_group("camp_structures").size() >= 2
+		return director.get("structures").size() >= 2 and get_nodes_in_group("interactable").any(func(n: Node) -> bool: return str(n.name).begins_with("Fire_campfire"))
 	)
 	if not placed:
-		return _fail("%s did not see the palisade client3 placed." % role)
-	print("PASS ", role, " sees the palisade placed by client3")
+		return _fail("%s did not see the campfire client3 lit." % role)
+	print("PASS ", role, " sees the campfire client3 lit")
 	# The remote client builds outside the former arena, crafts, and mines real ore.
 	var crafter: Node3D = _get_player(players_root, "client3")
 	var crafter_peer := int(str(crafter.name))
-	var bench := Vector3(17.0, 0, 35.6)
 	if role == "client3":
-		crafter.global_position = bench + Vector3(0, 0.05, 2.0)
+		var smith := current_scene.find_child("Npc_blacksmith", true, false) as Node3D
+		crafter.global_position = smith.global_position + Vector3(1.2, 0.05, 0)
 		await create_timer(0.6).timeout
-		director.rpc_id(1, "request_place", "workbench", bench, 0.0)
-	if not await _wait_for(func() -> bool: return director.call("count_built", "workbench") == 1):
-		return _fail("%s did not see the remote workbench." % role)
-	if role == "client3":
 		director.rpc_id(1, "request_craft", "stone_pick")
 		# Hide becomes leather at the workbench first (processed material).
 		director.rpc_id(1, "request_craft", "tanned_leather")
@@ -149,7 +139,7 @@ func _run() -> bool:
 		return director.call("has_gear", crafter_peer, "stone_pick") and crafter.get_node("VisualRoot/CharacterAvatar/Body/Torso/LeatherArmor").visible
 	):
 		return _fail("%s did not see the equipment client3 crafted." % role)
-	print("PASS ", role, " sees the workbench and leather armor client3 crafted")
+	print("PASS ", role, " sees the leather armor client3 crafted")
 	var copper := current_scene.get_node("Frontier/Copper_00") as Node3D
 	if role == "client3":
 		crafter.global_position = copper.global_position + Vector3(0, 0.05, 1.4)
@@ -165,13 +155,8 @@ func _run() -> bool:
 		crafter.global_position = berry.global_position + Vector3(0, 0.06, 1.65)
 		await create_timer(0.5).timeout
 		berry.rpc_id(1, "request_harvest")
-	if not await _wait_for(func() -> bool: return berry.get("depleted") and survival.call("retained_drops").size() == 1):
-		return _fail("%s did not see the fruit drop in the orchard." % role)
-	if role == "client3":
-		await create_timer(0.42).timeout
-		crafter.global_position = berry.global_position + Vector3(0, 0.06, -0.4)
-	if not await _wait_for(func() -> bool: return survival.call("status", crafter_peer)["fruit"] == 4 and survival.call("retained_drops").is_empty()):
-		return _fail("%s did not see the fruit reach client3's personal inventory." % role)
+	if not await _wait_for(func() -> bool: return berry.get("depleted") and int(director.get("stash").get("fruit", 0)) >= 3):
+		return _fail("%s did not see the fruit reach the shared stash." % role)
 	print("PASS ", role, " sees fruit collected in the wider world")
 	if role == "client3":
 		await create_timer(0.42).timeout
@@ -257,17 +242,19 @@ func _check_progression(role: String, players_root: Node, director: Node) -> boo
 	var druid := _get_player(players_root, "client3") as PlayerController
 	if role == "host":
 		var stash: Dictionary = director.get("stash")
-		for resource: String in ["fiber", "hide", "leather", "wood", "stone"]:
+		for resource: String in ["fiber", "hide", "leather", "wood", "stone", "fruit", "essence"]:
 			stash[resource] = 12
 		director.set("_dirty", true)
 	if role == "client3":
-		var bench := Vector3(17.0, 0, 35.6)
-		local.global_position = bench + Vector3(0, 0.06, 2.0)
+		local.global_position = Vector3(17.0, 0.06, 37.6)
 		await create_timer(0.65).timeout
-		director.rpc_id(1, "request_place", "workbench", bench, 0.0)
-		if not await _wait_for(func() -> bool: return director.call("count_built", "workbench") == 1):
-			return _fail("The remote Druid could not place the workbench.")
+		local.call("light_campfire")
+		if not await _wait_for(func() -> bool: return director.get("structures").size() == 2):
+			return _fail("The remote Druid could not light a campfire.")
 		director.rpc_id(1, "request_craft", "health_potion")
+		var smith := current_scene.find_child("Npc_blacksmith", true, false) as Node3D
+		local.global_position = smith.global_position + Vector3(1.2, 0.05, 0)
+		await create_timer(0.65).timeout
 		director.rpc_id(1, "request_craft", "leather_armor")
 	if not await _wait_for(func() -> bool:
 		return survival.call("status", druid.peer_id())["health_potion"] == 1 and director.call("armor_tier", druid.peer_id()) == 1

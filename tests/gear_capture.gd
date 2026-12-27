@@ -1,6 +1,6 @@
 extends SceneTree
-## Equipment slots, the axe line, creature drops, the potion bench with its
-## strength and defense potions, building rotation and mouse control.
+## Equipment slots, the axe line, creature drops, the campfire with its
+## strength and defense potions and mouse control.
 ## Run with a window to save screenshots in docs/ui/gear/:
 ##   godot --path . --script tests/gear_capture.gd
 ## Headless it runs the same checks without pictures.
@@ -42,38 +42,46 @@ func _run() -> void:
 	var stash: Dictionary = director.get("stash")
 	for kind: String in ["wolf", "goblin", "goblin", "goblin", "spider", "spider", "spider", "spider", "spider"]:
 		director.call("enemy_killed", _fake_enemy(kind, player.global_position + Vector3(4, 0, 0)))
+	var loot: Node = director.get("loot")
+	for id: int in (loot.get("bags") as Dictionary).keys():
+		(loot.get("bags") as Dictionary)[id]["pos"] = player.global_position
+		loot.call("take", id)
 	_expect(int(stash.get("meat", 0)) == 2, "A wolf leaves meat (%d)" % int(stash.get("meat", 0)))
 	_expect(int(stash.get("goblin_ear", 0)) == 3, "Every goblin leaves an ear")
 	_expect(int(stash.get("goblin_fang", 0)) >= 1, "Goblins often leave fangs (%d)" % int(stash.get("goblin_fang", 0)))
 	_expect(stash.has("troll_goo"), "Spiders can carry troll goo (%d)" % int(stash.get("troll_goo", 0)))
 
 	# --- Stations -----------------------------------------------------------
-	for key: String in ["fiber", "hide", "leather", "wood", "stone", "essence", "copper", "iron", "crystal", "goblin_fang", "goblin_ear", "troll_goo", "meat"]:
+	for key: String in ["fiber", "hide", "leather", "wood", "stone", "essence", "copper", "iron", "crystal", "goblin_fang", "goblin_ear", "troll_goo", "meat", "fruit", "raw_fish"]:
 		stash[key] = 28
 	var base := Vector3(17, 0, 35.6)
 	_move(player, base + Vector3(0, 0.08, 3.0))
 	await _frames(5)
-	director.rpc_id(1, "request_place", "workbench", base, 0.0)
-	await _frames(3)
-	director.rpc_id(1, "request_place", "forge", base + Vector3(3.2, 0, 0), 0.0)
-	await _frames(3)
-	director.rpc_id(1, "request_place", "alchemy", base + Vector3(-3.4, 0, 0), 0.0)
+	director.rpc_id(1, "request_campfire", base + Vector3(0, 0, 0.8))
 	await _frames(5)
-	for kind: String in ["workbench", "forge", "alchemy"]:
-		_expect(int(director.call("count_built", kind)) >= 1, "%s built" % kind)
+	_expect(director.get("structures").has("campfire_1"), "campfire lit")
 
 	# --- Gear: axes, pick, weapon, armor -------------------------------------
 	for key: String in ["fiber", "hide", "leather", "wood", "stone", "essence", "copper", "iron", "crystal"]:
 		stash[key] = 60
 	var menu := game_hud.get_node("CraftMenu")
-	_move(player, base + Vector3(1.6, 0.08, 1.1))
+	director.call("grant_xp", 3000)
+	_at_smith(player)
 	await _frames(4)
 	menu.call("open_for", player)
 	# The build swing nudges the hero: stand back in place before each craft.
 	for item: String in ["stone_axe", "sharp_axe", "stone_pick", "tempered_weapon", "leather_armor",
 			"copper_axe", "iron_axe", "diamond_axe", "copper_pick", "iron_pick", "iron_armor"]:
-		_move(player, base + Vector3(1.6, 0.08, 1.1))
+		_at_smith(player)
 		await _frames(2)
+		if Data.RECIPES[item].get("station", "") == "smith":
+			# armadura é com o ferreiro
+			_at_smith(player)
+			await _frames(2)
+			director.rpc_id(1, "request_craft", item)
+			await _frames(2)
+			_expect(director.call("has_gear", 1, item), "Forged %s" % item)
+			continue
 		var why: String = menu.call("current_problem", item)
 		_expect(menu.call("craft", Data.RECIPE_ORDER.find(item)), "Crafted %s %s" % [item, why])
 		await _frames(2)
@@ -97,13 +105,13 @@ func _run() -> void:
 	menu.call("set_open", false)
 
 	# --- Potions ------------------------------------------------------------
-	_move(player, base + Vector3(-3.4, 0.08, 1.2))
+	_move(player, base + Vector3(0, 0.08, 2.4))
 	await _frames(4)
 	menu.call("open_for", player)
 	await _frames(3)
-	_expect(menu.get("station") == "alchemy", "The potion bench opens on the Potions tab")
+	_expect(menu.get("station") == "alchemy", "The campfire opens on the Potions tab")
 	for item: String in ["strength_potion", "defense_potion", "health_potion"]:
-		_move(player, base + Vector3(-3.4, 0.08, 1.2))
+		_move(player, base + Vector3(0, 0.08, 2.4))
 		await _frames(2)
 		_expect(menu.call("craft", Data.RECIPE_ORDER.find(item)), "Brewed %s" % item)
 		await _frames(2)
@@ -119,14 +127,6 @@ func _run() -> void:
 	_expect(is_equal_approx(float(director.call("gear_stat", player, "damage_mult", 1.0)), damage_before * Data.STRENGTH_DAMAGE), "Strength potion: +25% damage")
 	await _wait_for(func() -> bool: return float(player.get("_damage_taken_mult")) < 0.95, 2.0)
 	_expect(float(player.get("_damage_taken_mult")) <= Data.DEFENSE_TAKEN + 0.01, "Defense potion: -30% damage taken")
-
-	# --- Meat as food ---------------------------------------------------------
-	needs["hunger"] = 40.0
-	needs["fruit"] = 0
-	var meat := int(stash["meat"])
-	survival.rpc_id(1, "request_eat")
-	await _frames(2)
-	_expect(int(stash["meat"]) == meat - 1 and float(needs["hunger"]) >= 79.0, "No fruit: G eats meat from the stash")
 
 	# --- Equipment window -----------------------------------------------------
 	_move(player, base + Vector3(0, 0.08, 4.5))
@@ -150,27 +150,6 @@ func _run() -> void:
 	inventory.call("close_inventory")
 	await _frames(2)
 
-	# --- Building rotation ------------------------------------------------------
-	var build := game_hud.get_node("BuildMode")
-	build.call("set_active", true)
-	build.call("select", Data.BUILD_ORDER.find("alchemy"))
-	var yaw := float(build.get("yaw"))
-	var wheel := InputEventMouseButton.new()
-	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
-	wheel.shift_pressed = true
-	wheel.pressed = true
-	build.call("_unhandled_input", wheel)
-	_expect(is_equal_approx(float(build.get("yaw")), fposmod(yaw + 45.0, 360.0)), "Shift + wheel turns the piece")
-	var middle := InputEventMouseButton.new()
-	middle.button_index = MOUSE_BUTTON_MIDDLE
-	middle.pressed = true
-	build.call("_unhandled_input", middle)
-	_expect(is_equal_approx(float(build.get("yaw")), fposmod(yaw + 90.0, 360.0)), "Middle click turns the piece")
-	_expect(build.get("selected") == Data.BUILD_ORDER.find("alchemy"), "Turning does not change the chosen piece")
-	await _frames(4)
-	await _shot("03_build_bar")
-	build.call("set_active", false)
-
 	# --- Mouse control ------------------------------------------------------------
 	if not _shots:
 		print("  --  Mouse checks need a window (headless has no cursor)")
@@ -185,37 +164,9 @@ func _run() -> void:
 	await _frames(25)
 	Input.action_release("move_left")
 	var facing: Vector3 = player.call("_facing")
-	_expect(facing.x > 0.7, "Walking left while the mouse is right keeps the hero facing the mouse (%.2f)" % facing.x)
-	var start := player.global_position
-	var target := player.global_position + Vector3(0, 0, -5)
-	root.warp_mouse(camera.unproject_position(target))
-	await _frames(2)
-	Input.parse_input_event(_alt(true))
-	Input.flush_buffered_events()
-	await _frames(40)
-	Input.parse_input_event(_alt(false))
-	Input.flush_buffered_events()
-	var walked := player.global_position - start
-	_expect(walked.z < -1.0, "Holding Alt walks toward the mouse (%.2f m)" % -walked.z)
-	survival.call("drop_fruit", player.global_position + Vector3(0, 0, -2.4), 2)
-	needs["fruit"] = 0
-	root.warp_mouse(camera.unproject_position(player.global_position + Vector3(0, 0, -3.0)))
-	await _frames(2)
-	Input.parse_input_event(_alt(true))
-	Input.flush_buffered_events()
-	var picked := await _wait_for(func() -> bool: return int(needs["fruit"]) >= 2, 4.0)
-	Input.parse_input_event(_alt(false))
-	Input.flush_buffered_events()
-	_expect(picked, "Alt-walking over dropped fruit picks it up")
+	var run_left: Vector3 = player.call("_get_camera_relative_direction", Vector2(-1, 0))
+	_expect(facing.dot(run_left) > 0.7, "Walking left while the mouse is right faces the run direction (%.2f)" % facing.dot(run_left))
 	await _shot("04_alchemy_bench_world")
-
-
-func _alt(down: bool) -> InputEventKey:
-	var event := InputEventKey.new()
-	event.physical_keycode = KEY_ALT
-	event.keycode = KEY_ALT
-	event.pressed = down
-	return event
 
 
 func _fake_enemy(kind: String, at: Vector3) -> Node3D:
@@ -278,3 +229,8 @@ func _expect(condition: bool, detail: String) -> void:
 	print("  OK  " if condition else "  FAIL  ", detail)
 	if not condition:
 		_failures += 1
+
+func _at_smith(player: Node3D) -> void:
+	var smith := current_scene.find_child("Npc_blacksmith", true, false) as Node3D
+	player.global_position = smith.global_position + Vector3(1.2, 0.05, 0)
+

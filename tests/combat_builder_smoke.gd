@@ -81,29 +81,6 @@ func run_checks() -> bool:
 	player.velocity = Vector3.ZERO
 	player.set("_walk", Vector3.ZERO)
 	await frames(10)
-	var ramp_pos := at + Vector3(0, 0, 5.5)
-	var build_ui := get_first_node_in_group("build_mode")
-	build_ui.call("select", Data.BUILD_ORDER.find("ramp"))
-	build_ui.call("set_active", true)
-	player.call("_face", Vector3.FORWARD, 0.0, true)
-	build_ui.set("yaw", 0.0)
-	build_ui.set("_mouse_time", -100.0)
-	build_ui.call("_update_placement")
-	check(str(build_ui.get("problem")).is_empty(), "Keyboard/gamepad ramp preview stays clear of its builder (%s at %s)" % [build_ui.get("problem"), build_ui.get("place_position")])
-	director.get("stash")["wood"] = 6
-	director.get("stash")["stone"] = 2
-	if DisplayServer.get_name() != "headless":
-		await frames(3)
-		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("res://docs/art/builder-menu.png")
-	build_ui.call("set_active", false)
-	var problem: String = director.call("placement_problem", "ramp", ramp_pos, 0.0, player.global_position)
-	check(problem.is_empty(), "Ramp fits the ledge: " + problem)
-	director.get("stash")["wood"] = 6
-	director.get("stash")["stone"] = 2
-	director.rpc_id(1, "request_place", "ramp", ramp_pos, 0.0)
-	await frames(40)
-	check(director.call("count_built", "ramp") == 1 and director.get("stash")["wood"] == 0, "Host builds and pays for a ramp without a workbench")
 	walk_world(Vector3.FORWARD)
 	for i in 160:
 		walk_world(Vector3.FORWARD)
@@ -128,7 +105,7 @@ func run_checks() -> bool:
 	var saved := Save.read(director.get("save_path"))
 	cache.call("apply_state", [1, false])
 	director.call("_restore_world", saved)
-	check(cache.get("depleted") and director.call("count_built", "ramp") == 1, "Reload restores the ramp and collected cache")
+	check(cache.get("depleted") , "Reload restores the collected cache")
 	var tree := current_scene.get_node("StarterClearing/Woodland/Harvest_Tree_00") as Node3D
 	var mesh := tree.get_node("Visual").get_child(0) as MeshInstance3D
 	check(mesh.mesh.get_aabb().size.y * tree.scale.y > 4.8, "Mature trees tower over the hero")

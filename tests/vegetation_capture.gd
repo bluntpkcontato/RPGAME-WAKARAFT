@@ -1,5 +1,5 @@
 extends SceneTree
-## Fixed cameras, independent of real mouse movement. Day / dusk, action / iso.
+## Fixed isometric camera, independent of real mouse movement.
 ## godot --path . --script res://tests/vegetation_capture.gd
 
 func _initialize() -> void:
@@ -27,14 +27,12 @@ func _initialize() -> void:
 		["01_camp", Vector3(-1, 0.1, 6), false],
 		["02_grove", Vector3(12, 0.1, 30), false],
 		["03_ruins", Vector3(22, 0.1, 100), false],
-		["04_forest_action", Vector3(12, 0.1, 30), true],
+		["04_forest_far", Vector3(12, 0.1, 30), true],
 	]:
 		player.global_position = shot[1]
 		player.velocity = Vector3.ZERO
 		player.reset_physics_interpolation()
-		rig.set("_action_yaw", 0.78)
-		rig.set("_action_pitch", -0.34)
-		rig.call("set_action_camera", shot[2])
+		rig.set("_user_zoom", 46.0 if shot[2] else 0.0)
 		rig.call("set_target", player, true)
 		for enemy in director.call("get_enemies"):
 			enemy.queue_free()

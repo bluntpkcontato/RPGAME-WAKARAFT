@@ -35,10 +35,12 @@ static func mesh(file: String, height: float, tree := true, tint := Color.WHITE)
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 			var normal_basis := frame.basis.inverse().transposed()
-			for i in vertices.size():
-				vertices[i] = (frame * vertices[i] - Vector3(0, bounds.position.y, 0)) * factor
-				if normals.size() > i:
-					normals[i] = (normal_basis * normals[i]).normalized()
+			# a peça inteira de uma vez, na conta nativa do motor
+			vertices = Transform3D(Basis.from_scale(Vector3.ONE * factor), Vector3(0, -bounds.position.y * factor, 0)) * frame * vertices
+			normals = Transform3D(normal_basis, Vector3.ZERO) * normals
+			if not is_equal_approx(normal_basis.x.length_squared(), 1.0) or not normal_basis.is_conformal():
+				for i in normals.size():
+					normals[i] = normals[i].normalized()
 			arrays[Mesh.ARRAY_VERTEX] = vertices
 			arrays[Mesh.ARRAY_NORMAL] = normals
 			# Tangents aren't needed by this diffuse foliage shader.
@@ -111,11 +113,11 @@ static func rock(variant: int, size: Vector3, fade := false, tint := Color.WHITE
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 			var normal_basis := frame.basis.inverse().transposed()
-			for i in vertices.size():
-				vertices[i] = (frame * vertices[i] - pivot) * factor
-				if normals.size() > i:
-					# Non-uniform stretch: scale normals by the inverse factor.
-					normals[i] = ((normal_basis * normals[i]) / factor).normalized()
+			vertices = Transform3D(Basis.from_scale(factor), -pivot * factor) * frame * vertices
+			# Non-uniform stretch: scale normals by the inverse factor.
+			normals = Transform3D(Basis.from_scale(Vector3.ONE / factor) * normal_basis, Vector3.ZERO) * normals
+			for i in normals.size():
+				normals[i] = normals[i].normalized()
 			arrays[Mesh.ARRAY_VERTEX] = vertices
 			arrays[Mesh.ARRAY_NORMAL] = normals
 			arrays[Mesh.ARRAY_TANGENT] = null

@@ -5,6 +5,7 @@ extends SceneTree
 
 const Catalog = preload("res://scripts/player/character_catalog.gd")
 const Talents = preload("res://scripts/game/talents.gd")
+const Attributes = preload("res://scripts/game/attributes.gd")
 
 var _failures := 0
 var _port := 57440
@@ -75,35 +76,17 @@ func _guardian(director: Node) -> void:
 	_expect((director.call("talents_of", 1) as Dictionary).size() == 5, "Guardian learns up the Bulwark branch")
 	_expect(not str(director.call("learn_problem", 1, "avenger")).is_empty(), "Bulwark closes the other subclasses")
 	await _set_talents(director, {"iron_skin": 3, "rallying_cry": 2, "bulwark": 1, "challenge": 2, "fortress": 1})
-	_expect(is_equal_approx(float(player.get("max_health")), 150.0 + 45.0), "Iron Skin: +45 health (%.0f)" % float(player.get("max_health")))
+	var guardian_base := 150.0 * (1.0 + Attributes.LEVEL_HEALTH_PCT * (Talents.MAX_LEVEL - 1))
+	_expect(is_equal_approx(float(player.get("max_health")), guardian_base + 30.0), "Iron Skin: +30 health (%.0f)" % float(player.get("max_health")))
 	_expect(is_equal_approx(float(player.get("_damage_taken_mult")), 0.7), "Bulwark + Fortress: 30% less damage taken")
 	player.set("health", 100.0)
 	director.call("resolve_special", player, player.global_position, Vector3.FORWARD)
 	await _frames(3)
 	_expect(float(player.get("health")) >= 120.0, "Mending Cry heals (%.0f)" % float(player.get("health")))
 	_expect(float(player.get("_guard")) > 4.0 + 2.0, "Challenge lengthens the guard")
-	# Master Builder branch: structures and towers.
+	# Veteran branch: rest and toughness.
 	await _set_talents(director, {"steady_hands": 2, "sharpened_stakes": 2, "master_builder": 1, "engineer": 1, "citadel": 1})
-	_expect(is_equal_approx(float(director.call("group_stat", "structure_armor_pct")), 0.55), "Structures take 55% less damage")
-	_expect(is_equal_approx(float(director.call("group_stat", "tower_damage_pct")), 0.4), "Towers hit 40% harder")
-	director.get("stash")["wood"] = 10
-	var spot := Vector3.ZERO
-	for offset: Vector3 in [Vector3(0, 0, -2.5), Vector3(2.5, 0, 0), Vector3(-2.5, 0, 0), Vector3(0, 0, 2.5), Vector3(3, 0, 3), Vector3(-3, 0, -3), Vector3(4, 0, -2)]:
-		spot = player.global_position + offset
-		spot.y = 0.0
-		if str(director.call("placement_problem", "wall", spot, 0.0, player.global_position)).is_empty():
-			break
-	director.rpc_id(1, "request_place", "wall", spot, 0.0)
-	await _frames(4)
-	var wall_id := ""
-	for id: String in director.get("structures"):
-		if director.get("structures")[id]["kind"] == "wall":
-			wall_id = id
-	_expect(not wall_id.is_empty(), "A palisade to test")
-	if not wall_id.is_empty():
-		var hp: float = director.get("structures")[wall_id]["hp"]
-		director.call("damage_structure", wall_id, 100.0)
-		_expect(is_equal_approx(hp - float(director.get("structures")[wall_id]["hp"]), 45.0), "Reinforced palisade takes 45 of 100")
+	_expect(is_equal_approx(float(director.call("group_stat", "rest_pct")), 0.6), "Veteran: the group rests 60%% faster (%.2f)" % float(director.call("group_stat", "rest_pct")))
 	# Avenger: Battle Shout rallies.
 	await _set_talents(director, {"heavy_blow": 3, "fury": 2, "avenger": 1, "battle_shout": 1, "judgment": 1})
 	director.call("resolve_special", player, player.global_position, Vector3.FORWARD)
@@ -157,16 +140,22 @@ func _druid(director: Node) -> void:
 	_expect(float(player.get("_guard")) > 0.0, "Blessing guards allies in the grove")
 	director.get("_groves").clear()
 	await _set_talents(director, {"thick_hide": 3, "claws": 2, "shifter": 1, "roar": 1, "ancient_beast": 1})
-	_expect(is_equal_approx(float(player.get("max_health")), 110.0 + 36.0), "Thick Hide: +36 health")
+	var druid_base := 110.0 * (1.0 + Attributes.LEVEL_HEALTH_PCT * (Talents.MAX_LEVEL - 1))
+	_expect(is_equal_approx(float(player.get("max_health")), druid_base + 24.0), "Thick Hide: +24 health")
 	player.set("special_cooldown", 0.0)
-	director.call("resolve_special", player, player.global_position, Vector3.FORWARD)
-	await create_timer(0.4).timeout
-	_expect(float(player.get("_bear")) > 8.0, "Bear Form (Ancient Beast) lasts 10 s")
-	_expect((player.get("avatar") as Node3D).scale.x > 1.1, "The bear is visibly bigger")
+	player.set("health", 50.0)
+	director.get("forms").call("_shift", player, 1, "bear")
+	await create_timer(0.7).timeout
+	_expect(float(player.get("form_left")) > 28.0, "Wild Bond: the bear lasts +6 s")
+	_expect(not (player.get("avatar") as Node3D).visible and player.get("beast") != null, "The bear replaces the hero")
+	_expect(float(player.get("health")) >= 80.0, "Ancient Beast heals 30 when transforming")
 	player.set("health", 100.0)
 	player.rpc_id(1, "_receive_hit", 10.0, player.global_position + Vector3.FORWARD)
 	await _frames(2)
-	_expect(is_equal_approx(float(player.get("health")), 94.0), "The bear takes 40%% less damage (%.1f)" % float(player.get("health")))
+	_expect(is_equal_approx(float(player.get("health")), 94.6), "The bear takes 46%% less damage (%.1f)" % float(player.get("health")))
+	director.get("forms").call("release", 1)
+	await _frames(3)
+	_expect((player.get("avatar") as Node3D).visible, "Back to human")
 	await _set_talents(director, {"thorns": 3, "hungry_roots": 2, "summoner": 1, "pack": 1, "forest_heart": 1})
 	director.get("_groves").clear()
 	director.call("_queue_spawn", "wolf", 0.0, 0)

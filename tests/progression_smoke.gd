@@ -45,24 +45,31 @@ func _run() -> void:
 	var stash: Dictionary = director.get("stash")
 	for key: String in ["fiber", "hide", "leather", "wood", "stone", "essence"]:
 		stash[key] = 25
-	var bench := Vector3(17, 0, 35.6)
-	_move(player, bench + Vector3(0, 0.08, 2.0))
+	stash["fruit"] = 25
+	var camp := Vector3(17, 0, 35.6)
+	_move(player, camp + Vector3(0, 0.08, 2.0))
 	await _frames(5)
-	director.rpc_id(1, "request_place", "workbench", bench, 0.0)
+	director.rpc_id(1, "request_campfire", camp)
+	await _frames(4)
 	var menu := game_hud.get_node("CraftMenu")
 	menu.call("open_for", player)
 	var recipe := Data.RECIPE_ORDER.find("health_potion")
-	_expect(menu.call("craft", recipe) and menu.call("craft", recipe), "The workbench can brew repeatable healing potions")
-	menu.call("craft", Data.RECIPE_ORDER.find("leather_armor"))
+	_expect(menu.call("craft", recipe) and menu.call("craft", recipe), "The campfire brews repeatable healing potions")
+	var back: Vector3 = player.global_position
+	_at_smith(player)
+	director.rpc_id(1, "request_craft", "leather_armor")
+	await process_frame
+	await process_frame
+	player.global_position = back
 	menu.call("set_open", false)
 	var needs: Dictionary = survival.call("status", 1)
-	_expect(needs["health_potion"] == 2 and stash["fiber"] == 18 and stash["essence"] == 23, "Crafting pays the shared stash and puts the potions in the personal bag")
+	_expect(needs["health_potion"] == 7 and stash["fruit"] == 21 and stash["essence"] == 23, "Crafting pays the shared stash and puts the potions in the personal bag")
 	_expect(director.call("armor_tier", 1) == 1, "New leather equips as an upgrade")
 	director.rpc_id(1, "request_equip_armor", 3)
 	_expect(director.call("armor_tier", 1) == 1, "A player can only equip owned armor")
-	_key(KEY_TAB)
+	_key(KEY_I)
 	await _frames(4)
-	_expect(inventory.visible and player.inventory_open, "Tab opens the actual backpack UI")
+	_expect(inventory.visible and player.inventory_open, "I opens the actual backpack UI")
 	var armor: Array = inventory.get("_armor_buttons")
 	armor[0].pressed.emit()
 	await _frames(3)
@@ -70,20 +77,13 @@ func _run() -> void:
 	armor[1].pressed.emit()
 	await _frames(3)
 	_expect(player.max_health == 130.0, "Re-equipping leather recalculates the health bonus")
-	_key(KEY_TAB)
+	_key(KEY_I)
 	await _frames(4)
 	_expect(not inventory.visible and not player.inventory_open, "Closing the bag restores character input")
-	var build := game_hud.get_node("BuildMode")
-	build.call("set_active", true)
-	var before: int = build.get("selected")
-	_key(KEY_TAB)
-	await _frames(4)
-	_expect(build.get("selected") != before and not inventory.visible, "Tab still cycles structures in build mode")
-	build.call("set_active", false)
 	player.health = 62.0
 	_key(KEY_H)
 	await _frames(4)
-	_expect(is_equal_approx(player.health, 104.0) and needs["health_potion"] == 1, "H consumes a single potion and heals 42")
+	_expect(is_equal_approx(player.health, 104.0) and needs["health_potion"] == 6, "H consumes a single potion and heals 42")
 	_move(player, Data.HEARTH_POS + Vector3(0, 0.08, 1.9))
 	survival.rpc_id(1, "request_learn_technique")
 	_expect(not needs["technique"], "The campfire waits until the ruins are restored")
@@ -123,7 +123,7 @@ func _run() -> void:
 	survival.rpc_id(1, "request_learn_technique")
 	_expect(not needs["technique"], "The group reward still requires returning to the campfire to learn")
 	_move(player, Data.HEARTH_POS + Vector3(0, 0.08, 1.9))
-	_key(KEY_TAB)
+	_key(KEY_I)
 	await _frames(3)
 	var learn: Button = inventory.get("_learn")
 	_expect(inventory.visible and not learn.disabled, "The backpack offers training by the campfire after restoring the ruins")
@@ -134,7 +134,7 @@ func _run() -> void:
 		current_scene.get_node("CameraRig").call("set_target", player, true)
 		await create_timer(0.45).timeout
 		await _save_image(_capture)
-	_key(KEY_TAB)
+	_key(KEY_I)
 	await _frames(3)
 	_move(player, Vector3(84, 0.08, -8))
 	var wolf: Node3D = director.call("_spawn_creature", "wolf", Vector3(94, 0, -8))
@@ -158,7 +158,7 @@ func _run() -> void:
 	hud.start_host()
 	await _frames(12)
 	var restored: Dictionary = survival.call("status", 1)
-	_expect(restored["technique"] and restored["health_potion"] == 1 and director.call("armor_tier", 1) == 1, "Reload restores the backpack and class progression")
+	_expect(restored["technique"] and restored["health_potion"] == 6 and director.call("armor_tier", 1) == 1, "Reload restores the backpack and class progression")
 	root.get_node("NetworkManager").call("leave_game")
 	for path: String in [save, save + ".bak", save + ".tmp"]:
 		if FileAccess.file_exists(path):
@@ -231,3 +231,9 @@ func _expect(condition: bool, detail: String) -> void:
 	print("  OK  " if condition else "  FAIL  ", detail)
 	if not condition:
 		_failures += 1
+
+
+func _at_smith(player: Node3D) -> void:
+	var smith := current_scene.find_child("Npc_blacksmith", true, false) as Node3D
+	player.global_position = smith.global_position + Vector3(1.2, 0.05, 0)
+

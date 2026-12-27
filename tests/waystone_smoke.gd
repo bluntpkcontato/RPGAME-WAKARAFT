@@ -42,7 +42,7 @@ func _run() -> void:
 	_move(player, altar.global_position + Vector3(0, 0.08, -1.2))
 	altar.rpc_id(1, "request_use")
 	_expect(ruin.stage == Ruins.Stage.SEALED, "The altar requires both seals")
-	_expect(not str(director.call("placement_problem", "wall", ruin.global_position, 0.0, player.global_position)).is_empty(), "Construction cannot block the courtyard")
+	_expect(not str(director.call("campfire_problem", player.global_position + Vector3(0, 0, -1), player.global_position)).is_empty(), "A campfire cannot be lit in the courtyard")
 	_move(player, west.global_position + Vector3(0.75, 0.08, -1.2))
 	await _frames(5)
 	Input.action_press("interact")
@@ -62,7 +62,9 @@ func _run() -> void:
 	if sentinels.size() != 1:
 		return
 	var sentinel := sentinels[0] as Node3D
-	_expect(is_equal_approx(sentinel.get("max_health"), Data.ENEMIES["waystone_sentinel"]["health"]), "Solo health scales for one participant")
+	var region := Data.region_level(Vector2(sentinel.global_position.x - Data.VILLAGE_CENTER.x, sentinel.global_position.z - Data.VILLAGE_CENTER.z).length())
+	_expect(int(sentinel.get("level")) == region, "The rune golem takes the level of its region (%d)" % region)
+	_expect(is_equal_approx(sentinel.get("max_health"), float(Data.ENEMIES["waystone_sentinel"]["health"]) * Data.ENEMY_HEALTH * (1.0 + Data.ENEMY_HEALTH_PER_LEVEL * (region - 1))), "Solo health scales for one participant and the region level")
 	_expect(ruin.snapshot()["stage"] == Ruins.Stage.READY, "Saving during combat preserves the two seals and allows a rematch")
 	if not _capture.is_empty():
 		await _render(player, director, ruin, Vector3(2.5, 0.08, 1.95), _capture.get_basename() + "-sentinela.png", 0.62)
@@ -73,6 +75,9 @@ func _run() -> void:
 	sentinel.call("take_damage", hp * 0.61, player)
 	sentinel.set("_attack_index", 2)
 	_expect(sentinel.call("_next_attack")["radius"] > 5.0, "The weakened Sentinel gains a larger, telegraphed rupture")
+	_expect(float(sentinel.get("_roar_hold")) > 0.5 and bool(sentinel.call("_sentinel_enraged")), "Crossing into fury makes the golem stop and roar")
+	sentinel.set("_attack", {"recover": 1.0})
+	_expect(float(sentinel.call("_recover_time")) < 0.9, "Furious golem recovers faster (windups stay the same)")
 	sentinel.call("take_damage", hp, player)
 	_expect(ruin.stage == Ruins.Stage.REWARD and not director.get("boss_defeated"), "The Sentinel unlocks its own reward independently of the Troll")
 	var stash: Dictionary = director.get("stash")
@@ -87,7 +92,8 @@ func _run() -> void:
 	altar.rpc_id(1, "request_use")
 	_expect(ruin.stage == Ruins.Stage.RESTORED and stash["crystal"] == 6 and stash["essence"] == essence + 10, "The group receives the complete offering only once")
 	_expect(ruin.checkpoint().is_equal_approx(director.call("respawn_point", ruin.global_position)), "Deaths near the ruins use the new checkpoint")
-	_expect(Data.HEARTH_POS.is_equal_approx(director.call("respawn_point", Vector3.ZERO)), "Distant deaths keep the normal shelter rules")
+	var village := WorldTerrain.snap(Data.VILLAGE_CENTER + Vector3(0, 0, 5.2))
+	_expect(village.is_equal_approx(director.call("respawn_point", Vector3.ZERO)), "Distant deaths go back to the village")
 	_expect(director.call("save_world") == OK, "The restored ruin serializes to the normal save")
 	root.get_node("NetworkManager").call("leave_game")
 	await _frames(5)

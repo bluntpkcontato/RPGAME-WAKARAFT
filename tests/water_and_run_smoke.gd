@@ -64,13 +64,15 @@ func _run() -> void:
 	player.set("mouse_look", false)
 	var cam := current_scene.get_node_or_null("CameraRig")
 	if cam != null:
-		cam.set("exploration_size", 11.5)
+		cam.set("exploration_size", 15.5)
 		cam.set("capture_mouse_topdown", false)
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		cam.call("set_target", player, true)
 
 	Input.action_press("move_left")
-	for _i in 24:
+	# 34 frames: the hero reaches the bridge rail around frame 24 and must
+	# have turned to the slide direction by now.
+	for _i in 34:
 		await physics_frame
 	var vel: Vector3 = player.get("velocity")
 	var visual_root: Node3D = player.get("visual_root")
@@ -103,7 +105,6 @@ func _run() -> void:
 		dir_a.y = 0.0
 		_check(aim_a.dot(dir_a.normalized()) > 0.95, "Tab-Target auto-aims directly at locked enemy")
 		if cam != null:
-			cam.call("set_action_camera", true)
 			cam.call("set_target", player, true)
 		for _i in 12:
 			await process_frame
@@ -111,9 +112,9 @@ func _run() -> void:
 		var target_panel: Control = game_hud.get("_target_panel") if game_hud != null else null
 		_check(target_panel != null and target_panel.visible, "HUD target bar becomes visible on lock-on")
 		var cam3d := get_root().get_camera_3d()
-		_check(cam3d != null and cam3d.projection == Camera3D.PROJECTION_PERSPECTIVE, "Action 3rd-person camera uses perspective projection")
+		_check(cam3d != null and cam3d.projection == Camera3D.PROJECTION_PERSPECTIVE, "Isometric camera keeps its narrow perspective lens")
 		await RenderingServer.frame_post_draw
-		root.get_texture().get_image().save_png("res://docs/art/action_3rd_person.png")
+		root.get_texture().get_image().save_png("res://docs/art/isometric_lock_on.png")
 		var second_lock: Node3D = player.call("cycle_target")
 		_check(second_lock == wolf_b, "cycle_target switches cleanly to second nearby enemy")
 		player.call("clear_target")

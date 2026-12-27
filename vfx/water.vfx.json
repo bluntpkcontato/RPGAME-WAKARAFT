@@ -1,0 +1,148 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "water",
+ "space": "3d",
+ "duration": 0.6,
+ "layers": [
+  {
+   "id": "drops",
+   "type": "burst",
+   "role": "core",
+   "count": 11,
+   "mesh": "drop",
+   "size": [
+    0.1,
+    0.24
+   ],
+   "speed": [
+    1.8,
+    3.8
+   ],
+   "lifetime": [
+    0.3,
+    0.55
+   ],
+   "color": [
+    [
+     0,
+     "#f4fcff"
+    ],
+    [
+     1,
+     "#8cc4e0"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.0,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "velocity",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 16,
+   "life": 0.0,
+   "spread": 0.2,
+   "gravity": -10
+  },
+  {
+   "id": "rim",
+   "type": "burst",
+   "role": "core",
+   "count": 7,
+   "mesh": "puff",
+   "size": [
+    0.12,
+    0.24
+   ],
+   "speed": [
+    0.8,
+    1.6
+   ],
+   "lifetime": [
+    0.25,
+    0.45
+   ],
+   "color": [
+    [
+     0,
+     "#f4fcff"
+    ],
+    [
+     1,
+     "#a8d4e8"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 0.95,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     0.35
+    ],
+    [
+     0.18,
+     1
+    ],
+    [
+     0.6,
+     0.82
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 10,
+   "life": 0.0,
+   "emit_shape": "ring",
+   "emit_size": [
+    0.15,
+    0,
+    0
+   ],
+   "radial": 0.95,
+   "drag": 3
+  }
+ ]
+}

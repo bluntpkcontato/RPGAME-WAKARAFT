@@ -6,6 +6,7 @@ extends Node3D
 ## facings. Elevated idle art is selected from the actual camera pitch.
 
 const PixelFx = preload("res://scripts/combat/pixel_fx.gd")
+const SpriteMotion = preload("res://scripts/player/sprite_motion.gd")
 const ARMOR_SHADER = preload("res://shaders/sprite_hero_armor.gdshader")
 const ATLAS_ROOT := "res://assets/characters/sprites/"
 ## Armor tier visual highlights on 2D hero sprites (0 = starter, 1 = leather, 2 = iron, 3 = runic).
@@ -19,7 +20,7 @@ const ACTIONS := ["idle", "walk", "run", "jump", "attack", "dodge_blink", "dodge
 ## (no axe sheet yet: chopping swings the pickaxe; without it, the work crouch).
 const POSE_FALLBACK := {"chop": "mine", "mine": "build", "run": "walk"}
 ## Hero shown for each class (others fall back to DEFAULT_HERO).
-const CLASS_HERO := {"arcanist": "runa", "guardian": "haldor", "ranger": "sigrid", "druid": "druid"}
+const CLASS_HERO := {"arcanist": "runa", "guardian": "haldor", "ranger": "sigrid", "druid": "druid", "necromancer": "runa"}
 const DEFAULT_HERO := "runa"
 ## Column order in every atlas: S, SW, W, NW, N, NE, E, SE in screen terms.
 const DIRECTIONS := 8
@@ -40,12 +41,13 @@ static var _stature_cache := {}
 const BASELINE_PX := 88.0
 const CELL_H := 96.0
 ## Painted sprites carry their own light: keep them unshaded and only dim at night.
-const NIGHT_TINT := Color(0.46, 0.52, 0.74)
+const NIGHT_TINT := Color(0.62, 0.68, 0.9)
 ## The sprite is pushed this far toward the (orthographic) camera so uneven
 ## ground, path and grass never clip its feet; on screen it does not move.
 const DEPTH_LIFT := 0.7
 ## Run cycle speed (frames per second) when the hero has several run frames.
 const RUN_FPS := 9.0
+const STRIDE_DUST_M := 1.3
 ## Walk cycle speed when an atlas has several walk frames (the druid spirits).
 const WALK_FPS := 6.0
 ## A dodge roll is a somersault in three phases (fractions of the dodge time):
@@ -102,6 +104,8 @@ var _flash := 0.0
 var _flash_color := Color.WHITE
 var _pixel := HERO_HEIGHT / HEIGHT_PX
 var _day_night: Node
+var _motion := SpriteMotion.new()
+var _strides := 0
 var _cell := Vector2(132, 96)
 var _baseline := BASELINE_PX
 var _soft := false
@@ -139,6 +143,8 @@ func _ready() -> void:
 	_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sprite.hframes = DIRECTIONS
 	_sprite.centered = true
+	# Placed every rendered frame from the interpolated body position.
+	_sprite.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	# Put the feet baseline of the cell on the node origin.
 	_sprite.offset = Vector2(0, _baseline - _cell.y * 0.5)
 	add_child(_sprite)
@@ -230,6 +236,7 @@ func action(name: String, _step := 0, length := 0.5) -> void:
 		_landed = false
 		_ghost_clock = 0.0
 	if name == "hit":
+		_motion.hit()
 		flash(Color(1, 0.35, 0.3), 1.0)
 
 
@@ -261,7 +268,9 @@ func _apply_armor_material() -> void:
 	var has_armor := _armor_tier > 0 and ARMOR_STYLES.has(_armor_tier)
 	# Painted sprites always use the shader so their camera-facing quad writes
 	# upright vertical depth (no clipping into bridge railings/walls behind them).
-	if (not has_armor and not _painted) or _soft:
+	# Every hero sprite uses it (also for the light ink outline), except the
+	# soft glowing spirit forms, whose blended edges cannot take a hard line.
+	if _soft:
 		_sprite.material_override = null
 		return
 	if _armor_mat == null:
@@ -320,12 +329,14 @@ func _process(delta: float) -> void:
 			row = int(played[int(t * played.size())])
 	elif airborne:
 		pose = "jump"
-	elif ratio > 0.06 and _sequences.get("walk", []).size() > 1 and (ratio <= 0.72 or not _textures.has("run")):
-		# Walk cycle frames (spirits, Sigrid's two strides): step through them,
-		# faster when moving faster; above run speed the run pose takes over.
+	elif ratio > 0.06 and _sequences.get("walk", []).size() > 1:
+		# The painted walk cycle (both legs, five frames) is the hero's normal
+		# locomotion at every speed: frames follow the distance walked, so the
+		# legs cycle faster when moving faster and never slide. The run pose
+		# is left for heroes without a walk cycle.
 		pose = "walk"
 		var cycle: Array = _sequences["walk"]
-		var stride := int(_clock * WALK_FPS * clampf(0.6 + ratio, 0.6, 1.6))
+		var stride := int(_motion.travelled * SpriteMotion.WALK_FRAMES_PER_M) if _motion.stepping() else int(_clock * WALK_FPS * clampf(0.6 + ratio, 0.6, 1.6))
 		row = int(cycle[stride % cycle.size()])
 		bob = 1 if stride % 2 == 1 else 0
 	elif ratio > 0.72:
@@ -334,7 +345,7 @@ func _process(delta: float) -> void:
 		if sequence.size() > 1 or not _generated_key("run", _direction_index()).is_empty():
 			# Real run cycle: RUN_FPS frames per second through the atlas rows,
 			# lifting a pixel on the passing/contact frames.
-			var step := int(_clock * RUN_FPS)
+			var step := int(_motion.travelled * SpriteMotion.RUN_FRAMES_PER_M) if _motion.stepping() else int(_clock * RUN_FPS)
 			row = int(sequence[step % sequence.size()]) if not sequence.is_empty() else 0
 			bob = 1 if step % 2 == 1 else 0
 		else:
@@ -348,7 +359,9 @@ func _process(delta: float) -> void:
 		bob = 1 if fmod(_clock, 1.6) < 0.8 else 0 # breathing: one pixel
 	_still = pose == "idle" and ratio <= 0.06 and _action_left <= 0.0 and not airborne and not fallen
 	_set_pose(pose)
-	var direction := _direction_index()
+	_update_motion(delta)
+	_footstep_dust()
+	var direction := _motion.column(_direction_angle(), delta, _action_left > 0.0 or _spin_left > 0.0)
 	if not _active_generated.is_empty():
 		var count := int(_active_generated.frames[direction])
 		if _action_left > 0.0:
@@ -357,6 +370,9 @@ func _process(delta: float) -> void:
 		else:
 			var fps := RUN_FPS if ratio > 0.72 else (WALK_FPS if ratio > 0.06 else 2.0)
 			row = int(_clock * fps) % maxi(count, 1)
+			if _motion.stepping() and ratio > 0.06:
+				var per_metre := SpriteMotion.RUN_FRAMES_PER_M if ratio > 0.72 else SpriteMotion.WALK_FRAMES_PER_M
+				row = int(_motion.travelled * per_metre) % maxi(count, 1)
 	_row = clampi(row, 0, _sprite.vframes - 1)
 	_sprite.frame = _row * DIRECTIONS + direction
 	_update_scale(direction)
@@ -379,6 +395,8 @@ func _place(delta: float, bob: int) -> void:
 	# Painted animation already contains vertical motion. Translating the whole
 	# card for "breathing" made planted boots float above the selection ring.
 	var feet := global_position + Vector3(0, 0 if _painted else bob * _pixel, 0)
+	if SpriteMotion.enabled:
+		feet = get_global_transform_interpolated().origin + _motion.offset
 	var base_basis := view
 	var height_comp := 1.0
 	if cam != null and _painted:
@@ -448,6 +466,9 @@ func _place(delta: float, bob: int) -> void:
 					turned = settle
 			var k := sin(v * PI) * (1.0 - v * 0.5)
 			squash = Vector2(1.0 + 0.16 * k, 1.0 - 0.22 * k + 0.06 * sin(v * TAU) * v)
+	if SpriteMotion.enabled and _spin_left <= 0.0:
+		turned = base_basis.rotated(base_basis.z.normalized(), _motion.lean)
+		squash *= _motion.scale
 	_sprite.global_transform = Transform3D(turned * Basis.from_scale(Vector3(squash.x, squash.y * height_comp, 1.0)), feet)
 	if _shadow != null:
 		# The shadow shrinks and fades a little while the body is in the air.
@@ -674,7 +695,10 @@ func _update_camera_view() -> void:
 
 
 func _generated_key(pose: String, direction: int) -> String:
-	var views: Array = ["topdown", "normal"] if elevated_view and _still else ["normal"]
+	# The "seen from above" sheets (topdown/*) were dropped by the user: they
+	# read worse than the normal art under the isometric camera. Only the
+	# normal view is used, at every camera angle.
+	var views: Array = ["normal"]
 	for view: String in views:
 		var key := view + "/" + pose
 		if not _generated_textures.has(key):
@@ -714,13 +738,18 @@ func _set_pose(pose: String) -> void:
 
 ## Facing of the hero relative to the screen, snapped to 8 sheet columns.
 func _direction_index() -> int:
+	return posmod(int(round(_direction_angle())), DIRECTIONS)
+
+
+## The same facing before snapping, in column units.
+func _direction_angle() -> float:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
-		return 0
+		return 0.0
 	var facing := -global_basis.z
 	facing.y = 0.0
 	if facing.length_squared() < 0.0001:
-		return 0
+		return 0.0
 	facing = facing.normalized()
 	var right := cam.global_basis.x
 	right.y = 0.0
@@ -729,9 +758,35 @@ func _direction_index() -> int:
 	var sx := facing.dot(right.normalized())
 	var sy := facing.dot(toward.normalized())
 	# 0 = facing the viewer (S); positive turns toward screen-left (SW, W, NW...).
-	var angle := atan2(-sx, sy)
-	var step := int(round(angle / (TAU / DIRECTIONS)))
-	return posmod(step, DIRECTIONS)
+	return atan2(-sx, sy) / (TAU / DIRECTIONS)
+
+
+## A small puff behind the heels every other stride while running.
+func _footstep_dust() -> void:
+	if not _motion.stepping() or ratio <= 0.72 or airborne or _spin_left > 0.0:
+		return
+	var strides := int(_motion.travelled / STRIDE_DUST_M)
+	if strides == _strides:
+		return
+	_strides = strides
+	var scene := get_tree().current_scene
+	if scene != null:
+		PixelFx.emit(scene, global_position + global_basis.z * 0.25 + Vector3(0, 0.08, 0), "step_dust")
+
+
+func _update_motion(delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if not SpriteMotion.enabled or cam == null:
+		return
+	var facing := -global_basis.z
+	facing.y = 0.0
+	var right := cam.global_basis.x
+	right.y = 0.0
+	var attack := -1.0
+	if _action == "attack" and _action_left > 0.0:
+		attack = clampf(1.0 - _action_left / maxf(_action_len, 0.01), 0.0, 1.0)
+	_motion.update(delta, hero, get_global_transform_interpolated().origin, facing.normalized(), right.normalized(),
+			airborne, _still, attack)
 
 
 func _make_shadow() -> MeshInstance3D:

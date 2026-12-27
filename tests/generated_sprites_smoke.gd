@@ -41,7 +41,7 @@ func run() -> void:
 		face(v, 5)
 		v.ratio = 1.0
 		v._process(0.05)
-		check(v._sprite.texture.resource_path.ends_with("generated/normal_run.png"), hero + " NE run uses generated clip")
+		check(v._pose_name == "walk" and v._sprite.texture.resource_path.ends_with(hero + "_walk.png"), hero + " moving at full speed plays the painted two-leg walk cycle")
 		var first: int = v._sprite.frame
 		v._process(0.2)
 		check(v._sprite.frame != first, hero + " run advances")
@@ -60,28 +60,11 @@ func run() -> void:
 		v._action_left = 0
 		pitch(48)
 		v._process(0.01)
-		check(v.elevated_view and v._sprite.texture.resource_path.ends_with("generated/topdown_idle.png"), hero + " overhead camera selects elevated art")
+		check(not v._using_elevated_art and not v._sprite.texture.resource_path.contains("topdown"), hero + " overhead camera keeps the normal art (top-down sheets dropped)")
 		face(v, 5)
 		v.ratio = 1.0
 		v._process(0.02)
-		check(v._sprite.texture.resource_path.ends_with("generated/normal_run.png"), hero + " overhead movement never freezes in idle art")
-		v.ratio = 0.0
-		for direction in 8:
-			face(v, direction)
-			v._process(0.01)
-			var image: Image = v._sprite.texture.get_image()
-			var cell := Vector2i(v._generated_cell)
-			var tile := image.get_region(Rect2i(direction * cell.x, 0, cell.x, cell.y))
-			check(v._sprite.frame % 8 == direction and tile.get_used_rect().has_area(), hero + " elevated direction " + str(direction) + " is nonempty")
-		pitch(37)
-		v._update_camera_view()
-		check(v.elevated_view, hero + " hysteresis keeps elevated at 37 degrees")
-		pitch(30)
-		v._process(0.01)
-		check(not v.elevated_view and not v._sprite.texture.resource_path.ends_with("generated/topdown_idle.png"), hero + " low camera restores normal art")
-		pitch(37)
-		v._update_camera_view()
-		check(not v.elevated_view, hero + " hysteresis keeps normal at 37 degrees")
+		check(v._pose_name == "walk" and not v._using_elevated_art, hero + " overhead movement never freezes in idle art")
 		v.queue_free()
 		await process_frame
 	var spirit := Visual.new()

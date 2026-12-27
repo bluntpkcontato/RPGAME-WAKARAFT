@@ -51,7 +51,7 @@ func _initialize() -> void:
 				if not passable:
 					blocked[Vector3i(p)] = rock
 	print("Route samples: %d" % samples)
-	# Sanity: the probe does see rocks (one of the cave wall rocks).
+	# Sanity: the probe does see rocks (any frontier rock).
 	var rock_count := current_scene.get_node("Frontier").get_children().filter(func(n: Node) -> bool: return n.has_meta("rock")).size()
 	_check(rock_count > 300, "Rocks carry bodies (%d)" % rock_count)
 	var probe_rock: Node3D = current_scene.get_node("Frontier").get_children().filter(func(n: Node) -> bool: return n.has_meta("rock"))[0]
@@ -63,8 +63,10 @@ func _initialize() -> void:
 		["Camp hearth", Vector3(0, 0, 3)],
 		["Village square", Vector3(-196, 0, 4)],
 		["Waystone courtyard", Vector3(28, 0, 113)],
-		["Cave entrance", Vector3(39, 0, -26.5)],
-		["Cave gallery", Vector3(39, 0, -33)],
+		["Old quarry", Vector3(39, 0, -26.5)],
+		["Iron Cave mouth", Vector3(93.25, 0, -34.75)],
+		["Marsh Den mouth", Vector3(-130.75, 0, 185.25)],
+		["Crypt mouth", Vector3(5.25, 0, 137.25)],
 	]:
 		var at: Vector3 = spot[1]
 		query.transform = Transform3D(Basis(), Vector3(at.x, WorldTerrain.height_at(at.x, at.z) + 1.2, at.z))

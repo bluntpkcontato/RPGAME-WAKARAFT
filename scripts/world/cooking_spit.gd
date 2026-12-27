@@ -1,12 +1,12 @@
 extends Node3D
-## A roasting spit over a small fire: a cooking station (the "cooking" recipes
-## in the craft menu). Purely a world prop on every peer; the director counts
-## it as a station through the "npc_station" group, like the village smith.
+## A cauldron over a small fire: a place to brew potions, like any campfire.
+## Purely a world prop on every peer; the director counts it as a station
+## through the "npc_station" group, like the village smith.
 
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 
 ## Station kinds this prop provides (read by GameDirector.near_craft_station).
-var stations: Array = ["cooking"]
+var stations: Array = ["alchemy"]
 ## Draw its own little fire (false when it sits by an existing campfire).
 @export var with_fire := true
 
@@ -14,17 +14,8 @@ var stations: Array = ["cooking"]
 func _ready() -> void:
 	add_to_group("interactable")
 	add_to_group("npc_station")
-	var wood := LowPoly.material("#6b4a30")
 	var dark := LowPoly.material("#3f2c1d")
-	for side: float in [-1.0, 1.0]:
-		LowPoly.limb(self, wood, Vector3(side * 0.55, 0, 0), Vector3(side * 0.5, 0.95, 0), 0.05, 0.04, 5)
-		LowPoly.limb(self, wood, Vector3(side * 0.5, 0.82, 0), Vector3(side * 0.62, 1.05, 0.06), 0.035, 0.025, 4)
-		LowPoly.limb(self, wood, Vector3(side * 0.5, 0.82, 0), Vector3(side * 0.4, 1.05, -0.06), 0.035, 0.025, 4)
-	LowPoly.limb(self, dark, Vector3(-0.68, 0.9, 0), Vector3(0.68, 0.9, 0), 0.025, 0.025, 5)
-	# A fish and a haunch on the spit.
-	LowPoly.loft(LowPoly.group("Fish", self, Vector3(-0.2, 0.9, 0)), LowPoly.material("#c98a4e"),
-		[Vector4(-0.02, 0.02, 0.05, 0), Vector4(0.1, 0.06, 0.09, 0), Vector4(0.22, 0.02, 0.05, 0)], 6).rotation_degrees = Vector3(0, 0, 90)
-	LowPoly.box(self, LowPoly.material("#9c4a2e"), Vector3(0.2, 0.16, 0.16), Vector3(0.22, 0.9, 0))
+	preload("res://scripts/world/structure_models.gd").cauldron(self, 0.55)
 	if with_fire:
 		var stone := LowPoly.material("#77736a")
 		for i in 7:
@@ -62,4 +53,4 @@ func interaction_info(_player: Node) -> Dictionary:
 	var director := get_tree().get_first_node_in_group("director")
 	if director == null or not bool(director.call("is_running")):
 		return {}
-	return {"kind": "craft", "priority": 2, "hold": 0.25, "text": "Cozinhar no espeto / Cook on the spit", "ok": true, "station": "cooking"}
+	return {"kind": "craft", "priority": 2, "hold": 0.25, "text": "Cozinhar poções / Brew potions", "ok": true, "station": "alchemy"}

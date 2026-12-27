@@ -11,6 +11,7 @@ extends Node3D
 ## Only the arch pillars, the ruin walls and the lantern post collide; nothing
 ## is placed on the walkable trail itself.
 
+const FlowerMesh = preload("res://scripts/world/flower_mesh.gd")
 const MeshBuilder = preload("res://scripts/world/woodland_meshes.gd")
 const Woodland = preload("res://scripts/world/woodland.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
@@ -615,29 +616,4 @@ func _tuft_mesh() -> ArrayMesh:
 
 ## A short stem with a five-petal star head.
 func _flower_mesh(color: Color) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var stem := grass_color.lightened(0.1)
-	st.set_normal(Vector3.UP)
-	for v: Vector3 in [Vector3(-0.015, 0, 0), Vector3(0.015, 0, 0), Vector3(0.0, 0.3, 0)]:
-		st.set_color(stem)
-		st.add_vertex(v)
-	var centre := Vector3(0, 0.3, 0)
-	for i in 5:
-		var a0 := TAU * i / 5.0
-		var a1 := a0 + TAU / 10.0
-		var a2 := a0 + TAU / 5.0
-		for v: Vector3 in [centre, centre + Vector3(sin(a0), 0, cos(a0)) * 0.035, centre + Vector3(sin(a1), 0.01, cos(a1)) * 0.085]:
-			st.set_color(color)
-			st.add_vertex(v)
-		for v: Vector3 in [centre, centre + Vector3(sin(a1), 0.01, cos(a1)) * 0.085, centre + Vector3(sin(a2), 0, cos(a2)) * 0.035]:
-			st.set_color(color)
-			st.add_vertex(v)
-	# Golden centre.
-	for i in 4:
-		var a0 := TAU * i / 4.0
-		var a1 := TAU * (i + 1) / 4.0
-		for v: Vector3 in [centre + Vector3(0, 0.012, 0), centre + Vector3(sin(a0), 0.012, cos(a0)) * 0.025, centre + Vector3(sin(a1), 0.012, cos(a1)) * 0.025]:
-			st.set_color(Color("#e8a93a"))
-			st.add_vertex(v)
-	return st.commit()
+	return FlowerMesh.clump(color, 0.3)

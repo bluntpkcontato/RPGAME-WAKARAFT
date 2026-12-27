@@ -1,0 +1,449 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "fire_burst",
+ "space": "3d",
+ "duration": 1.5,
+ "layers": [
+  {
+   "id": "scorch",
+   "type": "decal",
+   "role": "ground",
+   "start": 0.05,
+   "life": 1.5,
+   "size": [
+    5.4,
+    0.9,
+    5.4
+   ],
+   "opacity": {
+    "curve": [
+     [
+      0,
+      0
+     ],
+     [
+      0.06,
+      0.85
+     ],
+     [
+      0.6,
+      0.85
+     ],
+     [
+      1,
+      0
+     ]
+    ]
+   },
+   "material": {
+    "nodes": [
+     {
+      "id": "wob",
+      "op": "noise",
+      "scale": [
+       5,
+       5
+      ],
+      "octaves": 2,
+      "seed": 4
+     },
+     {
+      "id": "warp",
+      "op": "distort",
+      "by": "wob",
+      "amount": 0.14
+     },
+     {
+      "id": "disc",
+      "op": "shape",
+      "uv": "warp",
+      "shape": "circle",
+      "radius": 0.72,
+      "softness": 0.2
+     },
+     {
+      "id": "rays",
+      "op": "shape",
+      "uv": "warp",
+      "shape": "rays",
+      "points": 11,
+      "radius": 0.95,
+      "thickness": 0.3,
+      "softness": 0.05,
+      "seed": 4
+     },
+     {
+      "id": "fall",
+      "op": "mask",
+      "axis": "radial",
+      "start": -1,
+      "end": 1.05,
+      "feather_start": 0.01,
+      "feather_end": 0.8
+     },
+     {
+      "id": "streak",
+      "op": "math",
+      "fn": "multiply",
+      "a": "rays",
+      "b": "fall"
+     },
+     {
+      "id": "body",
+      "op": "math",
+      "fn": "max",
+      "a": "disc",
+      "b": "streak"
+     },
+     {
+      "id": "rag",
+      "op": "noise",
+      "scale": [
+       7,
+       7
+      ],
+      "octaves": 2,
+      "seed": 7
+     },
+     {
+      "id": "grain",
+      "op": "remap",
+      "in": "rag",
+      "from": [
+       0.25,
+       0.7
+      ],
+      "to": [
+       0.45,
+       1
+      ]
+     },
+     {
+      "id": "out",
+      "op": "math",
+      "fn": "multiply",
+      "a": "body",
+      "b": "grain"
+     }
+    ],
+    "color": "#120b07",
+    "alpha": "out",
+    "blend": "mix",
+    "emission": 1.0
+   }
+  },
+  {
+   "id": "coals",
+   "type": "decal",
+   "role": "ground",
+   "start": 0.05,
+   "life": 0.9,
+   "size": [
+    3.6,
+    0.9,
+    3.6
+   ],
+   "opacity": {
+    "curve": [
+     [
+      0,
+      0
+     ],
+     [
+      0.06,
+      0.85
+     ],
+     [
+      0.6,
+      0.85
+     ],
+     [
+      1,
+      0
+     ]
+    ]
+   },
+   "material": {
+    "nodes": [
+     {
+      "id": "wob",
+      "op": "noise",
+      "scale": [
+       5,
+       5
+      ],
+      "octaves": 2,
+      "seed": 9
+     },
+     {
+      "id": "warp",
+      "op": "distort",
+      "by": "wob",
+      "amount": 0.14
+     },
+     {
+      "id": "disc",
+      "op": "shape",
+      "uv": "warp",
+      "shape": "circle",
+      "radius": 0.72,
+      "softness": 0.2
+     },
+     {
+      "id": "rays",
+      "op": "shape",
+      "uv": "warp",
+      "shape": "rays",
+      "points": 11,
+      "radius": 0.95,
+      "thickness": 0.3,
+      "softness": 0.05,
+      "seed": 9
+     },
+     {
+      "id": "body",
+      "op": "math",
+      "fn": "multiply",
+      "a": "disc",
+      "b": "rays"
+     },
+     {
+      "id": "rag",
+      "op": "noise",
+      "scale": [
+       7,
+       7
+      ],
+      "octaves": 2,
+      "seed": 12
+     },
+     {
+      "id": "grain",
+      "op": "remap",
+      "in": "rag",
+      "from": [
+       0.25,
+       0.7
+      ],
+      "to": [
+       0.45,
+       1
+      ]
+     },
+     {
+      "id": "out",
+      "op": "math",
+      "fn": "multiply",
+      "a": "body",
+      "b": "grain"
+     }
+    ],
+    "color": "#ff7a18",
+    "alpha": "out",
+    "blend": "add",
+    "emission": 2.4
+   }
+  },
+  {
+   "id": "flash",
+   "type": "sprite",
+   "role": "flash",
+   "life": 0.1,
+   "position": [
+    0,
+    0.7,
+    0
+   ],
+   "size": {
+    "curve": [
+     [
+      0,
+      1.7
+     ],
+     [
+      0.35,
+      3.4
+     ],
+     [
+      1,
+      0.85
+     ]
+    ]
+   },
+   "material": {
+    "nodes": [
+     {
+      "id": "s",
+      "op": "shape",
+      "shape": "star",
+      "points": 6,
+      "radius": 0.95,
+      "thickness": 0.24,
+      "softness": 0.02
+     }
+    ],
+    "color": "#fff2c0",
+    "alpha": "s",
+    "emission": 3.0,
+    "blend": "mix"
+   }
+  },
+  {
+   "id": "stones",
+   "type": "burst",
+   "role": "core",
+   "count": 10,
+   "mesh": "rock",
+   "size": [
+    0.14,
+    0.3
+   ],
+   "speed": [
+    4.5,
+    8.5
+   ],
+   "lifetime": [
+    0.8,
+    1.25
+   ],
+   "color": [
+    [
+     0,
+     "#ffb040"
+    ],
+    [
+     0.3,
+     "#8a4420"
+    ],
+    [
+     0.6,
+     "#4a3a30"
+    ],
+    [
+     1,
+     "#4a3a30"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.0,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    200,
+    600
+   ],
+   "seed": 16,
+   "life": 0.0,
+   "spread": 0.33,
+   "gravity": -15,
+   "ground": 0.0,
+   "on_ground": "bounce",
+   "bounce": 0.35,
+   "friction": 0.45,
+   "position": [
+    0,
+    0.3,
+    0
+   ]
+  },
+  {
+   "id": "spark",
+   "type": "burst",
+   "role": "sparks",
+   "count": 22,
+   "mesh": "needle",
+   "orient": "velocity",
+   "size": [
+    0.22,
+    0.5
+   ],
+   "speed": [
+    7,
+    15
+   ],
+   "drag": 4.5,
+   "gravity": -5,
+   "lifetime": [
+    0.14,
+    0.38
+   ],
+   "color": [
+    [
+     0,
+     "#ffd866"
+    ],
+    [
+     0.3,
+     "#ff9a18"
+    ],
+    [
+     0.7,
+     "#f56c08"
+    ],
+    [
+     1,
+     "#a83a06"
+    ]
+   ],
+   "blend": "mix",
+   "emission": 2.2,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "shade": 0.15,
+   "seed": 29,
+   "life": 0.0,
+   "position": [
+    0,
+    0.4,
+    0
+   ],
+   "spread": 0.5
+  }
+ ]
+}

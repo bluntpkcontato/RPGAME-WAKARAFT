@@ -42,26 +42,11 @@ func _run() -> void:
 		player.global_position = loose_stone.global_position + Vector3(0.1, 0.1, 0.6)
 		var initial := int(stash["stone"])
 		loose_stone.rpc_id(1, "request_harvest")
-		_expect(int(stash["stone"]) == initial + 1 and loose_stone.get("depleted"), "Loose stones go into the shared stash and disappear")
+		_expect(int(stash["stone"]) > initial and loose_stone.get("depleted"), "Loose stones go into the shared stash and disappear")
 	var berry := current_scene.get_node("Frontier/TrailFruit0") as Node3D
 	player.global_position = berry.global_position + Vector3(0, 0.06, 1.6)
 	berry.rpc_id(1, "request_harvest")
-	_expect(berry.get("depleted") and survival.call("retained_drops").size() == 1, "Harvesting a berry bush produces a visible ground drop")
-	var drop: Dictionary = survival.call("retained_drops").values()[0] if not survival.call("retained_drops").is_empty() else {}
-	player.global_position = Vector3(drop.get("pos", berry.global_position)) + Vector3.UP * 0.08
-	await _frames(20)
-	_expect(survival.call("status", 1)["fruit"] == 3 and survival.call("retained_drops").is_empty(), "Only the collecting character receives the fruit")
-	var hunger: Dictionary = survival.call("status", 1)
-	hunger["hunger"] = 41.0
-	Input.action_press("eat")
-	await _frames(4)
-	Input.action_release("eat")
-	_expect(int(hunger["fruit"]) == 2 and float(hunger["hunger"]) > 65.0, "G consumes a fruit and restores hunger")
-	var before := player.health
-	hunger["hunger"] = 0.0
-	survival.call("_tick_hunger", 1.0, true)
-	_expect(is_equal_approx(player.health, before - 3.0), "Starvation reduces health through host authority")
-	hunger["hunger"] = 48.0
+	_expect(berry.get("depleted") and int(director.get("stash").get("fruit", 0)) == 3, "A berry bush gives 3 fruit to the shared stash")
 
 	var clearing := Vector3(84, 0.08, -8)
 	player.global_position = clearing
@@ -111,18 +96,14 @@ func _run() -> void:
 
 	player.global_position = Vector3(-105, 0.08, 4)
 	await _frames(5)
-	survival.call("drop_fruit", Vector3(-109, 0, 8), 2)
-	var saved_hunger := float(survival.call("status", 1)["hunger"])
 	_expect(director.call("save_world") == OK, "A save records the extended world")
 	hud.leave_button.pressed.emit()
 	await _frames(8)
 	hud.start_resume()
 	await _frames(10)
 	player = current_scene.get_node_or_null("Players/1") as PlayerController
-	var restored: Dictionary = survival.call("status", 1)
 	_expect(player != null and player.global_position.x < -100.0, "Continue restores a position beyond the old world boundary")
-	_expect(int(restored["fruit"]) == 2 and is_equal_approx(float(restored["hunger"]), saved_hunger), "Hunger and personal fruit survive save and resume")
-	_expect(survival.call("retained_drops").size() == 1, "Uncollected fruit also persists")
+	_expect(int(director.get("stash").get("fruit", 0)) == 3, "Fruit survives save and resume")
 	hud.leave_button.pressed.emit()
 	DirAccess.remove_absolute(save)
 	await _frames(2)

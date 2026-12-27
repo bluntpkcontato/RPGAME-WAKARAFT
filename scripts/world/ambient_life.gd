@@ -1,8 +1,7 @@
 extends Node3D
 ## Small life around the camera, local to each player (never networked):
 ## butterflies over meadows and dragonflies over water by day, fireflies at
-## night, flocks of birds crossing the sky, and rings where fish break the
-## surface. Everything lives in a few MultiMeshes moved on the CPU each
+## night, and rings where fish break the surface (birds: bird_life.gd). Everything lives in a few MultiMeshes moved on the CPU each
 ## frame; counts are small and only things near the camera exist.
 
 const LowPoly = preload("res://scripts/core/low_poly.gd")
@@ -10,7 +9,7 @@ const LowPoly = preload("res://scripts/core/low_poly.gd")
 const BUTTERFLIES := 18
 const DRAGONFLIES := 8
 const FIREFLIES := 46
-const BIRDS := 14
+const MOTES := 42
 const RIPPLES := 6
 const NEAR := 34.0
 
@@ -23,19 +22,20 @@ var _time := 0.0
 var _butterflies: MultiMesh
 var _dragonflies: MultiMesh
 var _fireflies: MultiMesh
-var _birds: MultiMesh
+var _motes: MultiMesh
 var _ripples: Array[MeshInstance3D] = []
 var _firefly_mat: StandardMaterial3D
+var _mote_mat: StandardMaterial3D
 ## Per creature: home, phase, speed, colour index.
 var _b_state: Array = []
 var _d_state: Array = []
 var _f_state: Array = []
-var _bird_flock := {"from": Vector3.ZERO, "dir": Vector3.RIGHT, "t": 999.0, "length": 1.0}
+var _m_state: Array = []
 var _ripple_time: Array[float] = []
 
 
 func _ready() -> void:
-	# Ambient insects/birds animate every render frame in _process(), so disable
+	# Ambient insects animate every render frame in _process(), so disable
 	# physics interpolation to avoid MultiMesh interpolation warnings.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_rng.randomize()
@@ -54,22 +54,34 @@ func _ready() -> void:
 	dot.radial_segments = 6
 	dot.rings = 3
 	_fireflies = _multimesh(dot, FIREFLIES, _firefly_mat, false)
-	_birds = _multimesh(_wing_mesh(0.42), BIRDS, _vertex_material(), false)
+	_mote_mat = StandardMaterial3D.new()
+	_mote_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mote_mat.albedo_color = Color(1.0, 0.94, 0.72, 0.55)
+	_mote_mat.emission_enabled = true
+	_mote_mat.emission = Color(1.0, 0.90, 0.62)
+	_mote_mat.emission_energy_multiplier = 2.2
+	_mote_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var mote_mesh := SphereMesh.new()
+	mote_mesh.radius = 0.032
+	mote_mesh.height = 0.064
+	mote_mesh.radial_segments = 5
+	mote_mesh.rings = 3
+	_motes = _multimesh(mote_mesh, MOTES, _mote_mat, false)
 	for i in BUTTERFLIES:
 		_b_state.append({"home": Vector3.ZERO, "phase": _rng.randf() * TAU, "speed": _rng.randf_range(0.6, 1.1), "colour": i % 5})
 	for i in DRAGONFLIES:
 		_d_state.append({"home": Vector3.ZERO, "phase": _rng.randf() * TAU, "speed": _rng.randf_range(1.6, 2.6)})
 	for i in FIREFLIES:
 		_f_state.append({"home": Vector3.ZERO, "phase": _rng.randf() * TAU, "speed": _rng.randf_range(0.3, 0.7)})
+	for i in MOTES:
+		_m_state.append({"home": Vector3.ZERO, "phase": _rng.randf() * TAU, "speed": _rng.randf_range(0.18, 0.42), "height": _rng.randf_range(0.8, 3.6)})
 	var palette := [Color("#f5d04a"), Color("#f4f1e6"), Color("#7fb3ff"), Color("#f08a3c"), Color("#d79af0")]
 	for i in BUTTERFLIES:
 		_butterflies.set_instance_color(i, palette[i % palette.size()])
 	for i in DRAGONFLIES:
 		_dragonflies.set_instance_color(i, Color("#4fb6c9") if i % 2 == 0 else Color("#7ad05a"))
-	for i in BIRDS:
-		_birds.set_instance_color(i, Color("#3a3a40"))
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.42
+	ring.inner_radius = 0.465
 	ring.outer_radius = 0.5
 	ring.rings = 18
 	ring.ring_segments = 4
@@ -95,11 +107,15 @@ func _process(delta: float) -> void:
 	_time += delta
 	# Ground point the camera looks at.
 	var focus := _focus_of(camera)
+	# Nada de borboletas dentro das cavernas.
+	visible = focus.x < WorldTerrain.UNDERGROUND_X and focus.z > WorldTerrain.SnowMap.EDGE_Z   # nem na neve
+	if not visible:
+		return
 	var day := 1.0 - night
 	_update_butterflies(focus, day)
 	_update_dragonflies(focus, day)
 	_update_fireflies(focus)
-	_update_birds(focus, delta, day)
+	_update_motes(focus, day)
 	_update_ripples(focus, delta)
 
 
@@ -179,33 +195,18 @@ func _update_fireflies(focus: Vector3) -> void:
 		_fireflies.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * blink), at))
 
 
-func _update_birds(focus: Vector3, delta: float, day: float) -> void:
-	_bird_flock["t"] += delta
-	if _bird_flock["t"] > _bird_flock["length"]:
-		# A new flock crosses the view now and then (daytime only).
-		_bird_flock["t"] = -_rng.randf_range(6.0, 18.0)
-		var angle := _rng.randf() * TAU
-		var dir := Vector3(cos(angle), 0, sin(angle))
-		_bird_flock["dir"] = dir
-		_bird_flock["from"] = focus - dir * 55.0 + Vector3(-dir.z, 0, dir.x) * _rng.randf_range(-12.0, 12.0) + Vector3(0, _rng.randf_range(11.0, 16.0), 0)
-		_bird_flock["length"] = 110.0 / 7.5
-		_bird_flock["count"] = _rng.randi_range(5, BIRDS) if day > 0.5 else 0
-	var t: float = _bird_flock["t"]
-	if t < 0.0:
-		_birds.visible_instance_count = 0
-		return
-	var count: int = _bird_flock.get("count", 0)
-	_birds.visible_instance_count = count
-	var dir: Vector3 = _bird_flock["dir"]
-	var side := Vector3(-dir.z, 0, dir.x)
-	var lead: Vector3 = _bird_flock["from"] + dir * t * 7.5
-	for i in count:
-		# A loose V behind the leader.
-		var row := (i + 1) / 2
-		var wing := 1.0 if i % 2 else -1.0
-		var at := lead - dir * row * 1.6 + side * wing * row * 1.3 + Vector3(0, sin(t * 1.3 + i) * 0.35, 0)
-		var flap := absf(sin(t * 7.0 + i * 0.7)) * 0.8 + 0.2
-		_birds.set_instance_transform(i, _pose(at, dir, flap, 1.0))
+func _update_motes(focus: Vector3, day: float) -> void:
+	var amount := clampf(day * 1.25 - 0.15, 0.0, 1.0)
+	_motes.visible_instance_count = int(MOTES * amount)
+	_mote_mat.albedo_color.a = 0.52 * amount
+	for i in _motes.visible_instance_count:
+		var s: Dictionary = _m_state[i]
+		_rehome(s, focus, meadow_spots, 12.0)
+		var t: float = _time * float(s["speed"]) + float(s["phase"])
+		var home: Vector3 = s["home"]
+		var at := home + Vector3(sin(t * 0.65) * 2.1, float(s["height"]) + sin(t * 0.9) * 0.55, cos(t * 0.52) * 2.1)
+		var glint := 0.55 + 0.45 * sin(t * 1.7 + float(i))
+		_motes.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * glint), at))
 
 
 func _update_ripples(focus: Vector3, delta: float) -> void:

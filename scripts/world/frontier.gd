@@ -1,6 +1,9 @@
 extends Node3D
 ## Hand-placed routes, resource deposits and cover. Stable names are shared by all peers.
 
+const FlowerMesh = preload("res://scripts/world/flower_mesh.gd")
+const WorldBuild = preload("res://scripts/core/world_build.gd")
+const CaveMaps = preload("res://scripts/world/cave_maps.gd")
 const Data = preload("res://scripts/game/game_data.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const MeshBuilder = preload("res://scripts/world/woodland_meshes.gd")
@@ -17,10 +20,16 @@ const Stylized = preload("res://scripts/world/stylized_nature.gd")
 const Village = preload("res://scripts/world/village.gd")
 const FishingSpot = preload("res://scripts/world/fishing_spot.gd")
 const CookingSpit = preload("res://scripts/world/cooking_spit.gd")
+const Coast = preload("res://scripts/world/coastal_region.gd")
+const FarPlaces = preload("res://scripts/world/far_places.gd")
+const Stonework = preload("res://scripts/world/stonework.gd")
+const Craft = preload("res://scripts/world/village_craft.gd")
+const OreVisuals = preload("res://scripts/world/ore_visuals.gd")
+const SummitCache = preload("res://scripts/world/summit_cache.gd")
 
 var _random := RandomNumberGenerator.new()
-var _rock := LowPoly.material("#77736a")
-var _rock_dark := LowPoly.material("#5a5750")
+var _rock := LowPoly.stone_material("#77736a")
+var _rock_dark := LowPoly.stone_material("#5a5750")
 var _cave_rock := _fade_material(Color("#77736a"))
 var _cave_shadow := _fade_material(Color("#5f5c55"))
 var _use_rocks := false
@@ -28,8 +37,8 @@ var _use_rocks := false
 ## with it every named resource position) stays exactly as before.
 var _rock_rng := RandomNumberGenerator.new()
 var _rock_hulls := {} # Mesh -> hull points of the unscaled rock
-var _bark := LowPoly.material("#614431")
-var _bridge_wood := LowPoly.material("#8a694d")
+var _bark := LowPoly.wood_material("#5b3f2c")
+var _bridge_wood := LowPoly.wood_material("#846247")
 var _moss := LowPoly.material("#626b4e")
 var _plot := LowPoly.material("#657747")
 var _foliage := ShaderMaterial.new()
@@ -38,6 +47,9 @@ var _trees: Array[Mesh] = []
 var _berry_mesh := SphereMesh.new()
 var _berry_mat := LowPoly.material("#dc5042", 0.0, 0.12)
 var _routes: Array[PackedVector3Array] = []
+const TREE_ROUTE_CLEARANCE := 2.7
+## The starter clearing's own trail (scene node) so trees/plants keep off it too.
+var _starter_route := PackedVector3Array()
 var _lanterns: Array[OmniLight3D] = []
 var _nature := NatureAssets.new()
 var _apple_mesh: Mesh
@@ -45,9 +57,14 @@ var _use_kenney := false
 
 
 func _ready() -> void:
+	WorldBuild.begin(self)
+	var starter := get_node_or_null("../StarterClearing/DirtTrail")
+	if starter != null:
+		_starter_route = starter.get("centerline")
 	var ground := get_node_or_null("../Ground") as StaticBody3D
 	if ground != null:
 		WorldTerrain.build_ground(ground)
+		await WorldBuild.breathe()
 	add_to_group("night_lights")
 	_random.seed = 1245
 	_foliage.shader = FOLIAGE
@@ -73,27 +90,88 @@ func _ready() -> void:
 		_apple_mesh = _nature.get_mesh("apple.glb", 1.15, "raw")
 	else:
 		_trees = [meshes.build(&"Oak", 112, Color("#648847")), meshes.build(&"PineHigh", 31, Color("#456e54")), meshes.build(&"PineShort", 18, Color("#678657"))]
-	_trail(PackedVector3Array([Vector3(-2, 0.025, 2), Vector3(-13, 0.025, 4), Vector3(-24, 0.025, 7), Vector3(-35, 0.025, 5), Vector3(-45, 0.025, 4), Vector3(-58, 0.025, 7)]))
-	_trail(PackedVector3Array([Vector3(3, 0.025, 16), Vector3(10, 0.025, 26), Vector3(8, 0.025, 38), Vector3(18, 0.025, 51)]))
-	_trail(PackedVector3Array([Vector3(1, 0.025, -15), Vector3(12, 0.025, -20), Vector3(26, 0.025, -22), Vector3(39, 0.025, -24)]))
-	_trail(PackedVector3Array([Vector3(2, 0.025, -1), Vector3(10, 0.025, -3), Vector3(17, 0.025, -5)]))
+	_trail(PackedVector3Array([Vector3(0.35, 0.025, 2.0), Vector3(-13, 0.025, 4), Vector3(-24, 0.025, 7), Vector3(-35, 0.025, 5), Vector3(-45, 0.025, 4), Vector3(-58, 0.025, 7)]))
+	_trail(PackedVector3Array([Vector3(2.8, 0.025, 15.5), Vector3(10, 0.025, 26), Vector3(8, 0.025, 38), Vector3(18, 0.025, 51)]))
+	_trail(PackedVector3Array([Vector3(-0.6, 0.025, -15.0), Vector3(12, 0.025, -20), Vector3(26, 0.025, -22), Vector3(39, 0.025, -24)]))
+	_trail(PackedVector3Array([Vector3(1.0, 0.025, -1.0), Vector3(10, 0.025, -3), Vector3(17, 0.025, -5)]))
 	_river()
+	await WorldBuild.breathe()
 	_cave()
+	await WorldBuild.breathe()
 	_grove()
+	await WorldBuild.breathe()
 	_sign(Vector3(-12, 0, 2), "Ponte / Bridge")
 	_sign(Vector3(6, 0, 17), "Bosque / Grove")
 	_sign(Vector3(5, 0, -17), "Mina / Mine")
 	_scatter_foliage(meshes)
-	_outer_region(meshes)
+	await WorldBuild.breathe()
+	await _outer_region(meshes)
+	WorldBuild.reached(0.50)
+	await WorldBuild.breathe()
 	_builder_lookout()
+	await WorldBuild.breathe()
 	# Decorative nature over the whole map (no network, no saves).
 	var wilds := Wilds.new()
 	wilds.name = "Wilds"
 	wilds.setup(_distance_to_route)
 	add_child(wilds)
+	await WorldBuild.settled(wilds)
+	WorldBuild.reached(0.56)
 	_food_places(wilds)
+	await WorldBuild.breathe()
 	_climbing_landmarks()
+	await WorldBuild.breathe()
+	# Trilhas dos lugares novos: depois do mato, para não mexer no sorteio dele.
+	for route: Array in FarPlaces.ROUTES:
+		# A ponta afina e some sob a laje ou a escada do lugar.
+		var widths := PackedFloat32Array()
+		for i in route.size():
+			widths.append(0.45 if i == route.size() - 1 else 1.15 + 0.12 * sin(i * 1.3))
+		_trail(PackedVector3Array(route), widths)
 	_dress_trails()
+	await WorldBuild.breathe()
+	_clear_trees_from_routes()
+	_clear_clashes()
+	await WorldBuild.breathe()
+	var coast := Coast.new()
+	coast.name = "CoastalRegion"
+	add_child(coast)
+	await WorldBuild.settled(coast)
+	WorldBuild.reached(0.65)
+	for site: String in ["mist", "tower", "abbey", "mill", "hills", "island", "north_pass", "coast", "quarry", "swamp"]:
+		var place := (load("res://scripts/world/far_place_%s.gd" % site) as GDScript).new() as Node3D
+		place.name = "Far_" + site
+		add_child(place)
+		await WorldBuild.settled(place)
+	var snow := preload("res://scripts/world/snow_lands.gd").new()
+	snow.name = "SnowLands"
+	add_child(snow)
+	await WorldBuild.settled(snow)
+	var desert := preload("res://scripts/world/desert_lands.gd").new()
+	desert.name = "DesertLands"
+	add_child(desert)
+	await WorldBuild.settled(desert)
+	var market := preload("res://scripts/world/desert_folk.gd").new()
+	market.name = "DesertFolk"
+	add_child(market)
+	await WorldBuild.settled(market)
+	var mirage := preload("res://scripts/world/desert_mirage.gd").new()
+	add_child(mirage)
+	await WorldBuild.settled(mirage)
+	WorldBuild.reached(0.81)
+	var snow_folk := preload("res://scripts/world/snow_folk.gd").new()
+	snow_folk.name = "SnowFolk"
+	add_child(snow_folk)
+	await WorldBuild.settled(snow_folk)
+	var people := preload("res://scripts/world/far_people.gd").new()
+	people.name = "FarPeople"
+	add_child(people)
+	await WorldBuild.settled(people)
+	WorldBuild.reached(0.86)
+	var water_life := preload("res://scripts/world/water_life.gd").new()
+	water_life.name = "WaterLife"
+	add_child(water_life)
+	WorldBuild.done(self)
 
 
 func _trail(points: PackedVector3Array, custom_widths := PackedFloat32Array()) -> void:
@@ -103,7 +181,8 @@ func _trail(points: PackedVector3Array, custom_widths := PackedFloat32Array()) -
 	if widths.size() != points.size():
 		widths = PackedFloat32Array()
 		for i in points.size():
-			widths.append(2.05 + 0.18 * sin(i * 1.3))
+			# About 2.3 m wide: a footpath for one or two people, not a road.
+			widths.append(1.15 + 0.12 * sin(i * 1.3))
 	var sub := WorldTerrain.subdivide_trail(points, widths, 1.25)
 	trail.centerline = PackedVector3Array(sub["points"])
 	trail.half_widths = PackedFloat32Array(sub["widths"])
@@ -122,7 +201,7 @@ func _dress_trails() -> void:
 	rng.seed = 77421
 	var stones: Array[Transform3D] = []
 	for route: PackedVector3Array in _routes:
-		if route.size() < 2:
+		if route.size() < 2 or FarPlaces.is_lawn(route[route.size() - 1]):
 			continue
 		var accum := 3.0
 		for i in route.size() - 1:
@@ -138,7 +217,7 @@ func _dress_trails() -> void:
 			while d < length:
 				var p := a.lerp(b, d / length)
 				# Skip river bridges and the village plaza.
-				if absf(p.x + 45.0) > 6.5 and p.distance_to(Data.VILLAGE_CENTER) > 18.0:
+				if absf(p.x + 45.0) > 6.5 and p.distance_to(Data.VILLAGE_CENTER) > 40.0:
 					for sign: float in [-1.0, 1.0]:
 						if rng.randf() < 0.58:
 							var edge := p + side * sign * rng.randf_range(2.15, 2.55) + dir * rng.randf_range(-0.6, 0.6)
@@ -150,8 +229,7 @@ func _dress_trails() -> void:
 				d += 5.5
 			accum = d - length
 	if not stones.is_empty():
-		var curb_mesh := BoxMesh.new()
-		curb_mesh.size = Vector3.ONE
+		var curb_mesh: Mesh = Stylized.rock(1, Vector3(1.0, 1.2, 1.0), false, Color("#b9ad97")) if _use_rocks else BoxMesh.new()
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = curb_mesh
@@ -161,13 +239,14 @@ func _dress_trails() -> void:
 		var inst := MultiMeshInstance3D.new()
 		inst.name = "TrailBorderStones"
 		inst.multimesh = mm
-		inst.material_override = LowPoly.material("#a8a294")
+		if not _use_rocks:
+			inst.material_override = LowPoly.material("#a8a294")
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(inst)
 	# Warm waypost lanterns at major forks and river approaches.
 	for fork: Vector3 in [
 		Vector3(-24, 0, 9.6), Vector3(-37.5, 0, 6.4), Vector3(-52.5, 0, 6.6),
-		Vector3(-77, 0, 4.6), Vector3(11.5, 0, 29.0), Vector3(16.5, 0, 52.5),
+		Vector3(-77, 0, 7.2), Vector3(11.5, 0, 29.0), Vector3(16.5, 0, 52.5),
 		Vector3(21.5, 0, 89.0), Vector3(26.0, 0, -19.5), Vector3(54.0, 0, -53.2),
 		Vector3(64.0, 0, 9.6), Vector3(93.5, 0, 77.5),
 	]:
@@ -179,25 +258,28 @@ func map_routes() -> Array[PackedVector3Array]:
 
 
 func _river() -> void:
-	var river_length := Data.WORLD_HALF_EXTENTS.y * 2.0 + 2.0
-	_water("RiverSurface", Vector3(-45, 0.046, 0), Vector2(10.0, river_length), Vector2(4.72, 0), 0.68)
+	_water("RiverSurface", Vector3(-45, 0.046, 74.5), Vector2(55.0, 527.0), Vector2(4.72, 0), 0.68)
 	# Reserve the original glint draws so existing seeded trees keep their positions.
 	for i in 135:
 		_random.randf()
 	# The river has crossings in each travel band; spans meet bridge railings with no gap.
-	for span: Vector2 in [Vector2(-150, -77.7), Vector2(-74.3, 2.3), Vector2(5.7, 30.3), Vector2(33.7, 94.3), Vector2(97.7, 150)]:
-		_collision(Vector3(-45, 1.5, (span.x + span.y) * 0.5), Vector3(9.2, 3.0, span.y - span.x))
-	for bridge_z: float in [-76.0, 4.0, 32.0, 96.0]:
+	var crossings := [-76.0, 4.0, 32.0, 96.0, 200.0]
+	var river := (get_node("RiverSurface") as MeshInstance3D).material_override as ShaderMaterial
+	river.set_shader_parameter("bridge_count", crossings.size())
+	river.set_shader_parameter("bridge_z", PackedFloat32Array(crossings))
+	for bridge_z: float in crossings:
 		# Solid bridge deck flush with plank tops (y = 0.078) so heroes walk ON the planks, never on the sunken riverbed.
 		_collision(Vector3(-45.0, -0.102, bridge_z), Vector3(11.4, 0.36, 3.48))
-		for i in 16:
-			var plank := _bark if i % 5 == 0 else _bridge_wood
-			LowPoly.box(self, plank, Vector3(0.65, 0.12, 3.45), Vector3(-50.2 + float(i) * 0.69, 0.018, bridge_z))
 		for z in [bridge_z - 1.7, bridge_z + 1.7]:
-			LowPoly.box(self, _bark, Vector3(11.3, 0.18, 0.16), Vector3(-45, 0.74, z))
 			_collision(Vector3(-45, 0.65, z), Vector3(11.4, 1.3, 0.30))
-			for x in [-50.0, -46.7, -43.3, -40.0]:
-				LowPoly.box(self, _bark, Vector3(0.25, 1.0, 0.25), Vector3(x, 0.48, z))
+		var bridge := LowPoly.group("RiverBridge_%d" % int(bridge_z), self, Vector3(-45, 0, bridge_z))
+		var rng := RandomNumberGenerator.new()      # próprio: o sorteio do mapa não pode andar
+		rng.seed = 7100 + int(bridge_z)
+		Stonework.bridge(bridge, 11.4, 1.72, 0.078, WorldTerrain.WATER_BED_Y - 0.1, rng)
+		Craft.bake(bridge)
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				_collision(bridge.position + Stonework.pier(sx, sz, 11.4, 1.72) + Vector3(0, 0.6, 0), Vector3(0.62, 1.2, 0.62))
 	for i in 13:
 		var z := -53.0 + float(i) * 8.7
 		_boulder(Vector3(-50.5, 0, z), "RiverStone%d" % i, 0.88)
@@ -220,54 +302,30 @@ func _river() -> void:
 	_plot_patch(Vector3(-58, 0.027, 16), Vector3(8.0, 0.03, 6.5))
 
 
+## A antiga pedreira ao pé da serra (cobre na superfície) e os veios de ferro e
+## cristal, que agora ficam dentro da Caverna do Ferro (ver cave_maps.gd).
 func _cave() -> void:
-	# Cutaway cliff; the camera can see the galleries and both entrances.
-	for i in 10:
-		var z := -27.0 - float(i) * 2.23
-		_rock_form(Vector3(30.1 + _random.randf_range(-0.55, 0.55), 0, z), Vector3(3.5, _random.randf_range(1.8, 4.2), 3.0), _cave_rock if i % 2 == 0 else _cave_shadow, true)
-		if i < 6 or i > 7:
-			_rock_form(Vector3(47.8, 0, z), Vector3(3.5, _random.randf_range(1.2, 2.5), 3.0), _cave_shadow, true)
-		_rock_form(Vector3(28.6, 0, z - 0.6), Vector3(2.4, _random.randf_range(1.3, 3.6), 3.18), _rock_dark)
-		_rock_form(Vector3(30.8, 0, z - 0.5), Vector3(1.5, _random.randf_range(0.35, 0.9), 1.9), _rock)
-	for i in 7:
-		_rock_form(Vector3(30.2 + float(i) * 2.9, 0, -48.0), Vector3(3.5, _random.randf_range(2.0, 4.7), 2.6), _rock, true)
-	for x: float in [34.4, 43.6]:
-		_rock_form(Vector3(x, 0, -25), Vector3(2.4, 4.2, 1.8), _cave_rock, true)
-	if _use_rocks:
-		# Entrance lintel: two long rocks resting on the pillars.
-		_rock_model(Vector3(36.6, 3.15, -25.1), Vector3(5.6, 1.7, 2.3), _cave_rock, 0.0, false)
-		_rock_model(Vector3(41.6, 3.05, -24.9), Vector3(5.2, 1.6, 2.2), _cave_shadow, PI, false)
-	else:
-		LowPoly.limb(self, _cave_rock, Vector3(34.5, 3.4, -25), Vector3(39.1, 4.41, -25.2), 0.76, 0.87, 6)
-		LowPoly.limb(self, _cave_shadow, Vector3(38.9, 4.39, -25.2), Vector3(43.8, 3.43, -25), 0.83, 0.74, 6)
-	_boulder(Vector3(40, 0, -36), "GalleryBoulder", 1.8)
-	_random.randf()
-	_lantern(Vector3(36, 0, -27))
-	_lantern(Vector3(36.8, 0, -34.7))
-	_lantern(Vector3(45, 0, -41))
-	for p: Vector3 in [Vector3(35, 0, -29.5), Vector3(43.2, 0, -29.5), Vector3(34.8, 0, -43.3), Vector3(43.4, 0, -43.3)]:
-		LowPoly.box(self, _bark, Vector3(0.25, 2.65, 0.26), p + Vector3(0, 1.3, 0), Vector3(0, 0, -5 if p.x < 39 else 5))
-		LowPoly.box(self, _rock, Vector3(0.42, 0.22, 0.44), p + Vector3(0, 0.1, 0))
-		_collision(p + Vector3(0, 1.3, 0), Vector3(0.42, 2.6, 0.44))
-	for i in 26:
-		var at := Vector3(_random.randf_range(31.8, 46.3), 0.02, _random.randf_range(-46.8, -26.3))
-		var size := _random.randf_range(0.13, 0.47)
-		_boulder(at, "CaveRubble%d" % i, size * 0.65)
-		_random.randf() # Retain the distribution of existing deposits.
 	for i in 12:
 		var at := Vector3(22.0 + float(i % 4) * 6.3, 0, -27 - float(i / 4) * 9.3)
 		if at.x < 29.0 or at.x > 46.0:
 			_boulder(at, "RidgeStone%d" % i, 1.15)
-		else:
-			_rock_form(at, Vector3(2.2, 1.9, 1.6), _moss)
+	for i in 9:
+		var at := Vector3(_random.randf_range(31.8, 46.3), 0.02, _random.randf_range(-46.8, -26.3))
+		_boulder(at, "QuarryRubble%d" % i, _random.randf_range(0.13, 0.47) * 0.65)
 	for i in 5:
 		_deposit("copper", Vector3(21 + float(i) * 2.3, 0, -24 - float(i % 2) * 3.2), i)
-	for i in 6:
-		_deposit("iron", Vector3(33.4 + float(i % 2) * 10.6, 0, -32.5 - float(i / 2) * 4.6), i)
-	for i in 2:
-		_deposit("crystal", Vector3(36.5 + float(i) * 4.5, 0, -45.0), i)
+	var iron := CaveMaps.spots("ferro", "i")
+	for i in iron.size():
+		_deposit("iron", iron[i] + Vector3(0, -0.04, 0), i, false)
+	var crystal := CaveMaps.spots("ferro", "c")
+	for i in crystal.size():
+		_deposit("crystal", crystal[i] + Vector3(0, -0.04, 0), i, false)
 	_plot_patch(Vector3(22, 0.027, -14), Vector3(8.7, 0.03, 7.6))
-	_sign(Vector3(35.1, 0, -23.8), "Caverna do Ferro / Iron Cave")
+	# Trilhas até as bocas das cavernas, com placa no começo de cada uma.
+	_trail(PackedVector3Array([Vector3(39, 0.025, -24), Vector3(56, 0.025, -26), Vector3(72, 0.025, -29), Vector3(85, 0.025, -34), Vector3(92.6, 0.025, -35.4)]))
+	_trail(PackedVector3Array([Vector3(-24, 0.025, 120), Vector3(-10, 0.025, 134), Vector3(0, 0.025, 141), Vector3(4.6, 0.025, 136.6)]))
+	_trail(PackedVector3Array([Vector3(-108, 0.025, 200), Vector3(-120, 0.025, 194), Vector3(-131.4, 0.025, 184.6)]))
+	_sign(Vector3(41, 0, -21.5), "Caverna do Ferro →")
 
 
 func _grove() -> void:
@@ -343,6 +401,9 @@ func _outer_region(meshes: MeshBuilder) -> void:
 	_trail(PackedVector3Array([Vector3(-110, 0.025, 3), Vector3(-108, 0.025, -39), Vector3(-84, 0.025, -65), Vector3(-57, 0.025, -76), Vector3(-45, 0.025, -76), Vector3(-25, 0.025, -79), Vector3(1, 0.025, -65), Vector3(28, 0.025, -64), Vector3(54, 0.025, -56), Vector3(60, 0.025, -37), Vector3(48, 0.025, -24), Vector3(39, 0.025, -24)]))
 	_trail(PackedVector3Array([Vector3(54, 0.025, -56), Vector3(71, 0.025, -75), Vector3(93, 0.025, -89), Vector3(105, 0.025, -92), Vector3(130, 0.025, -106)]))
 	_trail(PackedVector3Array([Vector3(18, 0.025, 51), Vector3(13, 0.025, 73), Vector3(19, 0.025, 91), Vector3(28, 0.025, 107), Vector3(49, 0.025, 119), Vector3(72, 0.025, 105), Vector3(91, 0.025, 79), Vector3(96, 0.025, 56), Vector3(104, 0.025, 37), Vector3(89, 0.025, 14), Vector3(64, 0.025, 7), Vector3(43, 0.025, -3), Vector3(17, 0.025, -5)]))
+	# Estrada da Baixada do Sul (expansão): Ruínas -> forte goblin, com ramo para a ponte sul e o brejo.
+	_trail(PackedVector3Array([Vector3(49, 0.025, 119), Vector3(53, 0.025, 138), Vector3(54, 0.025, 152), Vector3(47, 0.025, 170), Vector3(42, 0.025, 186), Vector3(37, 0.025, 200), Vector3(36, 0.025, 214), Vector3(48, 0.025, 225), Vector3(62, 0.025, 232)]))
+	_trail(PackedVector3Array([Vector3(42, 0.025, 186), Vector3(10, 0.025, 192), Vector3(-20, 0.025, 197), Vector3(-45, 0.025, 200), Vector3(-70, 0.025, 204), Vector3(-90, 0.025, 210), Vector3(-104, 0.025, 214)]))
 	_trail(PackedVector3Array([Vector3(19, 0.025, 91), Vector3(-13, 0.025, 86), Vector3(-31, 0.025, 96), Vector3(-45, 0.025, 96), Vector3(-60, 0.025, 96), Vector3(-82, 0.025, 84), Vector3(-103, 0.025, 63), Vector3(-110, 0.025, 38), Vector3(-110, 0.025, 3)]))
 	var bush := meshes.build(&"Shrub", 147, Color("#3b5a32"))
 	for i in 5:
@@ -369,18 +430,20 @@ func _outer_region(meshes: MeshBuilder) -> void:
 				var tuft_pos := WorldTerrain.snap(p + Vector3(_random.randf_range(-2.2, 2.2), 0, _random.randf_range(-2.2, 2.2)))
 				grass.append(Transform3D(Basis(Vector3.UP, _random.randf() * TAU), tuft_pos))
 		_add_multimesh("OuterGrass%d" % stand, tuft, grass, groundcover, false)
+		await WorldBuild.breathe()
 	_orchard(bush)
-	_landmarks()
-	_village()
+	await WorldBuild.breathe()
+	await _landmarks()
+	await WorldBuild.breathe()
+	await _village()
 	for i in 38:
 		var x := -151.0 + i * 8.1
 		var z := -141.0 + i * 7.6
 		var dims := Vector3(6.5, _random.randf_range(3.2, 8.8), 6.1)
 		if not _use_rocks:
-			_rock_form(Vector3(x, 0, -147), dims, _rock_dark)
-			_rock_form(Vector3(157, 0, z), dims, _rock)
-			_rock_form(Vector3(-157, 0, z), dims, _rock_dark)
-			_rock_form(Vector3(x, 0, 147), dims, _rock)
+			_rock_form(Vector3(x, 0, -247), dims, _rock_dark)
+			_rock_form(Vector3(237, 0, z), dims, _rock)
+			_rock_form(Vector3(-277, 0, z), dims, _rock_dark)
 	if _use_rocks:
 		_natural_border()
 
@@ -390,16 +453,15 @@ func _outer_region(meshes: MeshBuilder) -> void:
 ## pines between them. Purely visual; the play bounds are enforced elsewhere.
 func _natural_border() -> void:
 	var sides := [
-		[Vector3(-231, 0, -147), Vector3(1, 0, 0), Vector3(0, 0, 1)],
-		[Vector3(-231, 0, 147), Vector3(1, 0, 0), Vector3(0, 0, -1)],
-		[Vector3(-237, 0, -141), Vector3(0, 0, 1), Vector3(1, 0, 0)],
-		[Vector3(157, 0, -141), Vector3(0, 0, 1), Vector3(-1, 0, 0)],
+		[Vector3(-271, 0, -247), Vector3(1, 0, 0), Vector3(0, 0, 1)],
+		[Vector3(-277, 0, -241), Vector3(0, 0, 1), Vector3(1, 0, 0)],
+		[Vector3(237, 0, -241), Vector3(0, 0, 1), Vector3(-1, 0, 0)],
 	]
 	for side: Array in sides:
 		var start: Vector3 = side[0]
 		var along: Vector3 = side[1]
 		var inward: Vector3 = side[2]
-		var length := 382.0 if absf(along.x) > 0.5 else 288.0
+		var length := 502.0 if absf(along.x) > 0.5 else 540.0
 		var t := 0.0
 		while t < length:
 			var base := start + along * t
@@ -421,7 +483,7 @@ func _natural_border() -> void:
 			t += _rock_rng.randf_range(6.5, 9.5)
 
 
-## Fishing spots on the river and pond banks, a cooking spit by the camp fire,
+## Fishing spots on the river and pond banks, a cauldron by the camp fire,
 ## mushrooms in the woods and wild beehives on the meadows. Own RNG, so the
 ## rest of the map keeps its layout; names are stable for sync and saves.
 func _food_places(wilds: Node) -> void:
@@ -447,7 +509,7 @@ func _food_places(wilds: Node) -> void:
 	var tries := 0
 	while (mushrooms < 40 or hives < 12) and tries < 4000:
 		tries += 1
-		var p := Vector3(rng.randf_range(-226, 146), 0, rng.randf_range(-136, 136))
+		var p := Vector3(rng.randf_range(-226, 146), 0, rng.randf_range(-136, 256))
 		if p.length() < 26.0 or not bool(wilds.call("is_free", p, 2.2)):
 			continue
 		var kind := str(wilds.call("biome", p))
@@ -513,35 +575,83 @@ func _village() -> void:
 	var c := Data.VILLAGE_CENTER
 	_trail(PackedVector3Array([
 		Vector3(-110, 0.025, 3), Vector3(-124, 0.025, 9), Vector3(-141, 0.025, 6),
-		Vector3(-158, 0.025, 1), Vector3(-171, 0.025, 4), c + Vector3(15, 0.025, 0),
+		Vector3(-152, 0.025, 2), c + Vector3(33, 0.025, 0.5),
 	]))
-	_trail(PackedVector3Array([c + Vector3(-12, 0.025, 1), c + Vector3(-24, 0.025, -2), Vector3(-228, 0.025, -6)]))
-	# Village square: a broad, lens-shaped patch of trodden earth.
-	_trail(PackedVector3Array([
-		c + Vector3(-12, 0.024, 0.5), c + Vector3(-7, 0.024, 0), c + Vector3(-2, 0.024, -0.5),
-		c + Vector3(3, 0.024, 0), c + Vector3(8, 0.024, 0.5), c + Vector3(13, 0.024, 0),
-	]), PackedFloat32Array([2.0, 6.0, 8.2, 8.4, 6.5, 2.0]))
+	_trail(PackedVector3Array([c + Vector3(-25.0, 0.025, -2), Vector3(-228, 0.025, -6)]))
+	# Dentro da vila o piso é um só (village_paving.gd): sem trilha de terra por baixo.
 	if not Village.available():
 		return
 	var village := Village.new()
 	village.name = "Village"
 	village.position = c
+	WorldBuild.reached(0.16)
 	add_child(village)
-	_sign(c + Vector3(19, 0, -3.2), "Vila do Ermo / Ermo Village")
+	await WorldBuild.settled(village)
+	_sign(c + Vector3(23.5, 0, 3.8), "Vila do Ermo / Ermo Village")
+	_sign(c + Vector3(11.0, 0, -30.0), "Castelo do Rei ↑ / King's Castle ↑")
 	_sign(Vector3(-114, 0, 7.5), "Vila do Ermo → / Ermo Village →")
 	for at: Vector3 in [Vector3(16, 0, 3.2), Vector3(-6, 0, 6.5), Vector3(6, 0, -6.5), Vector3(-7, 0, -6.2)]:
 		_lantern(c + at)
 
 
+var _route_boxes: Array[Rect2] = []
+
+
 func _distance_to_route(at: Vector3) -> float:
 	var best := INF
 	var point := Vector2(at.x, at.z)
-	for trail in _routes:
+	for i in range(1, _starter_route.size()):
+		var a := Vector2(_starter_route[i - 1].x, _starter_route[i - 1].z)
+		var b := Vector2(_starter_route[i].x, _starter_route[i].z)
+		best = minf(best, point.distance_to(Geometry2D.get_closest_point_to_segment(point, a, b)))
+	if _route_boxes.size() != _routes.size():
+		_route_boxes.clear()
+		for trail in _routes:
+			var box := Rect2(trail[0].x, trail[0].z, 0, 0)
+			for q: Vector3 in trail:
+				box = box.expand(Vector2(q.x, q.z))
+			_route_boxes.append(box)
+	for r in _routes.size():
+		var box := _route_boxes[r]
+		# Trilha inteira mais longe que a melhor até aqui: não muda a resposta.
+		if point.distance_to(point.clamp(box.position, box.end)) > best + 0.01:
+			continue
+		var trail := _routes[r]
 		for i in range(1, trail.size()):
 			var a := Vector2(trail[i - 1].x, trail[i - 1].z)
 			var b := Vector2(trail[i].x, trail[i].z)
 			best = minf(best, point.distance_to(Geometry2D.get_closest_point_to_segment(point, a, b)))
 	return best
+
+
+## No tree stands on (or half-blocks) a trail: harvestable trees closer than a trail's
+## half width plus the trunk are removed on every peer (same deterministic world).
+func _clear_trees_from_routes() -> void:
+	var removed := 0
+	for node in get_tree().get_nodes_in_group("resource_nodes"):
+		var tree := node as Node3D
+		if tree == null or str(tree.get("resource")) != "wood" or bool(tree.get("fallen")):
+			continue
+		if _distance_to_route(tree.global_position) < TREE_ROUTE_CLEARANCE:
+			# Leave the group first: the director indexes "resource_nodes" in its own _ready,
+			# which runs before queue_free actually deletes the node.
+			tree.remove_from_group("resource_nodes")
+			tree.queue_free()
+			removed += 1
+	if removed > 0:
+		print("Frontier: cleared %d trees standing on trails" % removed)
+
+
+## Árvores e pedras sorteadas que nasciam dentro de ponte, ruína, pedreira ou de outra árvore.
+## Saem por nome, igual em todas as máquinas. tests/overlap_audit.gd acha novos casos.
+const CLASHES := ["EastPine6", "RiverStone10", "RidgeStone1", "RidgeStone5", "OuterTree13_1", "OuterTree13_8", "OuterStone14_14", "OuterStone4_15", "RuinRubble1_4"]
+
+func _clear_clashes() -> void:
+	for title: String in CLASHES:
+		var node := get_node_or_null(title)
+		if node != null:
+			node.remove_from_group("resource_nodes")
+			node.queue_free()
 
 
 func _orchard(bush: Mesh) -> void:
@@ -573,10 +683,12 @@ func _orchard(bush: Mesh) -> void:
 func _landmarks() -> void:
 	var ruins := WorldTerrain.snap(Vector3(28, 0, 107))
 	_waystone_ruin(ruins)
+	await WorldBuild.breathe()
 	var sanctuary := Waystone.new()
 	sanctuary.name = "Waystone"
 	sanctuary.position = Data.WAYSTONE_CENTER
 	add_child(sanctuary)
+	await WorldBuild.breathe()
 	_trail(PackedVector3Array([
 		Vector3(26.6, 0.026, 104.7), Vector3(28, 0.026, 109.2), Vector3(28, 0.026, 113.5),
 	]))
@@ -588,21 +700,18 @@ func _landmarks() -> void:
 	for i in grove.size():
 		var edge := grove[i]
 		_tree(Data.WAYSTONE_CENTER + Vector3(edge.x, 0, edge.y), i % 3, "WaystoneGrove%d" % i, lerpf(0.88, 1.22, fposmod(i * 0.63, 1.0)))
+		await WorldBuild.breathe()
 	_deposit("crystal", Data.WAYSTONE_CENTER + Vector3(7.5, 0, -6.4), 30)
+	await WorldBuild.breathe()
 	_waystone_undergrowth()
+	await WorldBuild.breathe()
 	_sign(ruins + Vector3(1.7, 0, -8), "Ruínas do Marco / Waystone Ruins")
+	await WorldBuild.breathe()
+	_sign(WorldTerrain.snap(Vector3(51, 0, 140)), "Baixada do Sul · perigo")
+	await WorldBuild.breathe()
 	var pond := Vector3(105, 0, 52)
 	_water("PondSurface", pond + Vector3.UP * 0.046, Vector2(15.6, 14.6), Vector2(7.48, 6.95), 0.22)
-	var pond_shape := CylinderShape3D.new()
-	pond_shape.radius = 6.8
-	pond_shape.height = 2.35
-	var pond_body := StaticBody3D.new()
-	pond_body.collision_mask = 0
-	pond_body.position = pond + Vector3.UP * 0.75
-	var pool := CollisionShape3D.new()
-	pool.shape = pond_shape
-	pond_body.add_child(pool)
-	add_child(pond_body)
+	await WorldBuild.breathe()
 	for i in 14:
 		var angle := i * TAU / 14.0
 		var edge := pond + Vector3(cos(angle) * 8.5, 0, sin(angle) * 8.0)
@@ -611,41 +720,54 @@ func _landmarks() -> void:
 		else:
 			_reeds(edge, 40 + i)
 	_sign(pond + Vector3(-11, 0, 3.4), "Lagoa das Junças / Sedge Pond")
+	await WorldBuild.breathe()
 	var lookout := WorldTerrain.snap(Vector3(105, 0, -92))
+	var tiers := LowPoly.group("RidgeLookout", self, lookout)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5150
 	for i in 3:
 		var height := 0.68 * (i + 1)
 		var top := lookout + Vector3(i * 2.1, height * 0.5, 0)
 		var shape := Vector3(2.05, height, 3.8 + i * 0.7)
-		LowPoly.box(self, _cave_rock, shape, top)
+		var foot := Vector3(i * 2.1, -0.4, 0)      # desce um pouco: o chão ali é inclinado
+		Stonework.masonry(tiers, shape + Vector3(0, 0.4, 0), foot, rng, Stonework.stones(), 0.36)
+		Stonework.moss(tiers, shape + Vector3(0, 0.4, 0), foot, rng, 5)
 		_collision(top, shape)
+	Craft.bake(tiers)
 	_lantern(lookout + Vector3(4.2, 2.04, -1.25), false)
+	await WorldBuild.breathe()
 	_deposit("copper", lookout + Vector3(-7.5, 0, -4.0), 30)
+	await WorldBuild.breathe()
 	_deposit("iron", lookout + Vector3(4.2, 2.04, 0.3), 30, false)
+	await WorldBuild.breathe()
 	_sign(lookout + Vector3(-4, 0, 2), "Mirante da Vigia / Ridge Lookout")
+	await WorldBuild.breathe()
 
 
 func _builder_lookout() -> void:
 	var at := WorldTerrain.snap(Data.BUILDER_LOOKOUT)
 	var height := Data.RAMP_HEIGHT
-	# Taller than a full jump. The open southern edge accepts a player-built
-	# ramp; the reward is visible from the approach before solving the climb.
+	# Taller than a full jump. The old ramp on the southern
+	# edge is the way up; the reward is visible from the approach before solving the climb.
 	var platform := Vector3(5, height, 5)
-	LowPoly.box(self, _rock_dark, platform - Vector3(0, 0.08, 0), at + Vector3.UP * (height - 0.08) * 0.5)
 	_collision(at + Vector3.UP * height * 0.5, platform)
-	LowPoly.box(self, _moss, Vector3(4.9, 0.04, 4.9), at + Vector3.UP * (height - 0.06))
-	# Weathered masonry courses and paving make this read as a ruined lookout.
-	for row in 4:
-		for column in 5:
-			var tone := _rock if (row + column) % 3 == 0 else _rock_dark
-			var offset := -2.0 + column
-			for side: float in [-1.0, 1.0]:
-				LowPoly.box(self, tone, Vector3(0.96, 0.74, 0.06), at + Vector3(offset, 0.4 + row * 0.8, side * 2.48))
-				LowPoly.box(self, tone, Vector3(0.06, 0.74, 0.96), at + Vector3(side * 2.48, 0.4 + row * 0.8, offset))
-	for x in 3:
-		for z in 3:
-			LowPoly.box(self, _rock if (x + z) % 2 == 0 else _rock_dark, Vector3(1.55, 0.04, 1.55), at + Vector3(-1.6 + x * 1.6, height - 0.02, -1.6 + z * 1.6))
-	for x: float in [-2.2, 2.2]:
-		LowPoly.box(self, _rock, Vector3(0.48, 1.2, 0.48), at + Vector3(x, height + 0.6, -2.1))
+	# Torre velha de pedra em fiadas; no alto, o que sobrou do parapeito nos dois lados de trás.
+	var tower := LowPoly.group("OldLookout", self, at)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5151
+	var stone := Stonework.stones()
+	Stonework.masonry(tower, platform + Vector3(0, 0.3, 0), Vector3(0, -0.3, 0), rng, stone, 0.42)
+	Stonework.moss(tower, platform, Vector3.ZERO, rng, 12)
+	for part: Array in [      # [centro x, centro z, largura x, largura z, altura]
+			[-2.24, -2.24, 0.52, 0.52, 1.25], [2.24, -2.24, 0.52, 0.52, 0.95],
+			[-1.12, -2.31, 1.68, 0.38, 0.62], [0.95, -2.31, 1.9, 0.38, 0.40],
+			[-2.31, -1.25, 0.38, 1.42, 0.55], [-2.31, 0.35, 0.38, 1.6, 0.34]]:
+		var size := Vector3(part[2], part[4], part[3])
+		Stonework.masonry(tower, size, Vector3(part[0], height, part[1]), rng, stone, 0.3, false)
+		_collision(at + Vector3(part[0], height + size.y * 0.5, part[1]), size)
+	for x: float in [-2.24, 2.24]:
+		Craft.block(tower, stone[2], Vector3(0.64, 0.14, 0.64), Vector3(x, height + (1.32 if x < 0.0 else 1.02), -2.24), Vector3(0, 5, 0), 0.04)
+	Craft.bake(tower)
 	_lantern(at + Vector3(-1.8, height, 0), false)
 	var cache := preload("res://scripts/world/lookout_cache.gd").new()
 	cache.name = "BuilderLookoutCache"
@@ -654,16 +776,29 @@ func _builder_lookout() -> void:
 	add_child(cache)
 	cache.setup("essence", null, null, null, Vector3.ZERO, 1)
 	preload("res://scripts/world/structure_models.gd").build("chest", cache.get_node("Visual"), {}, false)
-	LowPoly.box(cache.get_node("Visual"), LowPoly.material("#e6c575", 0, 1.2), Vector3(0.16, 0.16, 0.08), Vector3(0, 0.48, 0.43))
-	_sign(at + Vector3(-3.5, 0, 6.5), "Mirante do Construtor / Builder's Lookout")
-	_sign(at + Vector3(3.2, 0, 6.5), "B: rampa · R: girar · suba até o baú / B: ramp · R: rotate · climb to the cache")
+	LowPoly.box(cache.get_node("Visual"), LowPoly.material("#e6c575", 0, 1.2), Vector3(0.16, 0.16, 0.08), Vector3(0, 0.48, 0.43)).name = "Glow"
+	_sign(at + Vector3(-3.5, 0, 6.5), "Mirante Velho / Old Lookout")
+	var ramp := Node3D.new()
+	ramp.name = "LookoutRamp"
+	ramp.position = at + Vector3(0, 0, 2.5 + Data.RAMP_LENGTH * 0.5)
+	add_child(ramp)
+	var half := Data.RAMP_LENGTH * 0.5
+	Stonework.ramp(ramp, 2.4, height, Data.RAMP_LENGTH, -1.0, rng)
+	Craft.bake(ramp)
+	var ramp_body := StaticBody3D.new()
+	ramp_body.collision_mask = 0
+	var ramp_shape := CollisionShape3D.new()
+	var wedge := ConvexPolygonShape3D.new()      # liso por baixo das tábuas: sobe-se andando
+	wedge.points = PackedVector3Array([Vector3(-1.2, 0, half), Vector3(1.2, 0, half), Vector3(-1.2, 0, -half), Vector3(1.2, 0, -half), Vector3(-1.2, height, -half), Vector3(1.2, height, -half)])
+	ramp_shape.shape = wedge
+	ramp_body.add_child(ramp_shape)
+	ramp.add_child(ramp_body)
 	_trail(PackedVector3Array([Vector3(10, 0.026, 26), at + Vector3(-8, 0.026, 9), at + Vector3(0, 0.026, 9)]))
-	# Salvage hints at the solution and supplies exactly one ramp without a station.
 	var supplies := ResourceNode.new()
 	supplies.name = "LookoutTimber"
 	supplies.position = at + Vector3(-4.5, 0, 9)
 	supplies.fallen = true
-	supplies.interaction_label = "Recolher madeira · B, 9: rampa · R: girar / Gather timber · B, 9: ramp · R: rotate"
+	supplies.interaction_label = "Recolher madeira / Gather timber"
 	add_child(supplies)
 	supplies.setup("wood", null, null, null, Vector3.ZERO, 4)
 	for i in 3:
@@ -672,30 +807,7 @@ func _builder_lookout() -> void:
 
 
 func _water(surface_name: String, at: Vector3, dimensions: Vector2, radii: Vector2, current: float) -> void:
-	# Dark wet riverbed beneath the water surface so shallow refraction has depth.
-	var bed_mesh: Mesh
-	if radii.y > 0.0:
-		# A round pond gets a round bed, so no dark corners show past the shore.
-		var disc := CylinderMesh.new()
-		disc.top_radius = radii.x + 0.15
-		disc.bottom_radius = radii.x + 0.15
-		disc.height = 0.02
-		disc.radial_segments = 40
-		bed_mesh = disc
-	else:
-		var plane := PlaneMesh.new()
-		plane.size = dimensions * Vector2(0.96, 1.0)
-		bed_mesh = plane
-	var bed := MeshInstance3D.new()
-	bed.name = surface_name + "Bed"
-	bed.position = at - Vector3(0, 0.14, 0)
-	bed.mesh = bed_mesh
-	if radii.y > 0.0:
-		bed.scale = Vector3(1.0, 1.0, (radii.y + 0.15) / (radii.x + 0.15))
-	bed.material_override = LowPoly.material("#253632")
-	bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(bed)
-
+	# O fundo é o próprio terreno (ground.gdshader pinta areia, limo e seixos abaixo da água).
 	var mesh := PlaneMesh.new()
 	mesh.size = dimensions
 	mesh.subdivide_width = clampi(int(dimensions.x * 2.0), 8, 28)
@@ -799,7 +911,9 @@ func _reeds(at: Vector3, index: int) -> void:
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.1
 	shape.height = 0.1
-	patch.setup("fiber", null, null, shape, Vector3(0, 0.05, 0), 2)
+	# Uma colheita leva a moita inteira (2 fibras).
+	patch.setup("fiber", null, null, shape, Vector3(0, 0.05, 0), 1)
+	patch.harvest_yield = 2
 	var visual := patch.get_node("Visual") as Node3D
 	var blade := LowPoly.material("#82934b")
 	for i in 8:
@@ -818,18 +932,14 @@ func _deposit(resource: String, at: Vector3, index: int, snap_ground := true) ->
 	add_child(node)
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(1.4, 0.66, 1.05)
-	node.setup(resource, _stone_mesh, null if _use_rocks else _foliage, shape, Vector3(0, 0.33, 0), 5)
 	if resource == "stone":
+		node.setup(resource, _stone_mesh, null if _use_rocks else _foliage, shape, Vector3(0, 0.33, 0), 5)
 		return
-	var visual := node.get_node("Visual") as Node3D
-	var ore := LowPoly.material(Data.RESOURCES[resource]["color"], 0.18, 0.28 if resource == "crystal" else 0.06)
+	# Mantém a mesma sequência de `_random` para não deslocar árvores e pedras plantadas depois.
 	for i in 5:
-		var x := cos(i * 2.4) * 0.54
-		var z := sin(i * 2.4) * 0.34
-		var height := _random.randf_range(0.40, 0.72) if resource == "crystal" else _random.randf_range(0.16, 0.28)
-		var bead := LowPoly.loft(visual, ore, [Vector4(0, 0.14, 0.12, 0), Vector4(height * 0.7, 0.17, 0.14, 0), Vector4(height, 0.015, 0.015, 0)], 5)
-		bead.position = Vector3(x, 0.36, z)
-		bead.rotation.z = x * 0.5
+		_random.randf()
+	node.setup(resource, null, null, shape, Vector3(0, 0.33, 0), 5)
+	OreVisuals.build(node.get_node("Visual") as Node3D, resource, index)
 
 
 func _rock_form(at: Vector3, dimensions: Vector3, mat: Material, solid := false) -> void:
@@ -962,8 +1072,7 @@ func set_night(amount: float) -> void:
 	if wilds != null:
 		wilds.call("set_night", amount)
 	for lamp in _lanterns:
-		var cave := lamp.position.z < -23.5 and lamp.position.z >= -50.0 and lamp.position.x > 30.0 and lamp.position.x < 48.0
-		lamp.light_energy = lerpf(1.12 if cave else 0.34, 1.85, amount)
+		lamp.light_energy = lerpf(0.34, 1.85, amount)
 
 
 func _sign(at: Vector3, title: String) -> void:
@@ -1125,23 +1234,7 @@ func _make_fern_mesh() -> ArrayMesh:
 
 
 func _make_flower_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var stem := Color("#467532")
-	var petal := Color("#f3d262")
-	st.set_normal(Vector3.UP)
-	for v: Vector3 in [Vector3(-0.018, 0, 0), Vector3(0.018, 0, 0), Vector3(0, 0.32, 0)]:
-		st.set_color(stem); st.add_vertex(v)
-	var c := Vector3(0, 0.32, 0)
-	for i in 5:
-		var a0 := TAU * i / 5.0
-		var a1 := a0 + TAU / 10.0
-		var a2 := a0 + TAU / 5.0
-		for v: Vector3 in [c, c + Vector3(sin(a0), 0, cos(a0)) * 0.04, c + Vector3(sin(a1), 0.012, cos(a1)) * 0.095]:
-			st.set_color(petal); st.add_vertex(v)
-		for v: Vector3 in [c, c + Vector3(sin(a1), 0.012, cos(a1)) * 0.095, c + Vector3(sin(a2), 0, cos(a2)) * 0.04]:
-			st.set_color(petal); st.add_vertex(v)
-	return st.commit()
+	return FlowerMesh.clump(Color("#f3d262"), 0.32)
 
 
 ## Rock crags, carved rest-ledge stones, and summit cairns for future climbing plateaus.
@@ -1170,7 +1263,16 @@ func _climbing_landmarks() -> void:
 		LowPoly.box(self, _rock, Vector3(0.68, 1.35, 0.68), summit + Vector3(0, 1.05, 0), Vector3(0, idx * 22.0, 0))
 		_collision(summit + Vector3(0, 0.85, 0), Vector3(1.1, 1.7, 1.1))
 		LowPoly.box(self, cairn_rune, Vector3(0.24, 0.24, 0.72), summit + Vector3(0, 1.28, 0), Vector3(0, idx * 22.0, 45))
-		var deposit_kind := "crystal" if idx % 2 == 0 else "iron"
-		_deposit(deposit_kind, summit + Vector3(1.9, 0.0, 1.2), 40 + idx, false)
+		var cache := SummitCache.new()
+		cache.name = "SummitCache_%02d" % idx
+		cache.position = summit + Vector3(1.9, 0.0, 1.2)
+		cache.rotation.y = 0.55 - float(idx) * 0.25
+		cache.summit_name_pt = str(f["name_pt"])
+		cache.summit_name_en = str(f["name_en"])
+		add_child(cache)
+		var chest_shape := BoxShape3D.new()
+		chest_shape.size = Vector3(1.25, 0.95, 0.92)
+		cache.setup("essence", null, null, chest_shape, Vector3(0.0, 0.48, 0.0), 1)
+		cache.build_visual()
 		var foot := WorldTerrain.snap(Vector3(center2.x, 0.0, center2.y + float(f["shelf_base"]) + 1.8))
 		_sign(foot, "%s (Escalada em breve) / %s (Climbing soon)" % [f["name_pt"], f["name_en"]])

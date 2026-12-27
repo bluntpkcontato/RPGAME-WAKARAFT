@@ -1,0 +1,85 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "fire_spark",
+ "space": "3d",
+ "duration": 0.3,
+ "layers": [
+  {
+   "id": "puffs",
+   "type": "burst",
+   "role": "core",
+   "count": 3,
+   "mesh": "puff",
+   "size": [
+    0.08,
+    0.16
+   ],
+   "speed": [
+    0.3,
+    0.9
+   ],
+   "lifetime": [
+    0.16,
+    0.28
+   ],
+   "color": [
+    [
+     0,
+     "#ffd866"
+    ],
+    [
+     0.3,
+     "#ff9a18"
+    ],
+    [
+     0.7,
+     "#f56c08"
+    ],
+    [
+     1,
+     "#a83a06"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.8,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     0.35
+    ],
+    [
+     0.18,
+     1
+    ],
+    [
+     0.6,
+     0.82
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 8,
+   "life": 0.0,
+   "gravity": 2,
+   "drag": 3
+  }
+ ]
+}

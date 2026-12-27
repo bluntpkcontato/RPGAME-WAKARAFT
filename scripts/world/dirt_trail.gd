@@ -1,7 +1,7 @@
 @tool
 extends MeshInstance3D
 
-const CROSS_SECTION: Array[float] = [-1.0, -0.74, 0.0, 0.74, 1.0]
+const TrailMap = preload("res://scripts/world/trail_map.gd")
 
 @export var centerline := PackedVector3Array():
 	set(value):
@@ -16,56 +16,64 @@ const CROSS_SECTION: Array[float] = [-1.0, -0.74, 0.0, 0.74, 1.0]
 
 
 func _ready() -> void:
+	add_to_group("dirt_trail")
 	_rebuild_mesh()
 
 
+## O ponto (mundo) está na terra batida desta trilha?
+func covers(at: Vector3) -> bool:
+	return TrailMap.edge(at) < -0.12
+
+
+## Rounds sharp interior corners with a bounded quadratic Bezier fillet so roads
+## never kink like polygons while staying locked to endpoints and bridge approaches.
+func _smooth_polyline(pts: PackedVector3Array, widths: PackedFloat32Array) -> Dictionary:
+	if pts.size() < 3:
+		return {"points": pts, "widths": widths}
+	var out_pts := PackedVector3Array()
+	var out_w := PackedFloat32Array()
+	out_pts.append(pts[0])
+	out_w.append(widths[0])
+	for i in range(1, pts.size() - 1):
+		var prev := pts[i - 1]
+		var curr := pts[i]
+		var next := pts[i + 1]
+		var in_v := Vector3(curr.x - prev.x, 0.0, curr.z - prev.z)
+		var out_v := Vector3(next.x - curr.x, 0.0, next.z - curr.z)
+		var in_len := in_v.length()
+		var out_len := out_v.length()
+		if in_len < 0.05 or out_len < 0.05:
+			continue
+		var in_dir := in_v / in_len
+		var out_dir := out_v / out_len
+		var bend := clampf(in_dir.dot(out_dir), -1.0, 1.0)
+		# Only fillet genuine corners (> ~10 deg turn); straight runs pass through unchanged.
+		if bend > 0.985:
+			out_pts.append(curr)
+			out_w.append(widths[i])
+			continue
+		var radius := minf(2.6, minf(in_len, out_len) * 0.42)
+		var p_in := curr - in_dir * radius
+		var p_out := curr + out_dir * radius
+		var w_in := lerpf(widths[i], widths[i - 1], clampf(radius / in_len, 0.0, 0.5))
+		var w_out := lerpf(widths[i], widths[i + 1], clampf(radius / out_len, 0.0, 0.5))
+		var steps := 5 if bend < 0.85 else 3
+		for s in range(steps + 1):
+			var t := float(s) / float(steps)
+			var u := 1.0 - t
+			var q := p_in * (u * u) + curr * (2.0 * u * t) + p_out * (t * t)
+			var w := w_in * (u * u) + widths[i] * (2.0 * u * t) + w_out * (t * t)
+			out_pts.append(q)
+			out_w.append(w)
+	out_pts.append(pts[pts.size() - 1])
+	out_w.append(widths[widths.size() - 1])
+	return {"points": out_pts, "widths": out_w}
+
+
+## A terra é pintada no próprio relevo (trail_map.gd + ground.gdshader): nada por cima do
+## chão, nada para brigar com a calçada, e os cruzamentos se fundem.
 func _rebuild_mesh() -> void:
-	if centerline.size() < 2 or half_widths.size() != centerline.size():
-		mesh = null
+	if Engine.is_editor_hint() or centerline.size() < 2 or half_widths.size() != centerline.size():
 		return
-
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var uvs := PackedVector2Array()
-	var indices := PackedInt32Array()
-	var row_size := CROSS_SECTION.size()
-
-	for row in centerline.size():
-		var previous := centerline[maxi(row - 1, 0)]
-		var next := centerline[mini(row + 1, centerline.size() - 1)]
-		var flat_dir := Vector3(next.x - previous.x, 0.0, next.z - previous.z)
-		var sideways := flat_dir.cross(Vector3.UP).normalized() if flat_dir.length_squared() > 0.0001 else Vector3.RIGHT
-		for column in row_size:
-			var across := CROSS_SECTION[column]
-			var edge := column == 0 or column == row_size - 1
-			var center_col := column == 2
-			var horiz := centerline[row] + sideways * across * half_widths[row]
-			var y_offset := -0.035 if edge else (0.095 if center_col else 0.068)
-			var point := WorldTerrain.snap(horiz, y_offset)
-			vertices.append(point)
-			normals.append(WorldTerrain.normal_at(point.x, point.z))
-			uvs.append(Vector2(point.x, point.z) / 3.6)
-			# G stores normalized distance from road center (0 = center, 1 = edge)
-			# so the trail shader can draw a bright worn track + crisp dark verge.
-			colors.append(Color(1.0, absf(across), 1.0, 0.0 if edge else 1.0))
-
-	for row in range(centerline.size() - 1):
-		for column in range(row_size - 1):
-			var a := row * row_size + column
-			var b := a + 1
-			var c := a + row_size
-			var d := c + 1
-			indices.append_array([a, c, b, b, c, d])
-
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_TEX_UV] = uvs
-	arrays[Mesh.ARRAY_INDEX] = indices
-
-	var trail_mesh := ArrayMesh.new()
-	trail_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh = trail_mesh
+	var smoothed := _smooth_polyline(centerline, half_widths)
+	TrailMap.stamp(smoothed["points"], smoothed["widths"])

@@ -6,10 +6,16 @@ extends Node3D
 const Fx = preload("res://scripts/combat/fx.gd")
 const LowPoly = preload("res://scripts/core/low_poly.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
+const OreVisuals = preload("res://scripts/world/ore_visuals.gd")
+
+## Raio (m) dos juncos decorativos que contam como parte da moita de fibra.
+const REED_PATCH := 1.8
 
 var resource := "wood"
 var max_hits := 4
 var hits_left := 4
+## Golpes de arma que o objeto ainda aguenta (só no anfitrião): separado da colheita.
+var attack_left := 4
 var depleted := false
 var harvest_yield := 1
 var interaction_label := ""
@@ -21,6 +27,8 @@ var _director: Node
 var _mesh: Mesh
 var _material: Material
 var fallen := false
+## Tamanho do que sobra em pé (land_harvest.gd aumenta e diminui o visual, não o nó).
+var remains_scale := 1.0
 
 
 static func wrap_visual(visual: Node3D, kind: String, node_name: String, shape: Shape3D, offset: Vector3, hits: int, is_fallen := false) -> Node3D:
@@ -40,6 +48,7 @@ func setup(kind_resource: String, mesh: Mesh, material: Material, collider_shape
 	resource = kind_resource
 	max_hits = hits
 	hits_left = hits
+	attack_left = hits
 	add_to_group("resource_nodes")
 	_mesh = mesh
 	_material = material
@@ -63,6 +72,7 @@ func setup(kind_resource: String, mesh: Mesh, material: Material, collider_shape
 
 func _build_remains() -> void:
 	_stump = LowPoly.group("Remains", self)
+	_stump.scale = Vector3.ONE * remains_scale
 	if resource == "wood" and not fallen:
 		var bark := LowPoly.material("#5e422e")
 		var ring := LowPoly.material("#c9a77a")
@@ -73,7 +83,9 @@ func _build_remains() -> void:
 		bare_bush.mesh = _mesh
 		bare_bush.material_override = _material
 		_stump.add_child(bare_bush)
-	elif resource in ["stone", "copper", "iron", "crystal"] and scale.x >= 0.48:
+	elif resource in ["copper", "iron", "crystal"] and scale.x >= 0.48:
+		OreVisuals.build_remains(_stump, resource)
+	elif resource == "stone" and scale.x >= 0.48:
 		var gravel := LowPoly.material("#7d8187")
 		for i in 4:
 			LowPoly.box(_stump, gravel, Vector3(0.22, 0.12, 0.2), Vector3(cos(i * 1.7) * 0.3, 0.05, sin(i * 1.7) * 0.3), Vector3(0, i * 37.0, 8.0))
@@ -110,7 +122,7 @@ func interaction_info(player: Node) -> Dictionary:
 		"honey":
 			return {"kind": "harvest", "priority": 1, "hold": 0.6, "text": "Tirar favo de mel / Take honeycomb", "ok": true}
 		"fruit":
-			return {"kind": "harvest", "priority": 1, "hold": 0.42, "text": "Colher frutas / Pick fruit", "ok": true}
+			return {"kind": "harvest", "priority": 1, "hold": 0.42, "text": "Colher frutas / Pick fruit" if interaction_label.is_empty() else interaction_label, "ok": true}
 	var tool: String = GameData.RESOURCES.get(resource, {}).get("tool", "")
 	if not tool.is_empty():
 		var ore_name: String = GameData.RESOURCES[resource]["name"]
@@ -134,26 +146,32 @@ func request_harvest() -> void:
 	if not multiplayer.is_server() or depleted or _get_director() == null or not _director.call("is_running"):
 		return
 	var sender := multiplayer.get_remote_sender_id()
+	if sender == 0:
+		sender = multiplayer.get_unique_id()
 	var player: Node3D = _director.call("player_for_peer", sender)
 	if player == null or not player.call("is_alive") or distance_to(player.global_position) > interaction_radius() + 1.0 or not _has_tool(player):
 		return
+	_on_harvest(sender, player)
+
+
+func _on_harvest(_sender: int, player: Node3D) -> void:
 	hits_left -= 1
 	if resource == "fruit":
-		var survival := _director.get_node("Survival")
-		var away := global_position - player.global_position
-		away.y = 0.0
-		var picked := 3 + int(GameData.class_perks(str(player.get("class_id"))).get("fruit_bonus", 0))
-		survival.call("drop_fruit", global_position + away.normalized() * 0.34, picked)
+		var picked := 2 + int(GameData.class_perks(str(player.get("class_id"))).get("fruit_bonus", 0))
+		_director.call("add_resource", "fruit", picked, global_position + Vector3(0, 1.4, 0))
 		_sync.rpc(0, true, true)
 		return
 	var amount := harvest_yield + int(_director.call("harvest_bonus", player, resource))
 	if hits_left <= 0 and max_hits > 1:
-		amount += 2
+		amount += 1
+	if resource != "essence":   # os baús do mundo guardam essência e abrem uma vez só
+		amount = mini(amount, GameData.DROP_MAX)
 	_director.call("add_resource", resource, amount, global_position + Vector3(0, 1.6, 0))
 	_sync.rpc(hits_left, hits_left <= 0, true)
 
 
-## Server: weapon swings and projectiles can also chop trees and break rocks.
+## Server: weapon swings and projectiles can break trees and rocks. That only
+## destroys them: resources come from request_harvest (Interact) alone.
 func hit_from_attack(player: Node3D) -> bool:
 	if not multiplayer.is_server() or depleted or _get_director() == null or not _director.call("is_running"):
 		return false
@@ -161,47 +179,53 @@ func hit_from_attack(player: Node3D) -> bool:
 		return false
 	if not _has_tool(player):
 		return false
-	hits_left -= 1
-	var amount := harvest_yield + (int(_director.call("harvest_bonus", player, resource)) if player != null else 0)
-	if hits_left <= 0 and max_hits > 1:
-		amount += 2
-	_director.call("add_resource", resource, amount, global_position + Vector3(0, 1.6, 0))
-	_sync.rpc(hits_left, hits_left <= 0, true)
+	attack_left -= 1
+	_sync.rpc(hits_left, attack_left <= 0, true, false)
 	return true
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync(hits: int, now_depleted: bool, with_fx: bool) -> void:
+func _sync(hits: int, now_depleted: bool, with_fx: bool, gathered := true) -> void:
 	var was_depleted := depleted
 	hits_left = hits
 	depleted = now_depleted
-	_visual.visible = not depleted
+	_show_state(with_fx)
 	if depleted and _stump == null:
 		_build_remains()
 	if _stump != null:
 		_stump.visible = depleted
 	if _collider != null:
 		_collider.set_deferred("disabled", depleted)
+	if resource == "fiber":
+		# Os juncos decorativos em volta são iguais aos da moita: somem e voltam com ela.
+		get_tree().call_group("wilds", "hide_reeds", global_position, REED_PATCH, depleted)
 	if with_fx:
-		# Pixel chips at the strike; trees also shed leaves from the canopy.
+		# Chips at the strike, in the colour of what is being worked.
 		var PixelFx = preload("res://scripts/combat/pixel_fx.gd")
-		var fx_kind := "food" if resource in ["fruit", "mushroom", "honey"] else "wood" if resource in ["wood", "fiber"] else "ore" if resource in ["copper", "iron", "crystal"] else "stone"
-		PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), fx_kind)
-		if resource == "wood" and not depleted:
-			PixelFx.emit(get_parent(), global_position + Vector3(0, 2.2, 0), "wood")
-		var chip: Color = GameData.RESOURCES.get(resource, {}).get("color", Color("#da654e"))
+		if resource != "essence":
+			var fx_kind := "food" if resource in ["fruit", "mushroom", "honey"] else "wood" if resource in ["wood", "fiber"] else "ore" if resource in ["copper", "iron", "crystal"] else "stone"
+			PixelFx.emit(get_parent(), global_position + Vector3(0, 0.9, 0), fx_kind)
+			var sm := get_node_or_null("/root/SoundManager")
+			if sm != null:
+				sm.call("harvest", resource, global_position + Vector3(0, 0.9, 0), depleted and not was_depleted)
 		if not depleted:
 			var tween := create_tween()
 			var dir := randf_range(-1.0, 1.0)
 			tween.tween_property(_visual, "rotation:z", 0.08 * dir, 0.06)
 			tween.tween_property(_visual, "rotation:z", -0.05 * dir, 0.08)
 			tween.tween_property(_visual, "rotation:z", 0.0, 0.1)
-		elif not was_depleted:
-			Fx.burst(get_parent(), global_position + Vector3(0, 1.5, 0), Color(0.35, 0.55, 0.3) if resource == "wood" else chip, 24, 4.0, 0.16)
+		elif gathered and not was_depleted:
+			PixelFx.emit(get_parent(), global_position + Vector3(0, 1.1, 0), "collect")
+
+
+## Como o objeto aparece esgotado ou cheio; os baús mudam isto para abrir a tampa.
+func _show_state(_animate: bool) -> void:
+	_visual.visible = not depleted
 
 
 ## Server: restore at dawn.
 func regrow() -> void:
+	attack_left = max_hits
 	if multiplayer.is_server() and (depleted or hits_left < max_hits):
 		_sync.rpc(max_hits, false, false)
 
@@ -216,4 +240,4 @@ func state_key() -> String:
 
 
 func apply_state(values: Array) -> void:
-	_sync(int(values[0]), bool(values[1]), false)
+	_sync(mini(int(values[0]), max_hits), bool(values[1]), false)

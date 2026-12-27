@@ -138,10 +138,11 @@ const ITEMS := {
 
 ## Starter gear each class wears when "class gear" is shown.
 const CLASS_KITS := {
-	"guardian": {"main_hand": "sword", "off_hand": "shield", "armor_head": "none", "cape": "hero_cape"},
+	"guardian": {"main_hand": "sword_golden", "off_hand": "shield", "armor_head": "none", "cape": "hero_cape"},
 	"arcanist": {"main_hand": "arcanist_staff", "off_hand": "none", "armor_head": "wizard_hat", "cape": "none"},
 	"ranger": {"main_hand": "none", "off_hand": "bow", "armor_head": "ranger_hood", "cape": "none"},
 	"druid": {"main_hand": "druid_staff", "off_hand": "none", "armor_head": "druid_crown", "cape": "none"},
+	"necromancer": {"main_hand": "arcanist_staff", "off_hand": "none", "armor_head": "ranger_hood", "cape": "none"},
 }
 
 static var _manifest_cache: Dictionary = {}

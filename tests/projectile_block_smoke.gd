@@ -118,11 +118,11 @@ func run_checks() -> void:
 	var dive: Vector3 = director.call("shot_direction", muzzle, Vector3.BACK, low)
 	check(dive.y < -0.2, "Shot toward a lower bank dives (%s)" % dive)
 	var flat_far: Vector3 = director.call("shot_direction", muzzle, Vector3.BACK, base + Vector3(0, 0, 500))
-	check(is_equal_approx(flat_far.y, 0.0), "A target beyond the aim limit falls back to the flat facing")
+	check(flat_far.is_finite() and Vector3(flat_far.x, 0, flat_far.z).normalized().is_equal_approx(Vector3.BACK) and absf(rad_to_deg(asin(flat_far.y))) < 25.0, "A target beyond the aim limit falls back to the facing, following the ground (%.1f°)" % rad_to_deg(asin(flat_far.y)))
 	var sky: Vector3 = director.call("shot_direction", muzzle, Vector3.BACK, muzzle + Vector3(0, 30, 1))
 	check(rad_to_deg(asin(sky.y)) <= 50.5, "Pitch is limited to 50 degrees (%.1f)" % rad_to_deg(asin(sky.y)))
 	var invalid: Vector3 = director.call("shot_direction", muzzle, Vector3.BACK, Vector3(NAN, 0, 0))
-	check(invalid.is_equal_approx(Vector3.BACK), "A NaN target is ignored")
+	check(invalid.is_finite() and Vector3(invalid.x, 0, invalid.z).normalized().is_equal_approx(Vector3.BACK), "A NaN target is ignored")
 	# Client side: a locked enemy is the aim point, wherever it stands.
 	player.set("locked_target", wolf)
 	var aim_at: Vector3 = player.call("aim_point")
@@ -130,6 +130,14 @@ func run_checks() -> void:
 	player.call("clear_target")
 	# The cursor ray meets the wolf on its ledge (enemy layer), wherever it is.
 	var cam := root.get_camera_3d()
+	# Um bicho quase atrás da câmera não rouba a mira (a caixa dele cobria a tela toda).
+	var lurker: Node3D = director.call("_spawn_creature", "wolf", cam.global_position)
+	lurker.set_physics_process(false)
+	lurker.global_position = cam.global_position + cam.global_basis.z * -0.3 - cam.global_basis.y * 20.0
+	var open_ground := WorldTerrain.snap(base + Vector3(-3, 0, 3))
+	check(player.call("cursor_hit", cam.unproject_position(open_ground)).get("enemy") != lurker, "A mob beside the camera plane never steals the aim")
+	lurker.queue_free()
+	await frames(2)
 	var on_screen := cam.unproject_position(body)
 	var under: Dictionary = player.call("cursor_hit", on_screen)
 	check(not under.is_empty() and under.get("enemy") == wolf, "The cursor ray finds the wolf on the ledge")
@@ -233,7 +241,7 @@ func run_checks() -> void:
 			break
 	check(rock != null, "The map has solid rocks")
 	if rock != null:
-		check(await _walk_into(rock.global_position), "The hero stops at a rock instead of walking through it")
+		check(await _walk_into(rock.global_position, true), "The hero stops at a rock instead of walking through it")
 	var trunk := current_scene.get_node_or_null("StarterClearing/Woodland/Harvest_Tree_00") as Node3D
 	if trunk != null:
 		check(await _walk_into(trunk.global_position), "The hero stops at a tree trunk")
@@ -265,16 +273,20 @@ func get_physics_frame_time() -> float:
 
 ## Starts 4 m from `target` and runs at it for two seconds: true when the
 ## hero ends up still short of its centre (something solid stopped them).
-func _walk_into(target: Vector3) -> bool:
+## With `around`, sliding past its side counts too (a rock is round): only
+## crossing its middle at ground level is a failure.
+func _walk_into(target: Vector3, around := false) -> bool:
 	var start := WorldTerrain.snap(target + Vector3(-4.0, 0, 0.3), 0.1)
 	player.global_position = start
 	player.velocity = Vector3.ZERO
 	await physics_frame
 	var dir := Vector3(target.x - start.x, 0, target.z - start.z).normalized()
+	var closest := INF
 	for i in 120:
 		await physics_frame
+		closest = minf(closest, Vector2(player.global_position.x - target.x, player.global_position.z - target.z).length())
 		player.velocity = Vector3(dir.x * 6.0, player.velocity.y - 30.0 * get_physics_frame_time(), dir.z * 6.0)
 		player.move_and_slide()
 	var advanced := Vector3(player.global_position.x - start.x, 0, player.global_position.z - start.z).dot(dir)
 	var to_centre := Vector3(target.x - start.x, 0, target.z - start.z).length()
-	return advanced < to_centre - 0.3
+	return advanced < to_centre - 0.3 or (around and closest > 0.7)

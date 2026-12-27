@@ -8,6 +8,7 @@ global uniform vec3 occlusion_focus;
 // Build mode: the piece being placed (xyz) and the size of the see-through
 // hole around it (w); w = 0 outside the build mode.
 global uniform vec4 build_focus;
+#include "res://shaders/threat_fade.gdshaderinc"
 
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float roughness_value = 0.97;
@@ -17,7 +18,7 @@ uniform float fade_radius = 1.9;
 uniform float fade_min_height = 1.05;
 uniform float fade_strength : hint_range(0.0, 1.0) = 0.9;
 uniform float canopy_wind : hint_range(0.0, 0.14) = 0.065;
-uniform float bend_radius : hint_range(0.2, 3.0) = 1.55;
+uniform float bend_radius : hint_range(0.2, 3.0) = 0.8;
 uniform float bend_strength : hint_range(0.0, 0.8) = 0.28;
 
 varying vec3 world_pos;
@@ -63,6 +64,8 @@ void fragment() {
 	float near = 1.0 - smoothstep(fade_radius * 0.55, fade_radius, length(VERTEX.xy - focus_view.xy));
 	float high = step(fade_min_height, world_pos.y);
 	float mask = in_front * near * high * fade_strength;
+	// Inimigos em combate: a copa também abre sobre eles.
+	mask = max(mask, threat_mask(VIEW_MATRIX, VERTEX) * high * fade_strength);
 	if (build_focus.w > 0.0) {
 		vec3 build_view = (VIEW_MATRIX * vec4(build_focus.xyz, 1.0)).xyz;
 		float build_near = 1.0 - smoothstep(build_focus.w * 0.6, build_focus.w, length(VERTEX.xy - build_view.xy));

@@ -1,25 +1,26 @@
 extends RefCounted
-## Visual language of the front-end screens (match setup, character creation,
-## confirmation): dark ink surfaces, one gold accent, no ornamental frames.
-## The character and the content lead; chrome stays quiet.
+## Woodland front-end: carved walnut and metal brackets from the original
+## login/pause mockups, gold for the primary action and quiet wooden chips.
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 
-const INK := Color("#0c100f")
-const PANEL := Color(0.075, 0.095, 0.09, 0.97)
-const RAISED := Color("#18201d")
-const RAISED_HOVER := Color("#202a26")
-const FIELD := Color("#0a0e0d")
-const LINE := Color("#2b3531")
-const LINE_STRONG := Color("#3d4a45")
-const GOLD := Color("#c9a35b")
-const GOLD_BRIGHT := Color("#e4c78a")
-const TEXT := Color("#ece6d6")
-const TEXT_SOFT := Color("#c3c6bb")
-const MUTED := Color("#8f9a92")
-const ON_GOLD := Color("#1a140b")
-const WARN := Color("#e0b25c")
-const DANGER := Color("#e07a62")
+const INK := Color("#120e0c")
+const PANEL := Color("#1c1410")
+const RAISED := Color("#291d16")
+const RAISED_HOVER := Color("#3a281e")
+const FIELD := Color("#110d0b")
+const LINE := Color("#4e4842")
+const LINE_STRONG := Color("#8a7961")
+const GOLD := Color("#e3c79a")
+const GOLD_BRIGHT := Color("#f5e0bc")
+const TEXT := Color("#efe0c2")
+const TEXT_SOFT := Color("#c6b69d")
+const MUTED := Color("#9e907c")
+const ON_GOLD := UiTheme.CHARCOAL
+const WARN := UiTheme.WARN
+const DANGER := UiTheme.DANGER
+const PRIMARY := Color("#8b2b26")
+const PRIMARY_HOVER := Color("#a83831")
 
 const SPACE := 8
 
@@ -47,12 +48,13 @@ static func label(text: String, size := 15, color := TEXT, title := false) -> La
 
 
 static func caption(text: String) -> Label:
-	var l := label(text, 13, MUTED)
+	var l := label(text, 12, MUTED)
+	l.add_theme_font_override("font", UiTheme.label_font())
 	l.uppercase = true
 	return l
 
 
-## kind: "primary" (gold fill), "secondary" (outlined), "ghost" (text only).
+## kind: "primary" (moss plate), "secondary" (outlined), "ghost" (text only).
 static func button(text: String, kind := "primary", height := 44) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -63,18 +65,18 @@ static func button(text: String, kind := "primary", height := 44) -> Button:
 
 
 static func style_button(b: Button, kind := "primary") -> void:
-	var fill := GOLD if kind == "primary" else RAISED if kind == "secondary" else Color(0, 0, 0, 0)
-	var border := Color(0, 0, 0, 0) if kind == "primary" else LINE_STRONG if kind == "secondary" else Color(0, 0, 0, 0)
-	var normal := box(fill, border, 1 if kind == "secondary" else 0, 6, 10)
+	var fill := PRIMARY if kind == "primary" else RAISED if kind == "secondary" else Color(0, 0, 0, 0)
+	var border := LINE_STRONG if kind == "primary" else LINE_STRONG if kind == "secondary" else Color(0, 0, 0, 0)
+	var normal := box(fill, border, 0 if kind == "ghost" else 1, UiTheme.RADIUS_S, 10)
 	normal.content_margin_left = 22
 	normal.content_margin_right = 22
 	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = GOLD_BRIGHT if kind == "primary" else RAISED_HOVER
+	hover.bg_color = PRIMARY_HOVER if kind == "primary" else RAISED_HOVER
 	if kind == "secondary":
 		hover.border_color = GOLD
 	var pressed := normal.duplicate() as StyleBoxFlat
 	pressed.bg_color = fill.darkened(0.15) if kind != "ghost" else RAISED
-	var focus := box(Color(0, 0, 0, 0), GOLD_BRIGHT, 2, 7, 0)
+	var focus := box(Color(0, 0, 0, 0), GOLD_BRIGHT, 1, UiTheme.RADIUS_S, 0)
 	focus.expand_margin_left = 3
 	focus.expand_margin_right = 3
 	focus.expand_margin_top = 3
@@ -83,14 +85,16 @@ static func style_button(b: Button, kind := "primary") -> void:
 	disabled.bg_color = RAISED if kind == "primary" else fill
 	disabled.border_color = LINE
 	for pair: Array in [["normal", normal], ["hover", hover], ["pressed", pressed], ["focus", focus], ["disabled", disabled], ["hover_pressed", hover]]:
-		b.add_theme_stylebox_override(pair[0], pair[1])
-	var text_color := ON_GOLD if kind == "primary" else TEXT
+		b.add_theme_stylebox_override(pair[0], pair[1] if kind == "ghost" else UiTheme.woodland_button(kind, pair[0], 16, 6))
+	var text_color := UiTheme.TEXT_ON_FILL if kind == "primary" else TEXT
 	b.add_theme_color_override("font_color", text_color)
-	b.add_theme_color_override("font_hover_color", ON_GOLD if kind == "primary" else Color.WHITE)
+	b.add_theme_color_override("font_hover_color", UiTheme.TEXT_ON_FILL)
 	b.add_theme_color_override("font_pressed_color", text_color)
 	b.add_theme_color_override("font_focus_color", text_color)
 	b.add_theme_color_override("font_disabled_color", MUTED)
-	b.add_theme_font_override("font", UiTheme.title_font() if kind == "primary" else UiTheme.body_font())
+	b.add_theme_color_override("font_outline_color", Color("#2a160d"))
+	b.add_theme_constant_override("outline_size", 2)
+	b.add_theme_font_override("font", UiTheme.label_font())
 	b.add_theme_font_size_override("font_size", 17 if kind == "primary" else 15)
 
 
@@ -106,19 +110,38 @@ static func style_tab(b: Button, active: bool) -> void:
 	normal.border_width_bottom = 2
 	var hover := normal.duplicate() as StyleBoxFlat
 	hover.border_color = GOLD if active else LINE_STRONG
-	var focus := box(Color(0, 0, 0, 0), LINE_STRONG, 1, 4, 0)
-	focus.border_color = Color(GOLD_BRIGHT, 0.55)
+	var focus := normal.duplicate() as StyleBoxFlat
+	focus.border_color = GOLD if active else Color(GOLD_BRIGHT, 0.55)
 	for pair: Array in [["normal", normal], ["hover", hover], ["pressed", normal], ["hover_pressed", hover], ["focus", focus]]:
 		b.add_theme_stylebox_override(pair[0], pair[1])
 	var color := TEXT if active else MUTED
 	for key: String in ["font_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		b.add_theme_color_override(key, color)
 	b.add_theme_color_override("font_hover_color", TEXT)
+	b.add_theme_font_override("font", UiTheme.label_font())
 	b.add_theme_font_size_override("font_size", 14)
 
 
+## Dense choice chips stay compact: the elaborate forged buttons are reserved
+## for primary actions and class cards, not every tiny face/hair option.
+static func style_chip(b: Button, active := false) -> void:
+	var normal := box(Color("#6b221e") if active else Color("#201814"), GOLD if active else LINE, 1, 3, 6)
+	normal.content_margin_left = 10
+	normal.content_margin_right = 10
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = normal.bg_color.lightened(0.14)
+	hover.border_color = GOLD_BRIGHT if active else LINE_STRONG
+	var focus := box(Color.TRANSPARENT, GOLD_BRIGHT, 1, 3, 0)
+	for pair: Array in [["normal", normal], ["hover", hover], ["pressed", normal], ["hover_pressed", hover], ["disabled", normal], ["focus", focus]]:
+		b.add_theme_stylebox_override(pair[0], pair[1])
+	b.add_theme_color_override("font_color", TEXT)
+	b.add_theme_color_override("font_pressed_color", TEXT)
+	b.add_theme_color_override("font_hover_color", GOLD_BRIGHT)
+	b.add_theme_font_override("font", UiTheme.label_font())
+
+
 static func style_field(c: Control) -> void:
-	var normal := box(FIELD, LINE, 1, 6, 10)
+	var normal := box(FIELD, LINE_STRONG, 1, UiTheme.RADIUS_S, 10)
 	normal.content_margin_top = 8
 	normal.content_margin_bottom = 8
 	var hover := normal.duplicate() as StyleBoxFlat
@@ -174,7 +197,7 @@ static func _knob(color: Color) -> Texture2D:
 
 
 static func popup_theme(theme: Theme) -> void:
-	var popup := box(Color("#111816"), LINE_STRONG, 1, 6, 6)
+	var popup := box(Color("#121413"), LINE_STRONG, 1, UiTheme.RADIUS_S, 6)
 	theme.set_stylebox("panel", "PopupMenu", popup)
 	var hover := box(RAISED_HOVER, Color(0, 0, 0, 0), 0, 4, 0)
 	hover.border_color = GOLD
@@ -187,7 +210,7 @@ static func popup_theme(theme: Theme) -> void:
 	theme.set_constant("item_start_padding", "PopupMenu", 10)
 	theme.set_icon("arrow", "OptionButton", arrow_texture())
 	theme.set_color("font_color", "TooltipLabel", TEXT)
-	theme.set_stylebox("panel", "TooltipPanel", box(Color("#111816"), LINE_STRONG, 1, 4, 8))
+	theme.set_stylebox("panel", "TooltipPanel", box(Color("#121413"), LINE_STRONG, 1, UiTheme.RADIUS_S, 8))
 
 
 static func arrow_texture() -> ImageTexture:
@@ -208,3 +231,7 @@ static func separator() -> HSeparator:
 	s.add_theme_stylebox_override("separator", line)
 	s.add_theme_constant_override("separation", 1)
 	return s
+
+
+static func sanctuary_panel(padding := 20) -> StyleBoxTexture:
+	return UiTheme.woodland_panel(padding)

@@ -1,0 +1,86 @@
+{
+ "format": "maneki-vfx/0",
+ "name": "bless",
+ "space": "3d",
+ "duration": 0.9,
+ "layers": [
+  {
+   "id": "motes",
+   "type": "burst",
+   "role": "core",
+   "count": 16,
+   "mesh": "chip",
+   "size": [
+    0.1,
+    0.22
+   ],
+   "speed": [
+    1.2,
+    2.8
+   ],
+   "lifetime": [
+    0.45,
+    0.85
+   ],
+   "color": [
+    [
+     0,
+     "#f8ffd8"
+    ],
+    [
+     0.4,
+     "#b8ec70"
+    ],
+    [
+     1,
+     "#58a838"
+    ]
+   ],
+   "blend": "mix",
+   "shade": 0.62,
+   "emission": 1.7,
+   "alpha_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "size_over_life": [
+    [
+     0,
+     1
+    ],
+    [
+     0.6,
+     0.85
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "orient": "tumble",
+   "spin": [
+    -160,
+    160
+   ],
+   "seed": 21,
+   "life": 0.0,
+   "emit_shape": "ring",
+   "emit_size": [
+    0.5,
+    0,
+    0
+   ],
+   "spread": 0.05,
+   "orbit": [
+    140,
+    280
+   ]
+  }
+ ]
+}

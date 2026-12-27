@@ -8,6 +8,9 @@ const LowPoly = preload("res://scripts/core/low_poly.gd")
 const GuardianVisual = preload("res://scripts/player/guardian_visual.gd")
 const ModularHeroVisual = preload("res://scripts/player/modular_hero_visual.gd")
 const SpriteHeroVisual = preload("res://scripts/player/sprite_hero_visual.gd")
+const ArtFlags = preload("res://scripts/core/art_flags.gd")
+const CreatedHeroVisual = preload("res://scripts/player/created_hero_visual.gd")
+const HeroAppearance = preload("res://scripts/player/hero_appearance.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
 ## Experimental rigged Guardian (KayKit). Project Settings > ecos_do_ermo/visual/guardian_pilot,
 ## `-- --guardian-pilot` on the command line, or F6 in game to compare with the procedural avatar.
@@ -23,9 +26,16 @@ var _modular: Node3D
 var sprite_allowed := false
 var sprite_override := -1 # -1 auto (classes with a hero), 0 off, 1 on
 var _sprite_hero: Node3D
+## Herói 3D montado no criador de personagem (profile["appearance"]). Quando existe,
+## substitui todos os outros visuais.
+var _created: Node3D
 ## Horizontal speed in m/s, used by the rigged pilot to keep feet planted.
 var ground_speed := 0.0
 var airborne := false
+var swimming := false
+var water_level := -1000.0   # altura da água onde o herói está (-1000 = seco)
+var guarding := false   # escudo erguido (bloqueio)
+var riding := false     # sentado na montaria (companion.gd)
 var turn_lean := 0.0
 var _hold := 0.0
 
@@ -124,6 +134,7 @@ func _ready() -> void:
 	_build_arcanist_gear()
 	_build_ranger_gear()
 	_build_druid_gear()
+	_build_necromancer_gear()
 	_build_armor_layers()
 	_apply_profile()
 	set_armor_tier(0)
@@ -137,6 +148,8 @@ func set_equipment(equipment: Dictionary) -> void:
 
 func set_class_gear_enabled(enabled: bool) -> void:
 	_class_gear_enabled = enabled
+	if _created != null:
+		_created.set_class_gear_enabled(enabled)
 	if _modular != null:
 		_modular.set_class_gear_enabled(enabled)
 
@@ -181,6 +194,31 @@ func _process(delta: float) -> void:
 	if use_sprite:
 		use_pilot = false
 	var use_modular: bool = modular_enabled and not use_pilot and not use_sprite
+	var use_created := profile.has("appearance") or swimming or riding
+	if use_created:
+		use_pilot = false
+		use_sprite = false
+		use_modular = false
+		if _created == null:
+			_created = CreatedHeroVisual.new()
+			_created.name = "CreatedHero"
+			add_child(_created)
+			_created.apply_profile(profile)
+			_created.set_class_gear_enabled(_class_gear_enabled)
+			_created.set_party_color(_party_color.albedo_color)
+	if _created != null:
+		_created.visible = use_created
+		_created.ratio = _motion_ratio
+		_created.ground_speed = ground_speed
+		_created.move_forward = move_forward
+		_created.move_side = move_side
+		_created.airborne = airborne
+		_created.swimming = swimming
+		_created.water_level = water_level
+		_created.guarding = guarding
+		_created.riding = riding
+		_created.turn_lean = turn_lean
+		_created.fallen = _downed
 	if use_sprite and _sprite_hero == null:
 		_sprite_hero = SpriteHeroVisual.new()
 		_sprite_hero.name = "SpriteHero"
@@ -210,7 +248,7 @@ func _process(delta: float) -> void:
 			_modular.set_equipment(_equipment_overrides)
 		_modular.set_armor_tier(_armor_tier)
 		_modular.set_party_color(_party_color.albedo_color)
-	_body.visible = not use_pilot and not use_modular and not use_sprite
+	_body.visible = not use_pilot and not use_modular and not use_sprite and not use_created
 	if _pilot != null:
 		_pilot.visible = use_pilot
 		_pilot.ratio = _motion_ratio
@@ -225,6 +263,7 @@ func _process(delta: float) -> void:
 		_modular.airborne = airborne
 		_modular.turn_lean = turn_lean
 		_modular.fallen = _downed
+	_tick_recoil(delta)
 	_hold = maxf(0.0, _hold - delta)
 	if not is_visible_in_tree():
 		return
@@ -237,7 +276,7 @@ func _process(delta: float) -> void:
 	var breath := sin(_idle_phase)
 
 	var stride := lerpf(0.31, 0.64, running) * moving * stride_exaggeration
-	var holds_right := _staff.visible or _class_visible("druid")
+	var holds_right := _staff.visible or _class_visible("druid") or _class_visible("necromancer")
 	for side in 2:
 		var phase := _step_phase + side * PI
 		var swing := sin(phase)
@@ -363,19 +402,124 @@ func set_movement_ratio(ratio: float) -> void:
 
 func set_profile(requested: Dictionary) -> void:
 	profile = Catalog.normalize(requested)
+	_base_look = {}
+	if requested.has("appearance"):
+		profile["appearance"] = HeroAppearance.normalize(requested["appearance"])
+		if _created != null:
+			_created.apply_profile(profile)
 	if is_node_ready():
 		_apply_profile()
 
 
+## Aparência escolhida no criador, sem o equipamento por cima.
+var _base_look: Dictionary = {}
+
+
+## Veste o equipamento sobre a aparência escolhida (worn: vaga -> item).
+func wear(worn: Dictionary) -> void:
+	if not profile.has("appearance"):
+		return
+	if _base_look.is_empty():
+		_base_look = (profile["appearance"] as Dictionary).duplicate()
+	var look: Dictionary = GameData.worn_look(_base_look, worn)
+	if look == profile["appearance"]:
+		return
+	profile["appearance"] = look
+	if _created != null:
+		_created.apply_appearance(look)
+
+
+func set_weapon_enchant(enchant_id: String) -> void:
+	if _created != null:
+		_created.call("set_weapon_enchant", enchant_id)
+
+
+func set_style(style: String) -> void:
+	if _created != null:
+		_created.call("set_style", style)
+
+
+## Ritmo das duas espadas: acelera os golpes; `spent` é o que o último poder gastou.
+func set_rhythm(points: int, spent := -1) -> void:
+	if _created != null:
+		_created.call("set_rhythm", points, spent)
+
+
+func rhythm_spent() -> int:
+	return int(_created.get("rhythm_spent")) if _created != null else 0
+
+
+## A espada da esquerda some da mão enquanto está voando.
+func throw_offhand(seconds: float) -> void:
+	if _created != null:
+		_created.call("throw_offhand", seconds)
+
+
+## Caminho do modelo da espada da esquerda.
+func offhand_model() -> String:
+	return str(_created.call("offhand_model")) if _created != null else ""
+
+
+## Ponta do cano da arma de mão; Vector3.INF sem ela.
+func muzzle(left: bool) -> Vector3:
+	return _created.call("muzzle", left) if _created != null else Vector3.INF
+
+
+func set_weapon_skin(item_id: String) -> void:
+	if _created != null:
+		_created.call("set_weapon_skin", item_id)
+
+
+func set_shield_skin(item_id: String) -> void:
+	if _created != null:
+		_created.call("set_shield_skin", item_id)
+
+
 func set_party_color(color: Color) -> void:
 	_party_color.albedo_color = color
+	if _created != null:
+		_created.set_party_color(color)
 	if _modular != null:
 		_modular.set_party_color(color)
 
 
 ## Plays a short pose layered over the walk cycle. step selects combo variants.
+func fish(mode: String, at: Vector3) -> void:
+	if _created != null:
+		_created.fish(mode, at)
+
+
+func set_dance(clip: String) -> void:
+	if _created != null:
+		_created.set("dance", clip)
+
+
+## Animações que o corpo atual sabe fazer (o menu de danças lê as Dance_*).
+func clip_names() -> Array:
+	return _created.call("clip_names") if _created != null else []
+
+
+func set_riding(value: bool) -> void:
+	riding = value
+	if _created != null:
+		_created.set_riding(value)
+
+
+## Altura do quadril em pé, para o sentar encostar no lombo.
+func hips_height() -> float:
+	return _created.hips_height() if _created != null else 0.9
+
+
+## Clipe do próximo golpe: [animação, começo, fim, fração do contato] (basics.gd).
+func set_blow(clip: Array) -> void:
+	if _created != null and _created.visible:
+		_created.set("next_blow", clip)
+
+
 func play_action(action: String, step := 0, length := -1.0) -> void:
 	var resolved_len := length if length > 0.0 else float(ACTION_LENGTHS.get(action, 0.5))
+	if _created != null and _created.visible:
+		_created.action(action, step, resolved_len)
 	if _sprite_hero != null and _sprite_hero.visible:
 		_sprite_hero.action(action, step, resolved_len)
 	if _pilot != null and _pilot.visible:
@@ -392,9 +536,17 @@ func play_action(action: String, step := 0, length := -1.0) -> void:
 	_action_length = length if length > 0.0 else float(ACTION_LENGTHS[action])
 
 
+## Empurrão do escudo na aparada.
+func parry(seconds: float) -> void:
+	if _created != null and _created.visible:
+		_created.parry(seconds)
+
+
 ## Short visual freeze on impact. Never touches Engine.time_scale (shared by 4 players).
 func hit_stop(seconds: float) -> void:
 	_hold = maxf(_hold, seconds)
+	if _created != null and _created.visible:
+		_created.hit_stop(seconds)
 	if _pilot != null and _pilot.visible:
 		_pilot.hit_stop(seconds)
 	if _modular != null and _modular.visible:
@@ -407,9 +559,38 @@ func set_downed(value: bool) -> void:
 	_downed = value
 
 
+## Tranco do golpe levado: o corpo inteiro é jogado e inclina para `way` (mundo), e volta.
+## Vai por cima de qualquer animação e não tira o herói do lugar.
+const RECOIL_TIME := 0.3
+var _recoil_way := Vector3.ZERO
+var _recoil_power := 0.0
+var _recoil_t := 1.0
+
+
+func recoil(way: Vector3, power: float) -> void:
+	if way.length_squared() < 0.001:
+		return
+	_recoil_way = way.normalized()
+	_recoil_power = power
+	_recoil_t = 0.0
+
+
+func _tick_recoil(delta: float) -> void:
+	if _recoil_t >= 1.0 or _created == null:
+		return
+	_recoil_t = minf(_recoil_t + delta / RECOIL_TIME, 1.0)
+	var k := smoothstep(0.0, 0.16, _recoil_t) * pow(1.0 - _recoil_t, 1.5) * _recoil_power
+	var way := global_basis.orthonormalized().inverse() * _recoil_way
+	_created.transform = Transform3D(Basis(Vector3.UP.cross(way).normalized(), 0.3 * k), way * 0.2 * k)
+	if _recoil_t >= 1.0:
+		_created.transform = Transform3D.IDENTITY
+
+
 func flash(color := Color(1, 0.2, 0.15), strength := 1.0) -> void:
 	_flash_color = color
 	_flash = strength
+	if _created != null and _created.visible:
+		_created.flash(color, strength)
 	if _modular != null and _modular.visible:
 		_modular.flash(color, strength)
 	if _sprite_hero != null and _sprite_hero.visible:
@@ -420,6 +601,8 @@ func get_action() -> String:
 	return _action
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if not OS.is_debug_build():
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F6:
 			pilot_enabled = not pilot_enabled
@@ -434,7 +617,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _sprite_active() -> bool:
-	if not sprite_allowed:
+	if not ArtFlags.SPRITES_2D or not sprite_allowed:
 		return false
 	if sprite_override >= 0:
 		return sprite_override == 1
@@ -919,6 +1102,43 @@ func _build_druid_gear() -> void:
 	for i in 4:
 		var angle := i * TAU / 4.0
 		_box(staff, _leaf, Vector3(0.1, 0.015, 0.06), Vector3(cos(angle) * 0.08 - 0.03, 0.9, sin(angle) * 0.08), Vector3(0, -rad_to_deg(angle), 25))
+
+
+func _build_necromancer_gear() -> void:
+	var gear := LowPoly.group("NecroGear", _body)
+	_torso_gear.append(gear)
+	_register_class("necromancer", gear)
+	var robe := LowPoly.group("NecroRobe", _body)
+	_register_class("necromancer", robe)
+	var dark_cloth := _material("#1e2625", 0.0, true)
+	var soul_mat := _material("#58f0b8", 0.0, false)
+	soul_mat.emission_enabled = true
+	soul_mat.emission = Color("#34e2a4")
+	soul_mat.emission_energy_multiplier = 1.3
+	_loft(robe, dark_cloth, [
+		Vector4(0.20, 0.34, 0.25, 0.01), Vector4(0.42, 0.28, 0.20, 0), Vector4(0.62, 0.24, 0.17, 0),
+	], 9)
+	_loft(robe, soul_mat, [Vector4(0.18, 0.345, 0.255, 0.01), Vector4(0.22, 0.34, 0.25, 0.01)], 9)
+	# Ombreiras ósseas
+	for side: float in [-1.0, 1.0]:
+		LowPoly.limb(gear, _bone, Vector3(side * 0.18, 1.18, 0.0), Vector3(side * 0.36, 1.24, -0.04), 0.045, 0.02, 5)
+		LowPoly.limb(gear, _bone, Vector3(side * 0.22, 1.12, 0.06), Vector3(side * 0.34, 1.16, 0.12), 0.035, 0.015, 5)
+	# Cajado das Ossadas na mão direita
+	var staff := LowPoly.group("NecroStaff", _arms[1], Vector3(0.048, -0.444, -0.062))
+	staff.rotation_degrees = Vector3(-5.0, 21.0, -14.0)
+	_register_class("necromancer", staff, true)
+	LowPoly.limb(staff, dark_cloth, Vector3(0, -0.58, 0), Vector3(0.0, 0.88, 0.0), 0.03, 0.025, 6)
+	_box(staff, _bone, Vector3(0.16, 0.16, 0.16), Vector3(0.0, 0.96, 0.0))
+	var orb_mesh := SphereMesh.new()
+	orb_mesh.radius = 0.085
+	orb_mesh.height = 0.17
+	orb_mesh.radial_segments = 6
+	orb_mesh.rings = 3
+	var orb := MeshInstance3D.new()
+	orb.mesh = orb_mesh
+	orb.material_override = soul_mat
+	orb.position = Vector3(0.0, 1.14, 0.0)
+	staff.add_child(orb)
 
 
 func _cape(parent: Node3D, node_name: String, hem: float, breadth: float) -> void:

@@ -103,52 +103,81 @@ func _run() -> void:
 	var events: Array = []
 	director.connect("event_raised", func(kind: String, text: String) -> void: events.append([kind, text]))
 	_expect(campaign.call("current_mission").get("id") == "last_flame", "A primeira missão é A Última Chama")
-	_expect(director.call("evaluate_objectives").size() == 3, "A missão mostra os próprios objetivos, não a lista antiga")
+	var quests: Node = director.get("quests")
 	var xp_before := int(director.call("xp_of", 1))
-	director.get("collected")["wood"] = 10
-	director.get("collected")["stone"] = 6
+	quests.get("discovered")["captain"] = true
 	await _frames(4)
-	_expect(int(campaign.get("step")) == 0, "Falta reforçar a fogueira: a missão não avança")
-	director.get("structures")["hearth"]["built"] = true
+	_expect(int(campaign.get("step")) == 0, "Um morador só não basta")
+	quests.get("discovered")["axle"] = true
 	await _frames(4)
-	_expect(campaign.call("current_mission").get("id") == "refuge", "Concluída a fogueira, vem o Refúgio")
+	_expect(campaign.call("current_mission").get("id") == "refuge", "Conhecida a vila, vem Além do Portão")
 	_expect(int(director.call("xp_of", 1)) == xp_before + 40, "A missão dá a XP prometida")
-	_expect(_has_event(events, "Nova missão: Refúgio"), "Um aviso anuncia a nova missão")
-	var structures: Dictionary = director.get("structures")
-	structures["test_bench"] = {"kind": "workbench", "pos": Vector3(4, 0, 4), "yaw": 0.0, "built": true, "hp": 150.0}
-	structures["test_tent"] = {"kind": "tent", "pos": Vector3(6, 0, 4), "yaw": 0.0, "built": true, "hp": 180.0}
+	_expect(_has_event(events, "Nova missão: Além do Portão"), "Um aviso anuncia a nova missão")
+	quests.get("kills")["wolf"] = 3
+	quests.get("kills")["slime"] = 2
 	await _frames(4)
-	_expect(campaign.call("current_mission").get("id") == "tools", "Bancada e barraca levam a Ferramentas")
+	_expect(campaign.call("current_mission").get("id") == "tools", "Cinco criaturas de qualquer tipo levam à arma")
 	director.get("gear")[1] = ["stone_pick"]
 	await _frames(4)
-	_expect(campaign.call("current_mission").get("id") == "waystone_echoes", "A picareta leva às Ruínas do Marco")
+	_expect(campaign.call("current_mission").get("id") == "tools", "Ferramenta não conta como arma")
+	director.get("gear")[1] = ["tempered_weapon"]
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "waystone_echoes", "Qualquer arma nova leva às Ruínas do Marco")
 	_expect(not campaign.call("has_flag", "read_rupture"), "A inscrição ainda não foi lida")
 	events.clear()
 	var ruins := current_scene.get_node("Frontier/Waystone")
 	ruins.call("_sync_state", 4, 3)  # Stage.RESTORED, as duas runas acesas
 	await _frames(4)
 	_expect(campaign.call("has_flag", "read_rupture"), "Restaurar as ruínas registra a leitura da inscrição")
-	_expect(campaign.call("current_mission").get("id") == "forge_fire", "Vozes da Vila (ainda pendente) é pulada até Fogo de Forja")
+	_expect(campaign.call("current_mission").get("id") == "village_voices", "A inscrição leva a Mestre Aldren")
 	_expect(_has_event(events, "Missão concluída: Ecos nas Ruínas"), "A fala da inscrição aparece ao concluir as ruínas")
-	director.get("gear")[1] = ["stone_pick", "copper_pick"]
-	structures["test_forge"] = {"kind": "forge", "pos": Vector3(8, 0, 4), "yaw": 0.0, "built": true, "hp": 200.0}
+	quests.set("mage_stage", 2)
 	await _frames(4)
-	_expect(campaign.call("current_mission").is_empty(), "Sem mais missões prontas, a campanha espera")
+	_expect(campaign.call("current_mission").get("id") == "forge_fire", "Aldren leva à mina")
+	director.get("caves").get("cleared")["ferro"] = true
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "lost_caravan", "O guardião da mina leva à carga")
+	director.get("collected")["stolen_supplies"] = 2
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "road_watch", "A carga leva ao Posto da Vigia")
+	quests.get("side_quest_stage")["watch_supplies"] = 3
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "warren_cages", "Rovan leva às jaulas")
+	quests.set("captain", 2)
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "marsh_den", "Capitão leva à Toca do Brejo")
+	director.get("caves").get("cleared")["brejo"] = true
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "bone_crypt", "Rainha do Brejo leva à Cripta das Ossadas")
+	director.get("caves").get("cleared")["cripta"] = true
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "red_dragon", "Senhor das Ossadas leva ao Dragão Vermelho")
+	_expect(str(director.call("evaluate_objectives")[0]["quest"]) == "king_dragon", "Quem entrega a missão do dragão é o rei")
+	_expect(not bool(director.call("is_north_pass_open")), "Passagem Gélida continua selada antes do Dragão cair")
+	events.clear()
+	quests.get("kills")["red_dragon"] = 1
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "red_dragon" and bool(director.call("is_north_pass_open")), "Dragão caído já abre a passagem; falta contar ao rei")
+	quests.get("side_quest_stage")["king_dragon"] = 3
+	await _frames(4)
+	_expect(campaign.call("current_mission").get("id") == "snow_fire", "Depois do Dragão Vermelho, começam as Terras Nevadas")
+	_expect(campaign.call("has_flag", "north_pass_open") and campaign.call("guardian_state", "earth") == "freed", "Dragão abre a Passagem Gélida e conclui o guardião da Terra")
+	_expect(bool(director.call("is_north_pass_open")), "Passagem Gélida destranca automaticamente")
+	_expect(_has_event(events, "Missão concluída: O Dragão da Baixada"), "Fala final do Dragão anuncia a abertura da Passagem Gélida")
+	campaign.call("set_step", Campaign.MISSIONS["snow"].size())
 	_expect(director.call("evaluate_objectives").size() == GameData.EXPLORATION_GOALS.size(), "Depois disso voltam os objetivos livres de exploração")
 
 	# Mundo antigo com progresso: as missões cumpridas passam de uma vez.
 	_expect(director.call("save_world") == OK, "Salva o mundo avançado")
 	var advanced := WorldSave.read(save)
 	advanced.erase("campaign")
-	advanced["collected"]["wood"] = 10
-	advanced["collected"]["stone"] = 6
 	_expect(WorldSave.write(save, advanced) == OK, "Grava o mesmo mundo sem a campanha")
 	network.call("leave_game")
 	await _frames(5)
 	director.call("prepare_saved_world")
 	hud.start_host()
 	await _frames(12)
-	_expect(campaign.call("current_mission").is_empty() and campaign.call("has_flag", "read_rupture"), "Um mundo antigo já avançado alcança a campanha sozinho")
+	_expect(campaign.call("current_mission").get("id") == "snow_fire" and campaign.call("has_flag", "read_rupture"), "Um mundo antigo já avançado alcança a campanha sozinho")
 	network.call("leave_game")
 	await _frames(5)
 
