@@ -29,7 +29,7 @@ func setup(net: Node) -> void:
 	var root := str(net.get("SERVER_DIR"))
 	dir = root + "/contas"
 	DirAccess.make_dir_recursive_absolute(dir)
-	# servidor.cfg ao lado do executável: porta e contas que são GM.
+	# servidor.cfg ao lado do executável: porta e conta criadora.
 	var config := ConfigFile.new()
 	if config.load(OS.get_executable_path().get_base_dir().path_join("servidor.cfg")) == OK:
 		port = clampi(int(config.get_value("servidor", "porta", port)), 1024, 65535)
@@ -42,10 +42,13 @@ func setup(net: Node) -> void:
 			_gms.append(AccountStore.slug(flag.get_slice("=", 1)))
 
 
+## A lista vale só pelo que está nas opções: tirar uma conta de lá tira o poder dela.
 func apply_gms() -> void:
+	var uids := PackedStringArray()
 	for who: String in _gms:
-		if not who.is_empty() and not GmAccess.has("conta_" + who):
-			GmAccess.add("conta_" + who, who)
+		if not who.is_empty():
+			uids.append("conta_" + who)
+	GmAccess.set_accounts(uids)
 
 
 ## Chave própria do servidor, criada na primeira vez.

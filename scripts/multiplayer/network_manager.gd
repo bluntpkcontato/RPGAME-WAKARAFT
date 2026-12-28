@@ -11,7 +11,7 @@ const AccountStore = preload("res://scripts/game/account_store.gd")
 ## Quantas pessoas cabem no mundo ao mesmo tempo.
 const ONLINE_CAPACITY := 24
 ## Jogo e servidor só conversam se este número for igual: suba a cada beta incompatível.
-const PROTOCOL := 1
+const PROTOCOL := 2
 ## Tudo do servidor fica aqui, longe das contas e dos mundos deste computador.
 const SERVER_DIR := "user://servidor"
 ## Each computer keeps one random id, so a world can recognize the player
@@ -29,6 +29,9 @@ signal player_left(peer_id: int)
 signal players_changed(players: Dictionary)
 
 var players: Dictionary = {}
+## Servidor online: quem está invisível (Modo Criador). A lista enviada aos outros não o traz.
+var hidden := {}
+var hidden_accounts := {}     # contas que já entram invisíveis
 var local_player_name: String = "Aventureiro"
 var _local_character: Dictionary = {}
 var current_port: int = DEFAULT_PORT
@@ -134,7 +137,6 @@ func start_server() -> Error:
 	director.set("account_save_dir", SERVER_DIR + "/contas")
 	director.set("character_save_dir", SERVER_DIR + "/avulsos")
 	director.get("chat").set("log_path", SERVER_DIR + "/gm_registro.txt")
-	GmAccess.path = SERVER_DIR + "/gm_lista.cfg"
 	_desk.call("apply_gms")
 	director.call("prepare_saved_world")
 	session_started.emit(true)
@@ -447,6 +449,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		# Avisa antes de esquecer: salvar o personagem precisa do nome e da conta dele.
 		player_left.emit(peer_id)
 		players.erase(peer_id)
+		hidden.erase(peer_id)
 		_player_uids.erase(peer_id)
 		_sync_after_disconnect.call_deferred()
 
@@ -458,7 +461,7 @@ func _sync_after_disconnect() -> void:
 	if multiplayer.get_peers().is_empty():
 		players_changed.emit(players.duplicate(true))
 	else:
-		_sync_players.rpc(players)
+		send_roster()
 
 
 func _on_connected_to_server() -> void:
@@ -510,8 +513,10 @@ func _register_player_on_server(requested_name: String, requested_character: Dic
 		_player_uids[sender_id] = entry["uid"]
 		entry.erase("uid")
 		players[sender_id] = entry
+		if hidden_accounts.has(player_uid(sender_id)) and GmAccess.has(player_uid(sender_id)):
+			hidden[sender_id] = true
 		player_joined.emit(sender_id, entry)
-		_sync_players.rpc(players)
+		send_roster()
 		print("%s  entrou: %s (%d no mundo)" % [Time.get_time_string_from_system(), entry["name"], players.size()])
 		return
 
@@ -521,7 +526,7 @@ func _register_player_on_server(requested_name: String, requested_character: Dic
 
 	var slot := _allocate_free_slot()
 	var clean_name := _sanitize_name(requested_name, "Jogador %d" % (slot + 1))
-	if GmAccess.reserved_name(clean_name) and not GmAccess.has(_clean_uid(uid)):
+	if GmAccess.reserved_name(clean_name):
 		clean_name = "Jogador %d" % (slot + 1)   # o nome GM não dá poder a ninguém
 	var info := {
 		"name": clean_name,
@@ -531,7 +536,20 @@ func _register_player_on_server(requested_name: String, requested_character: Dic
 	players[sender_id] = info
 	_player_uids[sender_id] = _clean_uid(uid)
 	player_joined.emit(sender_id, info)
-	_sync_players.rpc(players)
+	send_roster()
+
+
+## Cada um recebe a lista sem quem está invisível; o invisível recebe a lista inteira.
+func send_roster() -> void:
+	if hidden.is_empty():
+		_sync_players.rpc(players)
+		return
+	var seen := players.duplicate()
+	for peer_id: int in hidden:
+		seen.erase(peer_id)
+	for peer_id: int in multiplayer.get_peers():
+		_sync_players.rpc_id(peer_id, players if hidden.has(peer_id) else seen)
+	_sync_players(players)
 
 
 @rpc("authority", "call_local", "reliable")

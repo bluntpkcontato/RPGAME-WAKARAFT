@@ -182,6 +182,18 @@ func clear_area(center: Vector3, radius: float) -> void:
 						(entry["remains"] as Node3D).visible = false
 
 
+## Modo Criador: tira uma árvore ou pedra do mapa, ou a devolve inteira.
+func creator_hide(key: String, hide: bool) -> void:
+	if not _harvestables.has(key):
+		return
+	var entry: Dictionary = _harvestables[key]
+	entry["cleared"] = false
+	_sync_wild(key, 0 if hide else int(entry["max_hits"]), hide, false)
+	if hide:
+		_show_remains(entry, false)
+		entry["cleared"] = true
+
+
 ## Esconde (ou devolve) os juncos decorativos em volta de uma moita de fibra colhida.
 func hide_reeds(center: Vector3, radius: float, hide: bool) -> void:
 	if not hide:

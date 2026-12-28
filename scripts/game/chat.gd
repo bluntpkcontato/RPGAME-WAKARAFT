@@ -32,7 +32,9 @@ func _ready() -> void:
 
 
 func is_gm(peer: int) -> bool:
-	return peer == 1 or GmAccess.has(NetworkManager.player_uid(peer))
+	if NetworkManager.serving:
+		return GmAccess.has(NetworkManager.player_uid(peer))
+	return peer == 1 and OS.has_feature("editor")      # sala comum no jogo exportado: ninguém
 
 
 ## Envia o que foi digitado neste computador.
@@ -72,6 +74,8 @@ func _submit(raw: String) -> void:
 	_recent[peer] = times
 	if text.begins_with("/"):
 		_commands.call("run", peer, text)
+	elif NetworkManager.hidden.has(peer):
+		tell(peer, "error", "Você está invisível: falar mostraria seu nome. Use /aviso para falar sem nome.")
 	else:
 		_line.rpc("say", clean(str(info.get("name", "Jogador"))), int(info.get("slot", 0)), text)
 
@@ -119,18 +123,21 @@ func _on_joined(peer: int, info: Dictionary) -> void:
 	refresh_gm(peer)
 	if peer == 1:
 		tell(1, "info", "U ou Enter abre a conversa. /ajuda mostra os comandos.")
-	else:
+	elif not NetworkManager.hidden.has(peer):
 		tell_all("info", "%s entrou." % _names[peer])
+	if is_gm(peer):
+		tell(peer, "ok", "Conta criadora: F10 abre o Modo Criador, F9 voa e F4 deixa invisível.")
 
 
 func _on_left(peer: int) -> void:
 	var who := str(_names.get(peer, "Jogador"))
+	var unseen: bool = NetworkManager.hidden.has(peer)
 	_names.erase(peer)
 	_recent.erase(peer)
 	_commands.call("forget", peer)
 	# O aviso sai depois que a rede tira quem caiu da lista.
 	(func() -> void:
-		if NetworkManager.is_session_active() and multiplayer.is_server():
+		if not unseen and NetworkManager.is_session_active() and multiplayer.is_server():
 			tell_all("info", "%s saiu." % who)).call_deferred()
 
 

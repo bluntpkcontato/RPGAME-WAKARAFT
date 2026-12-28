@@ -32,6 +32,8 @@ func _ready() -> void:
 
 ## Ligações da partida: só com o mundo inteiro no lugar.
 func _open_doors() -> void:
+	if not NetworkManager.dedicated:
+		$Interface.add_child(preload("res://scripts/ui/creator_panel.gd").new())
 	players_root.child_entered_tree.connect(_on_player_node_entered_tree)
 
 	NetworkManager.player_joined.connect(_on_network_player_joined)

@@ -7,7 +7,6 @@ const Talents = preload("res://scripts/game/talents.gd")
 const Attributes = preload("res://scripts/game/attributes.gd")
 const CaveMaps = preload("res://scripts/world/cave_maps.gd")
 const FastTravel = preload("res://scripts/game/fast_travel.gd")
-const GmAccess = preload("res://scripts/game/gm_access.gd")
 
 const MAX_SPAWN := 10        # por comando
 const MAX_ENEMIES := 80      # vivos no mundo todo
@@ -36,7 +35,8 @@ const COMMANDS := {
 	"missoes": {"use": "/missoes", "info": "conclui todas as missões e libera tudo no mundo", "args": []},
 	"aviso": {"use": "/aviso texto", "info": "mostra um aviso grande para todos", "args": []},
 	"expulsar": {"use": "/expulsar jogador", "info": "tira alguém da sala", "args": ["player"]},
-	"gm": {"use": "/gm jogador, /gm tirar jogador ou /gm lista", "info": "só o dono do mundo: promove um amigo", "args": ["gm", "gm_name"]},
+	"modo": {"use": "/modo", "info": "liga ou desliga o Modo Criador (F10 abre a tela, F9 voa)", "args": []},
+	"tudo": {"use": "/tudo", "info": "nível máximo, todos os itens e missões neste personagem", "args": []},
 }
 const HOURS := {"tempestade": "storm", "dia": "day", "tarde": "dusk", "noite": "night", "amanhecer": "dawn"}
 
@@ -141,9 +141,12 @@ static func pick(table: Dictionary, typed: String, what: String) -> Dictionary:
 	return {"error": "Qual? %s%s" % [", ".join(hits.slice(0, 8)), "..." if hits.size() > 8 else ""]}
 
 
-static func player_table() -> Dictionary:
+## Quem está invisível só aparece para si mesmo.
+static func player_table(viewer := 0) -> Dictionary:
 	var found := {}
 	for peer: int in NetworkManager.players:
+		if NetworkManager.hidden.has(peer) and peer != viewer:
+			continue
 		var info: Dictionary = NetworkManager.players[peer]
 		var key := slug(str(info.get("name", "")))
 		if key.is_empty() or found.has(key):
@@ -181,10 +184,6 @@ static func suggest(text: String, gm: bool) -> Array:
 				pool = ["todos"] + player_table().keys()
 			"hour":
 				pool = HOURS.keys()
-			"gm":
-				pool = ["lista", "tirar"] + player_table().keys()
-			"gm_name":
-				pool = player_table().keys()
 	var starts := pool.filter(func(o: String) -> bool: return o.begins_with(last))
 	var inside := pool.filter(func(o: String) -> bool: return not o.begins_with(last) and o.contains(last))
 	return [head, starts + inside]
@@ -200,7 +199,7 @@ func run(peer: int, text: String) -> void:
 		return
 	if not COMMANDS[command].get("all", false):
 		if not chat.is_gm(peer):
-			chat.tell(peer, "error", "Só um GM pode usar /%s." % command)
+			chat.tell(peer, "error", "Só o criador do jogo pode usar /%s." % command)
 			return
 		chat.record(peer, text)
 	var answer: String = call("_do_" + command, peer, words)
@@ -222,8 +221,8 @@ func _targets(peer: int, typed: String, allow_all := false) -> Dictionary:
 	if typed.is_empty():
 		return {"peers": [peer]}
 	if allow_all and slug(typed) == "todos":
-		return {"peers": player_table().values()}
-	var found := pick(player_table(), typed, "jogador")
+		return {"peers": player_table(peer).values()}
+	var found := pick(player_table(peer), typed, "jogador")
 	return found if found.has("error") else {"peers": [found["value"]]}
 
 
@@ -238,22 +237,24 @@ static func _number(typed: String) -> Variant:
 
 func _tell_target(peer: int, target: int, text: String) -> void:
 	if target != peer:
-		chat.tell(target, "info", "GM %s: %s" % [_name(peer), text])
+		chat.tell(target, "info", "%s: %s" % [_name(peer), text])
 
 
 func _do_ajuda(peer: int, _words: Array) -> String:
 	var lines: Array[String] = []
 	for command: String in COMMANDS:
-		if (chat.is_gm(peer) and (command != "gm" or peer == 1 or NetworkManager.serving)) or COMMANDS[command].get("all", false):
+		if chat.is_gm(peer) or COMMANDS[command].get("all", false):
 			lines.append("%s: %s" % [COMMANDS[command]["use"], COMMANDS[command]["info"]])
 	chat.tell(peer, "info", "\n".join(lines))
 	return ""
 
 
-func _do_quem(_peer: int, _words: Array) -> String:
+func _do_quem(peer: int, _words: Array) -> String:
 	var parts: Array[String] = []
 	for other: int in NetworkManager.players:
-		parts.append("%s (nível %d%s)" % [_name(other), director.level_of(other), ", GM" if chat.is_gm(other) else ""])
+		if NetworkManager.hidden.has(other) and other != peer:
+			continue
+		parts.append("%s (nível %d%s)" % [_name(other), director.level_of(other), ", criador" if chat.is_gm(other) else ""])
 	return ("No mundo: " if NetworkManager.serving else "Na sala: ") + ", ".join(parts)
 
 
@@ -280,7 +281,7 @@ func _do_grupo(peer: int, _words: Array) -> String:
 func _do_convidar(peer: int, words: Array) -> String:
 	if not _online_only(peer):
 		return ""
-	var found := pick(player_table(), " ".join(words), "jogador")
+	var found := pick(player_table(peer), " ".join(words), "jogador")
 	if found.has("error"):
 		return _party_says(peer, {"ok": false, "text": found["error"]})
 	return _party_says(peer, director.party.call("invite", peer, int(found["value"])))
@@ -425,7 +426,7 @@ func _do_ir(peer: int, words: Array) -> String:
 	if words.is_empty():
 		return _usage("ir")
 	var typed := " ".join(words)
-	var person := pick(player_table(), typed, "jogador")
+	var person := pick(player_table(peer), typed, "jogador")
 	var spot := pick(places(), typed, "lugar")
 	# o nome exato de um lugar vale mais que um pedaço de nome de jogador
 	if person.has("value") and not (spot.has("value") and spot["key"] == slug(typed) and person["key"] != slug(typed)):
@@ -643,8 +644,8 @@ func _do_expulsar(peer: int, words: Array) -> String:
 	var target: int = who["peers"][0]
 	if target == 1 or target == peer:
 		return "!Não dá para expulsar %s." % ("o dono do mundo" if target == 1 else "você mesmo")
-	if peer != 1 and chat.is_gm(target):
-		return "!Só o dono do mundo expulsa outro GM."
+	if chat.is_gm(target):
+		return "!Não dá para expulsar o criador."
 	var who_name := _name(target)
 	chat.kicked.rpc_id(target)
 	# O computador dele sai sozinho com o motivo na tela; se não sair, a conexão é cortada.
@@ -654,47 +655,14 @@ func _do_expulsar(peer: int, words: Array) -> String:
 	return "%s foi expulso." % who_name
 
 
-func _do_gm(peer: int, words: Array) -> String:
-	if peer != 1 and not NetworkManager.serving:
-		return "!Só o dono do mundo escolhe os GMs."
-	if words.is_empty():
-		return _usage("gm")
-	if slug(words[0]) == "lista":
-		var names := GmAccess.all().values()
-		return "GMs: você%s." % ("" if names.is_empty() else ", " + ", ".join(names))
-	var removing := slug(words[0]) == "tirar" and words.size() > 1
-	var typed := " ".join(words.slice(1) if removing else words)
-	if removing:
-		# Tira também quem está fora da sala, pelo nome com que foi promovido.
-		var known := {}
-		for uid: String in GmAccess.all():
-			var key := slug(GmAccess.all()[uid])
-			known[uid if known.has(key) else key] = uid
-		var online := pick(player_table(), typed, "jogador")
-		var uid := NetworkManager.player_uid(online["value"]) if online.has("value") else ""
-		if not GmAccess.has(uid):
-			var saved := pick(known, typed, "GM")
-			if saved.has("error"):
-				return "!" + saved["error"]
-			uid = saved["value"]
-		if GmAccess.remove(uid) != OK:
-			return "!Não consegui gravar a lista de GMs."
-		for other: int in NetworkManager.players:
-			if NetworkManager.player_uid(other) == uid:
-				chat.refresh_gm(other)
-				if other != 1:
-					chat.set_immortal.rpc_id(other, false)
-					_immortal.erase(other)
-					chat.tell(other, "info", "Você não é mais GM.")
-		return "GM retirado."
-	var who := _targets(peer, typed)
-	if who.has("error"):
-		return "!" + who["error"]
-	var target: int = who["peers"][0]
-	if target == 1:
-		return "!Você já é o dono do mundo."
-	if GmAccess.add(NetworkManager.player_uid(target), _name(target)) != OK:
-		return "!Não consegui promover %s." % _name(target)
-	chat.refresh_gm(target)
-	chat.tell(target, "info", "Agora você é GM. Veja /ajuda.")
-	return "%s agora é GM, também nas próximas vezes." % _name(target)
+func _do_modo(peer: int, _words: Array) -> String:
+	var creator: Node = director.get("creator")
+	var on: bool = not creator.call("is_on", peer)
+	creator.call("_request_mode", on)
+	return "Modo Criador ligado: F10 abre a tela, F9 voa." if on else "Modo Criador desligado."
+
+
+func _do_tudo(peer: int, _words: Array) -> String:
+	director.call("_grant_gm_account", peer)
+	_changed(peer)
+	return ""

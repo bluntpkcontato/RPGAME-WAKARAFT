@@ -288,7 +288,9 @@ var fast_travel: Node
 var pets: Node
 ## Grupos do mundo online (scripts/game/party.gd).
 var party: Node
-## Conversa da sala e comandos de GM (scripts/game/chat.gd).
+## Construções e bichos postos pela conta criadora (scripts/game/creator.gd).
+var creator: Node3D
+## Conversa da sala e comandos do criador (scripts/game/chat.gd).
 var chat: Node
 @onready var waystone: Node3D = $"../Frontier/Waystone"
 
@@ -319,6 +321,10 @@ func _enter_tree() -> void:
 		pets = preload("res://scripts/game/pets.gd").new()
 		pets.name = "Pets"
 		add_child(pets)
+	if creator == null:
+		creator = preload("res://scripts/game/creator.gd").new()
+		creator.name = "Creator"
+		add_child(creator)
 	if chat == null:
 		chat = preload("res://scripts/game/chat.gd").new()
 		chat.name = "Chat"
@@ -462,7 +468,7 @@ func _welcome(peer_id: int, info: Dictionary) -> void:
 	if not key in _player_keys.values():
 		_player_keys[peer_id] = key
 		record = _characters.get(key, {})
-		if character_save_enabled and not is_gm_name(display_name):
+		if character_save_enabled:
 			var join_class := str(info.get("character", {}).get("class", ""))
 			var account_name := str(info.get("character", {}).get("account", ""))
 			var char_rec := {}
@@ -544,8 +550,6 @@ func _welcome(peer_id: int, info: Dictionary) -> void:
 		if saved_enc is Dictionary:
 			gear_enchants[peer_id] = (saved_enc as Dictionary).duplicate()
 	survival.call("join_peer", peer_id, record.get("survival", {}))
-	if is_gm_name(str(info.get("name", ""))):
-		_grant_gm_account(peer_id)
 	_dirty = true
 	if peer_id == 1:
 		return
@@ -562,6 +566,7 @@ func _welcome(peer_id: int, info: Dictionary) -> void:
 	caves.call("send_to", peer_id)
 	quests.call("send_to", peer_id)
 	pets.call("send_to", peer_id)
+	creator.call("send_to", peer_id)
 	_rpc_rifts.rpc_id(peer_id, (not expedition or not raid_target.is_empty()) and phase in ["dusk", "night"])
 	for trap_id in _traps:
 		_fx_trap.rpc_id(peer_id, trap_id, _traps[trap_id]["pos"], true)
@@ -635,13 +640,9 @@ func _reset_state() -> void:
 	_apply_state_visuals()
 
 
-static func is_gm_name(display_name: String) -> bool:
-	var clean := display_name.strip_edges().to_lower()
-	return clean == "gm" or clean.begins_with("gm ") or clean.begins_with("[gm]")
-
-
+## Passe livre (portões, viagens, trocas): só enquanto a conta criadora está com o Modo Criador ligado.
 func is_gm_account(peer_id: int) -> bool:
-	return is_gm_name(str(NetworkManager.get_player_info(peer_id).get("name", "")))
+	return creator != null and bool(creator.call("is_on", peer_id))
 
 
 func _grant_gm_account(peer_id: int) -> void:
@@ -682,7 +683,7 @@ func _grant_gm_account(peer_id: int) -> void:
 	if peer_id == 1 or NetworkManager.serving:
 		_complete_all_quests_world()
 	_dirty = true
-	tell("victory", "Conta GM ativa: nível %d, todas as missões concluídas e tudo liberado! / GM account active: level %d, all quests complete and everything unlocked!" % [Talents.MAX_LEVEL, Talents.MAX_LEVEL])
+	tell("victory", "Nível %d, todas as missões concluídas e tudo liberado! / Level %d, all quests complete and everything unlocked!" % [Talents.MAX_LEVEL, Talents.MAX_LEVEL])
 
 
 ## Conclui maestrias, pedras, estilos, pistas de montaria e técnica para um personagem.
@@ -868,7 +869,7 @@ func save_character(peer_id: int) -> Error:
 		for key: String in ["stash", "stash_at"]:
 			if own.has(key):
 				payload[key] = own[key]
-	if not account_name.is_empty() and not is_gm_name(char_name):
+	if not account_name.is_empty():
 		return AccountStore.save_character(account_name, payload, account_save_dir)
 	return CharacterSave.save_character(payload, character_save_dir)
 
@@ -1417,6 +1418,8 @@ func _process_wildlife(staggered := false) -> void:
 	var players := get_tree().get_nodes_in_group("players")
 	var now := _world_time
 	for i in GameData.WILD_ENCOUNTERS.size():
+		if creator.call("is_quiet", i):      # tirado pelo Modo Criador
+			continue
 		var encounter: Dictionary = GameData.WILD_ENCOUNTERS[i]
 		var kind := str(encounter["kind"])
 		var boss: bool = GameData.ENEMIES.get(kind, {}).get("boss", false)
@@ -2787,6 +2790,8 @@ func player_for_peer(peer_id: int) -> Node3D:
 	for player: Node in get_tree().get_nodes_in_group("players"):
 		if player.name == str(peer_id):
 			return player
+	if NetworkManager.hidden.has(peer_id):      # invisível: fora do grupo, mas continua no mundo
+		return get_tree().current_scene.get_node_or_null("Players/%d" % peer_id) as Node3D
 	return null
 
 

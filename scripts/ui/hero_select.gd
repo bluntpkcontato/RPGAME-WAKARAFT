@@ -590,15 +590,6 @@ func _build() -> void:
 	name_input.add_theme_font_size_override("font_size", 18)
 	name_input.text_changed.connect(func(t: String) -> void: name_changed.emit(t))
 	name_row.add_child(name_input)
-	var gm_btn := Style.button("Conta GM / GM", "secondary", 42)
-	gm_btn.name = "GmButton"
-	gm_btn.tooltip_text = "Entra no nível máximo com todas as missões concluídas, áreas, marcos, pedras, montarias, armaduras e armas liberados / Max level with all quests done, areas, waystones, stones, mounts, armor sets and weapons unlocked"
-	gm_btn.pressed.connect(func() -> void:
-		name_input.text = "GM"
-		name_changed.emit("GM"))
-	name_row.add_child(gm_btn)
-	gm_btn.text = "GM"
-	Style.style_chip(gm_btn)
 	Style.style_field(name_input)
 	col.add_child(Style.separator())
 	col.add_child(Style.caption("Classe / Class"))

@@ -1,7 +1,6 @@
 extends SceneTree
 ## Conversa e comandos de GM, sozinho, com teclado de verdade.
 ##   godot [--headless] --path . --script res://tests/chat_gm_smoke.gd -- [pasta das fotos]
-const GmAccess = preload("res://scripts/game/gm_access.gd")
 var GmCommands: GDScript     # depois do autoload: usa NetworkManager
 const Data = preload("res://scripts/game/game_data.gd")
 const CaveMaps = preload("res://scripts/world/cave_maps.gd")
@@ -65,7 +64,6 @@ func run() -> void:
 	var out := args[0] if args.size() > 0 else ""
 	var temp := OS.get_environment("TEMP").path_join("ecos-chat-%d" % OS.get_process_id())
 	DirAccess.make_dir_recursive_absolute(temp)
-	GmAccess.path = temp.path_join("gm.cfg")
 	root.size = Vector2i(1280, 720)
 	change_scene_to_file("res://scenes/world/main.tscn")
 	await scene_changed
@@ -198,6 +196,9 @@ func run() -> void:
 	await frames(2)
 	check(get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return str(e.get("encounter")) == "gm").is_empty() and int(director.call("xp_of", 1)) == xp, "limpar tira sem dar experiência")
 	for kind: String in GmCommands.monsters():
+		if get_nodes_in_group("enemies").size() > 60:      # há mais espécies do que o limite de vivos
+			await say("/limpar 200")
+			await frames(2)
 		var made: String = await say("/criar %s 1 1" % kind)
 		if not made.begins_with("ok"):
 			check(false, "criar %s: %s" % [kind, made])

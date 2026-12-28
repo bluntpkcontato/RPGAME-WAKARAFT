@@ -8,6 +8,7 @@ const ImpactFeel = preload("res://scripts/combat/impact_feel.gd")
 const Online := preload("res://scripts/multiplayer/online_state.gd")
 const Avatar = preload("res://scripts/player/character_avatar.gd")
 const GameData = preload("res://scripts/game/game_data.gd")
+const CreatorCaves = preload("res://scripts/world/cave_maps.gd")
 const GunFx = preload("res://scripts/combat/gun_fx.gd")
 const Talents = preload("res://scripts/game/talents.gd")
 const Attributes = preload("res://scripts/game/attributes.gd")
@@ -124,6 +125,11 @@ var _power_move_time := 0.0
 var _power_asked := 0.0     # espera a resposta do servidor antes de pedir outro
 var technique_window := 0.0
 var immortal := false          # /imortal: só o anfitrião liga (chat.gd)
+var unseen := false            # invisível (Modo Criador): ver set_unseen
+var watching := 0             # quem o criador invisível acompanha de cima (0 = ninguém)
+var creator_fly := false       # voo livre do Modo Criador: atravessa tudo (só o dono do corpo sabe)
+const CREATOR_SPEED := 13.0
+const CREATOR_RUSH := 3.0
 var inventory_open := false
 var down_timer := 0.0
 var interaction: Dictionary = {}
@@ -731,6 +737,9 @@ func _physics_process(delta: float) -> void:
 	if not is_multiplayer_authority():
 		return
 	_tick_timers(delta)
+	if creator_fly:
+		_tick_creator(delta)
+		return
 
 	var input_vector := Vector2.ZERO
 	var typing := _is_ui_text_focused()
@@ -1902,6 +1911,8 @@ func _server_special(origin: Vector3, aim: Vector3) -> void:
 ## Animation and small local FX for an action, played on every peer.
 @rpc("authority", "call_local", "reliable")
 func _rpc_action(action: String, step: int, button := 0) -> void:
+	if unseen and not is_multiplayer_authority():
+		return
 	if beast != null:
 		_beast_action(action, 2 if button == 1 else step)
 		return
@@ -2260,6 +2271,8 @@ func _receive_buff(buff: String, seconds: float) -> void:
 
 @rpc("authority", "call_local", "unreliable")
 func _rpc_feedback(kind: String, amount: float) -> void:
+	if unseen and not is_multiplayer_authority():
+		return
 	var at := global_position + Vector3(0, 2.0, 0)
 	var sm := get_node_or_null("/root/SoundManager")
 	if sm != null:
@@ -2402,6 +2415,8 @@ func start_dance(clip: String) -> void:
 
 
 func send_emoji(id: String) -> void:
+	if unseen:
+		return
 	var now := Time.get_ticks_msec()
 	if Emotes.is_emoji(id) and now - _emoji_at >= Emotes.PAUSE_MS:
 		_emoji_at = now
@@ -2483,6 +2498,114 @@ func _tick_mount(delta: float, can_act: bool) -> void:
 		var weight := float(Pets.motion(mount)["weight"])
 		get_tree().call_group("game_camera", "punch_zoom", 0.34)
 		get_tree().call_group("game_camera", "shake", clampf(0.075 * weight, 0.06, 0.16))
+
+
+## Modo Criador: liga ou desliga o voo livre. false = aqui não dá para pousar.
+func set_creator_fly(on: bool, force := false) -> bool:
+	if on == creator_fly:
+		return true
+	if not on and unseen and not force:      # no chão ele voltaria a lutar e os outros notariam
+		return false
+	if on:
+		dismount()
+		dance = ""
+		_hops.clear()
+		_dodge_time = 0.0
+		_power_move_left = 0.0
+		_knock = Vector3.ZERO
+		_walk = Vector3.ZERO
+		swimming = false
+		_set_blocking(false)
+	elif not force:
+		var caves := CreatorCaves.is_underground(global_position)
+		if not caves and not GameData.in_world(Vector2(global_position.x, global_position.z), 1.0):
+			return false
+		var body := $CollisionShape3D as CollisionShape3D
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = body.shape
+		query.transform = body.global_transform.translated(Vector3(0, 0.15, 0))
+		query.collision_mask = 1
+		for hit: Dictionary in get_world_3d().direct_space_state.intersect_shape(query, 8):
+			if not WorldTerrain.is_relief(hit["collider"]):
+				return false
+	creator_fly = on
+	flying = on or DruidData.is_flyer(form)
+	_jump_active = false
+	velocity = Vector3.ZERO
+	return true
+
+
+## Some para os outros. Fora do grupo "players", inimigos, mapas, listas e efeitos não o contam;
+## o dono do corpo para de mandar a posição a quem não é o servidor.
+func set_unseen(on: bool) -> void:
+	unseen = on
+	watching = 0
+	if is_multiplayer_authority():
+		var sync := $MultiplayerSynchronizer as MultiplayerSynchronizer
+		sync.set_visibility_for(1, true)
+		sync.public_visibility = not on
+		visible = true
+		if on:
+			set_creator_fly(true)
+		return
+	collision_layer = 0 if on else 2
+	if on:
+		remove_from_group("players")
+	else:
+		add_to_group("players")
+	if not multiplayer.is_server():
+		visible = not on
+		process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
+
+
+## Acompanha alguém de cima. Andar ou subir solta. Devolve false quando não há quem seguir.
+func _tick_watch(delta: float) -> bool:
+	if watching == 0:
+		return false
+	var other := get_parent().get_node_or_null(str(watching)) as Node3D
+	var moved := not _is_ui_text_focused() and (Input.get_vector("move_left", "move_right", "move_forward", "move_back") != Vector2.ZERO or Input.is_action_pressed("jump"))
+	if other == null or not unseen or moved:
+		watching = 0
+		visible = true
+		return false
+	visible = false      # a câmera segue este corpo: na frente do outro ele atrapalharia
+	velocity = Vector3.ZERO
+	var goal := other.global_position
+	if goal.distance_to(global_position) > 25.0:      # viagem, caverna: vai junto na hora
+		global_position = goal
+		reset_physics_interpolation()
+	else:
+		global_position = global_position.lerp(goal, 1.0 - exp(-12.0 * delta))
+	return true
+
+
+## Espaço sobe, Ctrl desce, Shift corre. Sem parede, sem gravidade.
+func _tick_creator(delta: float) -> void:
+	var way := Vector3.ZERO
+	var follows := _tick_watch(delta)
+	if not follows and not _is_ui_text_focused():
+		way = _get_move_direction(Input.get_vector("move_left", "move_right", "move_forward", "move_back"))
+		way.y = Input.get_axis("walk", "jump")
+	var rush := CREATOR_RUSH if Input.is_action_pressed("dodge") and not _is_ui_text_focused() else 1.0
+	velocity = velocity.lerp(way * CREATOR_SPEED * rush, 1.0 - exp(-10.0 * delta))
+	var flat := Vector3(way.x, 0, way.z)
+	if flat.length_squared() > 0.01:
+		_face(flat, delta)
+	global_position += velocity * delta
+	if not follows and not CreatorCaves.is_underground(global_position):
+		global_position.y = clampf(global_position.y, WorldTerrain.height_at(global_position.x, global_position.z) + 0.05, 90.0)
+	flying = true
+	airborne = true
+	camera_ground_height = global_position.y
+	health = max_health
+	mana = max_mana
+	_jump_buffer = 0.0
+	_dodge_buffer = 0.0
+	_special_buffer = 0.0
+	_attack_buffer = 0.0
+	if unseen:
+		return      # sem mexer em baús e portas enquanto ninguém o vê
+	_update_interaction(delta, false)
 
 
 ## Aeralon: Espaço decola e sobe, Ctrl desce até pousar, G pousa e desmonta.

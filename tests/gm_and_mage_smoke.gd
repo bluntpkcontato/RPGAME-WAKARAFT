@@ -31,11 +31,8 @@ func _initialize() -> void:
 	director.set("character_save_dir", temp_dir)
 	director.set("autosave", false)
 
-	var gm_btn := hud.hero_select.find_child("GmButton", true, false) as Button
-	_check(gm_btn != null, "hero select has Conta GM button")
-	if gm_btn != null:
-		gm_btn.pressed.emit()
-	_check(hud.name_input.text == "GM", "clicking Conta GM sets name to GM")
+	_check(hud.hero_select.find_child("GmButton", true, false) == null, "a criacao de personagem nao tem conta GM")
+	hud.name_input.text = "Criador Teste"
 	hud.port_input.text = "47482"
 	hud.start_host()
 	await _frames(12)
@@ -43,6 +40,10 @@ func _initialize() -> void:
 	director.set("running", true)
 	var player := current_scene.get_node("Players/1") as Node3D
 	var avatar: Node = player.get("avatar")
+	_check(int(director.call("level_of", 1)) == 1, "comeca no nivel 1 como todo mundo")
+	director.get("chat").call("send", "/tudo")
+	director.get("creator").call("ask_mode", true)
+	await _frames(12)
 
 	# 1) Conta GM: nivel 40, mochila 48, todos os 12 sets 3D e todas as quests concluidas
 	_check(int(director.call("level_of", 1)) == Talents.MAX_LEVEL, "GM starts at max level (%d)" % int(director.call("level_of", 1)))

@@ -1228,6 +1228,8 @@ func _can_chat() -> bool:
 func _input(event: InputEvent) -> void:
 	if _chat.typing or _emotes.active:
 		return
+	if modulate.a < 0.5:      # o Modo Criador está aberto por cima
+		return
 	if KeyBinds.hit(event, "emote") and _can_chat() and _player.call("is_alive") and not _player.call("_is_ui_text_focused"):
 		_emotes.open_for(_player)
 		get_viewport().set_input_as_handled()
@@ -1279,7 +1281,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _journal.active or _chat.typing:
+	if _journal.active or _chat.typing or modulate.a < 0.5:
 		return
 	if not visible:
 		return
